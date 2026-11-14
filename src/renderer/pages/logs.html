@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>日志</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="logs.css" />
+  </head>
+  <body class="logs">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="log"></span>
+        <h1>日志</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">每次跟模型打交道都会记一条。点开一条，能看到这次真正发给接口的图片、提示词、类型和画质。钥匙不会记在这里。</span>
+        </button>
+        <button id="log-clear" class="ghost" type="button" hidden>清空</button>
+      </div>
+    </div>
+    <div id="log-empty" class="list-empty">
+      <span class="list-empty-mark" data-icon="log"></span>
+      <p>还没有远程调用。生成视频、AI 创意、优化提示词、生图，以及分析画面时，会记在这里。</p>
+    </div>
+    <div id="log-list" hidden></div>
+    <div id="log-detail" hidden>
+      <article id="log-detail-card">
+        <button id="log-detail-close" class="ghost" data-icon="close" type="button">关闭</button>
+        <header>
+          <strong id="log-detail-name"></strong>
+          <span id="log-detail-badge" class="log-badge"></span>
+          <time id="log-detail-time"></time>
+        </header>
+        <p id="log-detail-summary" class="log-detail"></p>
+        <dl id="log-detail-facts"></dl>
+        <div id="log-detail-sent"></div>
+      </article>
+    </div>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="logs.js"></script>
+  </body>
+</html>

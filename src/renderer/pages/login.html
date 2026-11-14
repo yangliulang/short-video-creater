@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>六郎爆款</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="login.css" />
+  </head>
+  <body class="login">
+    <main class="gate">
+      <div class="gate-brand">
+        <span class="logo gate-play" aria-hidden="true">
+          <svg viewBox="0 0 40 40">
+            <rect x="1" y="1" width="38" height="38" rx="12" fill="#f3b94f"/>
+            <path class="logo-play" d="M16 12.2 L27.2 20 L16 27.8 Z" fill="#1a1408"/>
+          </svg>
+        </span>
+        <strong>爆款</strong>
+      </div>
+      <div class="gate-board">
+        <section class="gate-story">
+          <h1>让 <em>AI</em> 帮你<br />轻松创作爆款视频</h1>
+          <p class="gate-lead">一键复刻 · 口播成片 · 高效创作</p>
+          <ul class="gate-points">
+            <li>
+              <span data-icon="film"></span>
+              <span><strong>视频复刻</strong>按一条成片的口播，写成下一条</span>
+            </li>
+            <li>
+              <span data-icon="spark"></span>
+              <span><strong>口播成片</strong>话术、画面和参考图一起往下做</span>
+            </li>
+            <li>
+              <span data-icon="user"></span>
+              <span><strong>账号监控</strong>打开指定的人，收下要拆的片子</span>
+            </li>
+          </ul>
+          <p class="gate-sign">创作，更简单！
+            <svg class="gate-sign-line" viewBox="0 0 168 18" aria-hidden="true">
+              <path d="M6 12C38 4 78 16 162 6" fill="none" stroke="#f3b94f" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </p>
+        </section>
+        <div class="gate-side">
+          <section class="gate-card">
+            <h2>欢迎登录六郎爆款</h2>
+            <p>开启你的口播创作。</p>
+            <div class="gate-mode">账号登录</div>
+            <form id="gate-form">
+              <label class="gate-field">
+                <span data-icon="user"></span>
+                <input id="gate-user" name="username" autocomplete="username" placeholder="账号" />
+              </label>
+              <label class="gate-field">
+                <span data-icon="lock"></span>
+                <input id="gate-pass" name="password" type="password" autocomplete="current-password" placeholder="密码" />
+                <button id="gate-peek" data-icon="eye" type="button" aria-label="显示密码"></button>
+              </label>
+              <label class="gate-remember">
+                <input id="gate-remember" type="checkbox" />
+                <span>记住账号</span>
+              </label>
+              <p id="gate-error" class="gate-error" role="alert"></p>
+              <button id="gate-go" type="submit">登录 ›</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script src="../shell/icons.js"></script>
+    <script src="login.js"></script>
+  </body>
+</html>

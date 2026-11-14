@@ -1,0 +1,105 @@
+const PIANXI_LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true">
+  <rect x="1" y="1" width="38" height="38" rx="12" fill="#f3b94f"/>
+  <path class="logo-play" d="M16 12.2 L27.2 20 L16 27.8 Z" fill="#1a1408"/>
+</svg>`
+
+const PIANXI_ICONS = {
+  back: `<path d="M19 12H5M12 19l-7-7 7-7"/>`,
+  forward: `<path d="M5 12h14M12 5l7 7-7 7"/>`,
+  home: `<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>`,
+  help: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.5 1.8c-1.2 1.1-2 1.4-2 3M12 17.5v.1"/>`,
+  info: `<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>`,
+  settings: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.7 2.9-.2-.1a1.7 1.7 0 0 0-1.8.1l-.2.1h-3.4l-.1-.2a1.7 1.7 0 0 0-1.6-1l-.2.1-2.9-1.7.1-.2a1.7 1.7 0 0 0-.1-1.8l-.1-.2v-3.4l.2-.1a1.7 1.7 0 0 0 1-1.6l-.1-.2 1.7-2.9.2.1a1.7 1.7 0 0 0 1.8-.1l.2-.1h3.4l.1.2a1.7 1.7 0 0 0 1.6 1l.2-.1 2.9 1.7-.1.2a1.7 1.7 0 0 0 .1 1.8l.1.2z"/>`,
+  plus: `<path d="M5 12h14"/><path d="M12 5v14"/>`,
+  eye: `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`,
+  pencil: `<path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4z"/><path d="m14.8 5.7 3.5 3.5"/>`,
+  link: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
+  play: `<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>`,
+  file: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>`,
+  nodes: `<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.5 13.5 7 4"/><path d="m8.5 10.5 7-4"/>`,
+  film: `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/>`,
+  expand: `<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>`,
+  fit: `<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>`,
+  close: `<path d="M18 6 6 18"/><path d="M6 6l12 12"/>`,
+  save: `<path d="M5 3h12l4 4v14H3V3z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>`,
+  refresh: `<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/>`,
+  undo: `<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>`,
+  trash: `<path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/>`,
+  image: `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>`,
+  spark: `<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>`,
+  upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>`,
+  user: `<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
+  lock: `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>`,
+  key: `<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>`,
+  folder: `<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>`,
+  clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`,
+  pin: `<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.3"/>`,
+  package: `<path d="m12 3 9 5-9 5-9-5zM3 8v9l9 5 9-5V8M12 13v9"/>`,
+  list: `<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/><path d="m6.5 9 .8.8L9 8"/>`,
+  log: `<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>`,
+  bill: `<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/>`,
+  search: `<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/>`,
+  chevron: `<path fill="currentColor" stroke="none" d="M4.5 6.5h15L12 19.5z"/>`,
+  sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.93 19.07 1.41-1.41"/><path d="m17.66 6.34 1.41-1.41"/>`,
+  moon: `<path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z"/>`,
+  exit: `<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>`,
+  mic: `<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>`,
+  "kind-ugc": `<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/><path d="M12 8.2c.6-1.2 2.5-1.3 2.5.4 0 1.4-2.5 2.8-2.5 2.8s-2.5-1.4-2.5-2.8c0-1.7 1.9-1.6 2.5-.4z"/>`,
+  "kind-sell": `<path d="M6.5 8h11l-1 12h-9l-1-12z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>`,
+  "kind-drama": `<circle cx="8" cy="9" r="5"/><circle cx="6.4" cy="8.2" r=".6" fill="currentColor" stroke="none"/><circle cx="9.6" cy="8.2" r=".6" fill="currentColor" stroke="none"/><path d="M6.3 10.6c.9.8 2.5.8 3.4 0"/><circle cx="16" cy="15" r="5"/><circle cx="14.4" cy="14.2" r=".6" fill="currentColor" stroke="none"/><circle cx="17.6" cy="14.2" r=".6" fill="currentColor" stroke="none"/><path d="M14.3 16.8c.9-.7 2.5-.7 3.4 0"/>`,
+  "kind-demo": `<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m10 8 4.5 2.5L10 13V8z"/>`,
+  "kind-speak": `<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M18 11a6 6 0 0 1-12 0"/><path d="M12 17v3"/><path d="M9 20h6"/>`,
+  "kind-tvc": `<rect x="2" y="7" width="20" height="11" rx="2"/><path d="m8 7-2-4"/><path d="m16 7 2-4"/><path d="M8 21h8"/><path d="M12 18v3"/>`,
+  "kind-pain": `<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="m9.2 12.1 1.7 1.7 3.9-4"/>`,
+  "kind-unbox": `<path d="M4 12h16v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-7z"/><path d="M4 12 1.5 8 8 5"/><path d="M20 12 22.5 8 16 5"/><path d="M8 5h8"/><path d="M12 12v5"/>`,
+  "kind-react": `<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r=".8" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r=".8" fill="currentColor" stroke="none"/><circle cx="12" cy="15.5" r="1.6"/>`,
+  "kind-script": `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/>`,
+}
+
+function iconSvg(name) {
+  const body = PIANXI_ICONS[name]
+  if (!body) return ""
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
+}
+
+function decorateIcon(node) {
+  if (!node || !node.dataset || !node.dataset.icon || node.querySelector(".icon")) return
+  node.insertAdjacentHTML("afterbegin", iconSvg(node.dataset.icon))
+  node.classList.add("with-icon")
+}
+
+function mountIcons(root) {
+  const scope = root && root.querySelectorAll ? root : document
+  if (scope.nodeType === 1) decorateIcon(scope)
+  for (const node of scope.querySelectorAll("[data-icon]")) decorateIcon(node)
+  const logos = scope.nodeType === 1 && scope.matches("[data-logo]") ? [scope] : scope.querySelectorAll("[data-logo]")
+  for (const slot of logos) {
+    if (!slot.querySelector("svg")) slot.innerHTML = PIANXI_LOGO
+  }
+}
+
+mountIcons()
+
+const LOGO_PLAY = { x: 19.733, y: 20 }
+let logoPointer = null
+let logoFrame = 0
+
+function aimLogoPlay() {
+  logoFrame = 0
+  if (!logoPointer) return
+  for (const mark of document.querySelectorAll(".logo-play")) {
+    const svg = mark.ownerSVGElement
+    if (!svg) continue
+    const box = svg.getBoundingClientRect()
+    if (!box.width || !box.height) continue
+    const cx = box.left + (LOGO_PLAY.x / 40) * box.width
+    const cy = box.top + (LOGO_PLAY.y / 40) * box.height
+    const angle = Math.atan2(logoPointer.y - cy, logoPointer.x - cx) * 180 / Math.PI
+    mark.style.transform = `rotate(${angle}deg)`
+  }
+}
+
+document.addEventListener("mousemove", (event) => {
+  logoPointer = { x: event.clientX, y: event.clientY }
+  if (!logoFrame) logoFrame = requestAnimationFrame(aimLogoPlay)
+})

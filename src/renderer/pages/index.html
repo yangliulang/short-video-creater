@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>六郎爆款</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+  </head>
+  <body>
+    <div class="page-head">
+      <div class="piece-banner">
+        <div class="piece-banner-text">
+          <div class="page-title-row">
+            <span class="page-title-icon" data-icon="film"></span>
+            <h1>分析片子</h1>
+            <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+              <span id="intro" class="page-tip-text">新建复刻项目的第一步。贴上链接，或把已经下好的视频拖进来。</span>
+            </button>
+          </div>
+          <p id="meta" hidden></p>
+        </div>
+        <div class="piece-actions">
+          <button id="reanalyze" class="ghost" data-icon="refresh" type="button" hidden>重新分析</button>
+          <button id="edit-script" data-icon="pencil" type="button" hidden>进入二创</button>
+        </div>
+      </div>
+    </div>
+
+    <section id="intake">
+      <label id="name-field">
+        <span class="field-title">
+          这条片子的名字
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">首页的分析记录会用这个名字做标题。可以先写上，再开始分析。</span>
+          </button>
+        </span>
+        <input id="project-name" type="text" maxlength="80" placeholder="例如：抖店代播" />
+      </label>
+      <div class="link-row">
+        <label>
+          抖音或其他视频链接
+          <input id="url" type="url" placeholder="https://v.douyin.com/…" />
+        </label>
+        <button id="analyze-url" data-icon="link" type="button">分析链接</button>
+      </div>
+      <div id="drop">
+        <div id="drop-empty" data-icon="upload">把已经下好的视频拖到这里，或点击选择</div>
+        <video id="drop-video" hidden controls></video>
+        <p id="drop-name" hidden></p>
+      </div>
+      <button id="analyze-file" data-icon="play" type="button" hidden>分析这条视频</button>
+      <input id="file-input" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" hidden />
+    </section>
+
+    <div id="status" class="analysis-progress" hidden></div>
+    <p id="error" hidden></p>
+
+    <section id="result" hidden>
+      <div id="documents">
+        <button id="source-card" type="button">
+          <img id="source-preview" alt="" />
+          <span>
+            <strong id="source-name">片子</strong>
+            <em data-icon="play">打开视频</em>
+          </span>
+        </button>
+        <div id="map-card">
+          <div id="map-preview" role="button" tabindex="0" aria-label="打开流程图"></div>
+          <div class="doc-actions">
+            <span id="map-label">分析稿</span>
+            <button id="open-source" data-icon="file" type="button">打开源文件</button>
+            <button id="show-analysis" data-icon="nodes" type="button" class="active">分析图</button>
+            <button id="show-timeline" data-icon="film" type="button">分镜</button>
+            <button id="open-map" data-icon="expand" type="button">展开</button>
+          </div>
+        </div>
+      </div>
+      <div class="columns">
+        <article>
+          <h3>口播</h3>
+          <ol id="lines"></ol>
+        </article>
+        <article>
+          <h3>优缺点</h3>
+          <div id="review"></div>
+        </article>
+      </div>
+      <article>
+        <h3>抽帧</h3>
+        <div id="frames"></div>
+      </article>
+    </section>
+
+    <div id="map-overlay" hidden>
+      <div class="map-toolbar">
+        <strong id="map-title">分析图</strong>
+        <button id="map-fit" data-icon="fit" type="button">适应</button>
+        <button id="map-close" data-icon="close" type="button">关闭</button>
+      </div>
+      <div id="map-stage"></div>
+    </div>
+    <div id="frame-overlay" hidden>
+      <button id="frame-close" data-icon="close" type="button">关闭</button>
+      <p id="frame-caption"></p>
+      <img id="frame-original" alt="抽帧原图" />
+    </div>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/analysis-progress.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="mindmap.js"></script>
+    <script src="analysis.js"></script>
+  </body>
+</html>

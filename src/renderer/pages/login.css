@@ -1,0 +1,337 @@
+body.login {
+  min-height: 100vh;
+  padding: 0;
+  overflow: auto;
+  color: #f4f6fb;
+  background: #070a12 url("../shell/kit/hero-clapper.png") center / cover no-repeat fixed;
+}
+
+html:has(body.login) {
+  background: #070a12 url("../shell/kit/hero-clapper.png") center / cover no-repeat fixed;
+}
+
+body.login::before { display: none; }
+
+.gate {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 36px 56px;
+}
+
+.gate-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 400px);
+  gap: 64px;
+  align-items: center;
+  width: min(1040px, 100%);
+}
+
+.gate-story {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  z-index: 1;
+}
+
+.gate-brand,
+.gate h1,
+.gate-lead,
+.gate-points,
+.gate-sign {
+  position: relative;
+  z-index: 1;
+}
+
+.gate-side {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.gate-brand {
+  position: fixed;
+  z-index: 5;
+  top: 22px;
+  left: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.gate-brand strong {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.gate-story h1 {
+  margin: 0;
+  font-size: 52px;
+  font-weight: 760;
+  line-height: 1.18;
+  letter-spacing: 0.02em;
+}
+
+.gate-story h1 em {
+  display: inline-block;
+  padding: 0 0.06em;
+  font-style: italic;
+  font-weight: 760;
+  letter-spacing: -0.03em;
+  background: linear-gradient(102deg, #d7ccff 0%, #8eb4ff 48%, #5b8dff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.gate-lead {
+  margin: 16px 0 0;
+  color: #9aa3b5;
+  font-size: 16px;
+  letter-spacing: 0.08em;
+}
+
+.gate-points {
+  display: grid;
+  gap: 14px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gate-points li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #c5ccda;
+  font-size: 14px;
+}
+
+.gate-points li span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gate-points strong {
+  color: #f4f6fb;
+  font-size: 15px;
+}
+
+.gate-points .icon {
+  width: 22px;
+  height: 22px;
+  color: #f3b94f;
+}
+
+.film-holes { animation: film-roll 7s linear infinite; }
+
+.play-mark { animation: play-glow 3.2s ease-in-out infinite; }
+
+.sheen-a { animation: sheen-a 3.6s linear infinite; }
+.sheen-b { animation: sheen-b 3.6s linear infinite; }
+.sheen-c { animation: sheen-c 3.6s linear infinite; }
+
+#brand-play,
+#art-play { animation: sheen-slide 3.6s ease-in-out infinite; }
+
+@keyframes film-roll {
+  to { stroke-dashoffset: -180; }
+}
+
+@keyframes play-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 rgba(142, 182, 255, 0)); }
+  50% { filter: drop-shadow(0 0 8px rgba(136, 92, 246, 0.45)); }
+}
+
+@keyframes sheen-a {
+  0%, 100% { stop-color: #c4b5ff; }
+  45% { stop-color: #885cf6; }
+  72% { stop-color: #f3b94f; }
+}
+
+@keyframes sheen-b {
+  0%, 100% { stop-color: #885cf6; }
+  45% { stop-color: #3882f6; }
+  72% { stop-color: #c4b5ff; }
+}
+
+@keyframes sheen-c {
+  0%, 100% { stop-color: #3882f6; }
+  40% { stop-color: #885cf6; }
+  70% { stop-color: #f3b94f; }
+}
+
+@keyframes sheen-slide {
+  0%, 100% { x1: 0%; x2: 80%; }
+  50% { x1: 30%; x2: 130%; }
+}
+
+.gate-sign {
+  position: relative;
+  align-self: flex-start;
+  margin: 28px 0 0;
+  color: #f7f4ef;
+  font-family: "HanziPen SC", "Hannotate SC", "Xingkai SC", "STXingkai", cursive;
+  font-size: 34px;
+  font-style: italic;
+  line-height: 1.2;
+  text-shadow: 0 2px 16px rgba(7, 10, 18, 0.9);
+}
+
+.gate-sign-line {
+  display: block;
+  width: 148px;
+  height: 16px;
+  margin-top: 2px;
+  margin-left: 8px;
+}
+
+.gate-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 36px 32px 32px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(28, 33, 48, 0.96), rgba(16, 19, 30, 0.96));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.gate-card h2 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.gate-card > p {
+  margin: 8px 0 0;
+  color: #9aa3b5;
+  font-size: 14px;
+}
+
+.gate-mode {
+  display: inline-flex;
+  margin-top: 22px;
+  padding-bottom: 8px;
+  color: #f3b94f;
+  font-size: 15px;
+  font-weight: 650;
+  border-bottom: 2px solid #f3b94f;
+}
+
+#gate-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 28px;
+}
+
+.gate-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid #2c3344;
+  border-radius: 12px;
+  background: #0e121b;
+}
+
+.gate-field .icon {
+  width: 18px;
+  height: 18px;
+  color: #9aa3b5;
+}
+
+.gate-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #f4f6fb;
+}
+
+.gate-field input::placeholder { color: #6d7688; }
+
+#gate-peek {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  color: #9aa3b5;
+  border-radius: 8px;
+}
+
+#gate-peek .icon { width: 16px; height: 16px; }
+
+.gate-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c5ccda;
+  font-size: 14px;
+}
+
+.gate-remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: #f3b94f;
+}
+
+.gate-error {
+  min-height: 20px;
+  margin: 0;
+  color: #e07a68;
+  font-size: 13px;
+}
+
+#gate-go {
+  height: 48px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-art svg,
+  .film-holes,
+  .play-mark,
+  .sheen-a,
+  .sheen-b,
+  .sheen-c,
+  #brand-play,
+  #art-play {
+    animation: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .gate { padding: 24px 20px 32px; }
+
+  .gate-board {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .gate-story h1 { font-size: 36px; }
+
+  .gate-brand {
+    top: 16px;
+    left: 18px;
+  }
+}

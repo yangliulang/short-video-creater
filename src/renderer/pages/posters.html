@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>产品图</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="posters.css" />
+  </head>
+  <body class="posters">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="image"></span>
+        <h1>产品图</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">用产品素材，配上场景和视频里的画面，做成抖店能上传的主图和详情图。这一步先放规格和素材位，还不出图。类目不同，以上架时后台的提示为准。</span>
+        </button>
+      </div>
+    </div>
+
+    <section class="poster-specs">
+      <article class="poster-panel poster-bg-main">
+        <h2>主图</h2>
+        <ul>
+          <li>1:1 主图建议 800×800 以上。常见最低 600×600，格式 JPG、JPEG、PNG，最多大约 9 张，单张常见不超过 3MB。</li>
+          <li>3:4 主图建议 750×1000。服饰和运动类会优先用竖图，不要把方图裁掉一块来凑。</li>
+          <li>白底图单独做：1:1、800×800 以上、纯白、商品居中，不要文字、水印和边框。</li>
+        </ul>
+      </article>
+      <article class="poster-panel poster-bg-detail">
+        <h2>详情图</h2>
+        <ul>
+          <li>宽按 750 来排。开放平台口径是单张不超过 2000×2000、5MB 以内，最多大约 50 张。</li>
+          <li>竖图主图不要大段文字和水印。品牌标如果要放，只放左上角一小块。</li>
+          <li>详情按屏排版配字：卖点、场景、细节、参数分开，不要一张图塞满。</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="poster-materials">
+      <article class="poster-well poster-bg-goods">
+        <header>
+          <h2>产品素材</h2>
+          <p>设计时每张图都从这些素材来。这一项一定会有。</p>
+        </header>
+        <div class="list-empty">
+          <span class="list-empty-mark" data-icon="image"></span>
+          <p>素材还没放进来。放进来之后，主图和详情图都按这些图来设计。</p>
+        </div>
+      </article>
+      <article class="poster-well poster-bg-place">
+        <header>
+          <h2>场景</h2>
+          <p>有场景就放进画面。没有的话，只按产品素材来设计。</p>
+        </header>
+        <div class="list-empty">
+          <span class="list-empty-mark" data-icon="image"></span>
+          <p>场景可以后补。没有场景时，这一栏先空着。</p>
+        </div>
+      </article>
+      <article class="poster-well poster-bg-film">
+        <header>
+          <h2>视频</h2>
+          <p>从视频里抽画面，和产品素材放在一起用。</p>
+        </header>
+        <div class="list-empty">
+          <span class="list-empty-mark" data-icon="film"></span>
+          <p>还没有视频。抽出来的帧会跟素材一起留给后面设计。</p>
+        </div>
+      </article>
+    </section>
+
+    <section class="poster-layout">
+      <h2>详情图要排版，还要配字</h2>
+      <p>详情不是把照片接成长条。每一屏按这个顺序排，字跟在对应的画面旁边。</p>
+      <ol>
+        <li class="poster-bg-hero"><strong>首屏</strong><span>产品放中间，旁边一句卖点。</span></li>
+        <li class="poster-bg-place"><strong>场景</strong><span>有场景就放使用的地方，没有就跳过。</span></li>
+        <li class="poster-bg-close"><strong>细节</strong><span>材质、结构和局部，配一句说明。</span></li>
+        <li class="poster-bg-spec"><strong>参数</strong><span>规格、尺寸和须知，字要能读清。</span></li>
+      </ol>
+    </section>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+  </body>
+</html>

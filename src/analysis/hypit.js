@@ -1,0 +1,468 @@
+const { spawn } = require("child_process")
+const fs = require("fs")
+const os = require("os")
+const path = require("path")
+const { downloadFromPage } = require("./browser-download")
+const { writeReport, spokenLines, withFrames } = require("./report")
+const { writeStories, estimateStoryCost, writeReview } = require("./story")
+const { seedAnalysisScript } = require("../main/script-store")
+
+function uvCacheDir() {
+  const current = process.env.UV_CACHE_DIR || ""
+  if (current && !current.includes("cursor-sandbox-cache")) return current
+  return path.join(os.homedir(), ".cache", "uv")
+}
+
+function defaultHypitPath() {
+  return path.join(os.homedir(), ".nvm/versions/node/v22.22.1/bin/hypit")
+}
+
+function installUvShim() {
+  const dir = path.join(os.homedir(), "Library", "Application Support", "pianxi", "bin")
+  fs.mkdirSync(dir, { recursive: true })
+  const dest = path.join(dir, "uv")
+  fs.copyFileSync(path.join(__dirname, "bin", "uv"), dest)
+  fs.chmodSync(dest, 0o755)
+  return dir
+}
+
+function run(bin, args, { cwd } = {}) {
+  const shimDir = installUvShim()
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: [shimDir, path.dirname(bin), "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH || ""].filter(Boolean).join(":"),
+        UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || "300",
+        UV_CACHE_DIR: uvCacheDir(),
+        HF_ENDPOINT: process.env.HF_ENDPOINT || "https://hf-mirror.com",
+        HF_HUB_DISABLE_XET: process.env.HF_HUB_DISABLE_XET || "1",
+      },
+    })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk
+    })
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk
+    })
+    child.on("error", (error) => {
+      if (error.code === "ENOENT") {
+        reject(new Error(`找不到 Hypit：${bin}`))
+        return
+      }
+      reject(error)
+    })
+    child.on("close", (code) => {
+      if (code === 0) resolve({ stdout, stderr })
+      else reject(new Error(failureDetail(stdout, stderr) || `Hypit 退出码 ${code}`))
+    })
+  })
+}
+
+function toChinese(message) {
+  const text = String(message || "").replace(/\s+/g, " ").trim()
+  if (!text) return ""
+  if (/already exists/i.test(text)) return "抽帧的文件夹事先被建好了，这一步停住了。"
+  if (/fresh cookies|403|forbidden/i.test(text)) return "抖音拒绝了下载。它要一份浏览器里的新 cookies，不一定要登录。链接本身已经能用。"
+  if (/unsupported url/i.test(text)) return "这条链接不支持直接下载。把已经下好的视频拖进来。"
+  if (/address already in use|EADDRINUSE/i.test(text)) return "本地转写的端口被占用了。等一会儿再试。"
+  if (/timed out|timeout/i.test(text)) return "这一步等太久了。再试一次。"
+  if (/ENOTFOUND|ECONN|EAI_AGAIN|network|fetch failed/i.test(text)) return "网络没有连上。检查后再试。"
+  if (/找不到 Hypit|没有返回可解析|退出码/.test(text)) return text
+  if (/[\u4e00-\u9fff]/.test(text)) return text.replace(/\s*[（(][^）)]*[A-Za-z]{3,}[^）)]*[）)]/g, "")
+  return "分析没有完成。可以换一条链接，或把已经下好的视频拖进来。"
+}
+
+function failureDetail(stdout, stderr) {
+  const text = `${stderr || ""}\n${stdout || ""}`
+  const match = text.match(/"message"\s*:\s*"((?:\\.|[^"\\])*)"/)
+  if (match) {
+    const message = JSON.parse(`"${match[1]}"`).replace(/\s+/g, " ").trim()
+    return toChinese(message)
+  }
+  const lines = text.split("\n").map((line) => line.trim()).filter(Boolean)
+  const useful = lines.filter((line) => /fail|error|unknown|找不到|exited|answered|address already/i.test(line) && !line.startsWith("at ") && !line.includes("Run with --debug"))
+  const raw = (useful.length ? useful : lines.filter((line) => !line.startsWith("at ") && !line.includes("Run with --debug"))).slice(-2).join(" ")
+  return toChinese(raw)
+}
+
+function parseJson(stdout) {
+  const text = stdout.trim()
+  try {
+    return JSON.parse(text)
+  } catch {
+    const start = text.lastIndexOf("\n{")
+    if (start >= 0) return JSON.parse(text.slice(start + 1))
+    const brace = text.indexOf("{")
+    if (brace >= 0) return JSON.parse(text.slice(brace))
+    throw new Error("Hypit 没有返回可解析的结果")
+  }
+}
+
+function runtimeDocument() {
+  return {
+    format: "hypit.runtime-local@1",
+    dataRoot: ".hypit/runtimes/local",
+    credentials: {},
+    endpoints: {
+      "media.local": { use: "@hypit/provider-media-local" },
+      "whisperx.local": {
+        use: "@hypit/provider-whisperx-local",
+        config: {
+          baseUrl: "http://127.0.0.1:8766",
+          expectedModel: "small",
+          expectedDevice: "cpu",
+          expectedCompute: "int8",
+          alignmentLanguages: ["zh", "en"],
+        },
+      },
+    },
+    bindings: {
+      "@hypit/whisperx@1#whisperx-alignment": "whisperx.local",
+    },
+  }
+}
+
+function nltkDataDir() {
+  return path.join(
+    os.homedir(),
+    "Library/Application Support/Hypit/programs",
+    `whisperx-${encodeURIComponent("whisperx.local")}-${encodeURIComponent("127.0.0.1:8766")}`,
+    "nltk_data",
+  )
+}
+
+function ensurePunkt(onStatus) {
+  const marker = path.join(nltkDataDir(), "tokenizers", "punkt_tab", "english", "ortho_context.tab")
+  if (fs.existsSync(marker)) return Promise.resolve()
+  onStatus("准备分句数据…")
+  const root = path.join(nltkDataDir(), "tokenizers")
+  fs.mkdirSync(root, { recursive: true })
+  const zip = path.join(os.tmpdir(), "pianxi-punkt_tab.zip")
+  return new Promise((resolve, reject) => {
+    const child = spawn("curl", [
+      "-L", "--fail", "--max-time", "120",
+      "-o", zip,
+      "https://cdn.jsdelivr.net/gh/nltk/nltk_data@gh-pages/packages/tokenizers/punkt_tab.zip",
+    ])
+    let err = ""
+    child.stderr.on("data", (chunk) => { err += chunk })
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(`分句数据没有下完。${err.trim().split("\n").pop() || ""}`))
+        return
+      }
+      const unzip = spawn("unzip", ["-o", zip, "-d", root])
+      unzip.on("close", (unzipCode) => {
+        if (unzipCode === 0 && fs.existsSync(marker)) resolve()
+        else reject(new Error("分句数据没有解压成功"))
+      })
+    })
+  })
+}
+
+async function ensureEngine(bin, engineRoot, onStatus) {
+  fs.mkdirSync(engineRoot, { recursive: true })
+  const pkg = path.join(engineRoot, "package.json")
+  if (!fs.existsSync(pkg)) {
+    fs.writeFileSync(pkg, JSON.stringify({
+      name: "pianxi-engine",
+      private: true,
+      hypit: { project: true },
+    }, null, 2))
+  }
+  const runtime = path.join(engineRoot, "hypit.runtime.json")
+  if (!fs.existsSync(runtime)) {
+    fs.writeFileSync(runtime, JSON.stringify(runtimeDocument(), null, 2))
+  }
+  const selectionDir = path.join(engineRoot, ".hypit")
+  fs.mkdirSync(selectionDir, { recursive: true })
+  const selection = path.join(selectionDir, "runtime")
+  if (!fs.existsSync(selection)) fs.writeFileSync(selection, "hypit.runtime.json\n")
+
+  const fetchReady = path.join(engineRoot, ".fetch-ready")
+  if (!fs.existsSync(fetchReady)) {
+    onStatus("准备下载器…")
+    await run(bin, ["download", "prepare"], { cwd: engineRoot, onStatus })
+    fs.writeFileSync(fetchReady, new Date().toISOString())
+  }
+
+  const whisperReady = path.join(engineRoot, ".whisper-ready")
+  if (!fs.existsSync(whisperReady)) {
+    await ensurePunkt(onStatus)
+    onStatus("准备本地转写。第一次会下载模型，可能要等一会儿。")
+    await run(bin, ["programs", "up", "--endpoint", "whisperx.local", "--project", engineRoot], {
+      cwd: engineRoot,
+      onStatus,
+    })
+    fs.writeFileSync(whisperReady, new Date().toISOString())
+  }
+}
+
+function pageDownloadUrl(url) {
+  try {
+    const host = new URL(url).hostname
+    return /(^|\.)douyin\.com$|(^|\.)iesdouyin\.com$/i.test(host)
+  } catch {
+    return false
+  }
+}
+
+function everyFor(duration) {
+  const slices = 8
+  return Math.max(1, Math.round(duration / slices))
+}
+
+function watchFrameCount(dir, onCount) {
+  const timer = setInterval(() => {
+    let count = 0
+    try {
+      count = fs.readdirSync(dir).filter((name) => /\.(jpe?g|png|webp)$/i.test(name)).length
+    } catch { count = 0 }
+    onCount(count)
+  }, 350)
+  return () => clearInterval(timer)
+}
+
+function readable(text) {
+  return String(text || "")
+    .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function lineFromWords(words) {
+  return {
+    start: Number(words[0].start_seconds ?? words[0].start ?? 0),
+    end: Number(words[words.length - 1].end_seconds ?? words[words.length - 1].end ?? words[words.length - 1].start ?? 0),
+    text: readable(words.map((word) => word.text || word.word || "").join("")),
+  }
+}
+
+function linesFromWords(words) {
+  const lines = []
+  let bucket = []
+  const flush = () => {
+    if (!bucket.length) return
+    const line = lineFromWords(bucket)
+    if (line.text) lines.push(line)
+    bucket = []
+  }
+  for (const word of words) {
+    if (bucket.length) {
+      const previous = bucket[bucket.length - 1]
+      const gap = Number(word.start_seconds ?? word.start ?? 0) - Number(previous.end_seconds ?? previous.end ?? 0)
+      if (gap > 0.45) flush()
+    }
+    bucket.push(word)
+    const piece = word.text || word.word || ""
+    if (/[。！？!?，,]$/.test(piece)) flush()
+  }
+  flush()
+  return lines
+}
+
+function linesFromTranscript(data) {
+  if (Array.isArray(data.passages) && data.passages.length) {
+    return data.passages.flatMap((passage) => {
+      if (Array.isArray(passage.words) && passage.words.length) return linesFromWords(passage.words)
+      const text = readable(passage.text)
+      return text ? [{
+        start: Number(passage.start_seconds ?? passage.start ?? 0),
+        end: Number(passage.end_seconds ?? passage.end ?? 0),
+        text,
+      }] : []
+    })
+  }
+  const segments = data.segments || data.utterances || data.cues
+  if (Array.isArray(segments) && segments.length) {
+    return segments.flatMap((segment) => {
+      if (Array.isArray(segment.words) && segment.words.length) return linesFromWords(segment.words)
+      const text = readable(segment.text)
+      return text ? [{
+        start: Number(segment.start ?? segment.from ?? segment.start_seconds ?? 0),
+        end: Number(segment.end ?? segment.to ?? segment.end_seconds ?? 0),
+        text,
+      }] : []
+    })
+  }
+  const words = data.words || data.tokens
+  if (!Array.isArray(words)) return []
+  return linesFromWords(words)
+}
+
+async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey, onStatus, confirmSpend }) {
+  const emit = onStatus || (() => {})
+  const say = (event) => {
+    if (typeof event !== "string") {
+      emit(event)
+      return
+    }
+    emit({ id: "prepare", label: "准备", ratio: null, detail: event })
+  }
+  if (!bin || !fs.existsSync(bin)) throw new Error(`找不到 Hypit：${bin || "未设置"}`)
+  await ensureEngine(bin, engineRoot, say)
+
+  const id = new Date().toISOString().replace(/[:.]/g, "-")
+  const jobDir = path.join(jobsRoot, id)
+  fs.mkdirSync(jobDir, { recursive: true })
+
+  let source = filePath
+  if (url) {
+    source = path.join(jobDir, "source.mp4")
+    if (pageDownloadUrl(url)) {
+      say({ id: "download", label: "打开页面找原片", ratio: null, detail: "在应用里打开视频页" })
+      try {
+        await downloadFromPage(url, source, (event) => say({ id: "download", label: "打开页面找原片", ...event }))
+      } catch (pageError) {
+        throw new Error(pageError.message || "打开页面后没有找到原片。")
+      }
+    } else {
+      say({ id: "download", label: "下载视频", ratio: null })
+      try {
+        await run(bin, ["download", url, "--to", source, "--json"], { cwd: engineRoot, onStatus: say })
+      } catch (error) {
+        const message = String(error.message || "")
+        if (!/拒绝了下载|fresh cookies|403|forbidden/i.test(message)) {
+          throw new Error(toChinese(message) || "这条链接没能下载。把已经下好的视频拖进来。")
+        }
+        say({ id: "download", label: "打开页面找原片", ratio: null, detail: "直接下载被拒绝，改为打开视频页" })
+        try {
+          await downloadFromPage(url, source, (event) => say({ id: "download", label: "打开页面找原片", ...event }))
+        } catch (pageError) {
+          throw new Error(pageError.message || "打开页面后没有找到原片。")
+        }
+      }
+    }
+  }
+  if (!source || !fs.existsSync(source)) throw new Error("没有找到视频文件")
+
+  say({ id: "probe", label: "读取画面", ratio: null })
+  const probe = parseJson((await run(bin, ["media", "probe", source, "--json"], { cwd: engineRoot })).stdout)
+
+  say({ id: "boundaries", label: "查找变化", ratio: null })
+  const boundaries = parseJson((await run(bin, ["media", "boundaries", source, "--json"], { cwd: engineRoot })).stdout)
+
+  const every = everyFor(probe.duration || 8)
+  const frameDir = path.join(jobDir, "frames")
+  const expectedFrames = Math.max(1, Math.floor((Number(probe.duration) || 0) / every) + 1)
+  say({ id: "frames", label: "抽帧", ratio: 0, current: 0, total: expectedFrames })
+  const stopFrames = watchFrameCount(frameDir, (count) => {
+    const total = Math.max(expectedFrames, count)
+    say({
+      id: "frames",
+      label: "抽帧",
+      ratio: total ? Math.min(0.92, count / total) : 0,
+      current: count,
+      total: expectedFrames,
+    })
+  })
+  let frames
+  try {
+    frames = parseJson((await run(bin, ["media", "frames", source, "--every", String(every), "--to", frameDir, "--json"], {
+      cwd: engineRoot,
+    })).stdout)
+  } finally {
+    stopFrames()
+  }
+  const madeFrames = (frames.frames || []).length
+  say({ id: "frames", label: "抽帧", ratio: 1, current: madeFrames, total: madeFrames || expectedFrames })
+
+  let lines = []
+  let transcript = null
+  let transcriptError = ""
+  let analysisCast = { characters: [], scenes: [], products: [] }
+  let storyError = ""
+  let review = { strengths: [], weaknesses: [] }
+  say({ id: "transcript", label: "转写口播", ratio: null })
+  const transcriptPath = path.join(jobDir, "transcript.json")
+  try {
+    await run(bin, [
+      "transcribe", source,
+      "--to", transcriptPath,
+      "--language", "zh",
+      "--project", engineRoot,
+    ], { cwd: engineRoot, onStatus: say })
+    transcript = JSON.parse(fs.readFileSync(transcriptPath, "utf8"))
+    lines = spokenLines(transcript, boundaries.candidates || [], probe.duration)
+    if (!lines.length) lines = linesFromTranscript(transcript)
+    lines = withFrames(lines, frames.frames || [])
+  } catch (error) {
+    transcriptError = error.message
+  }
+  if (!transcriptError && lines.length) {
+    if (!String(arkKey || "").trim()) {
+      say({
+        id: "story",
+        label: "看人物、场景和故事",
+        ratio: 1,
+        keep: true,
+        detail: "设置里还没有方舟 API Key，这一步不调用模型。",
+      })
+    } else {
+      const estimate = estimateStoryCost(lines)
+      const accepted = typeof confirmSpend === "function" ? await confirmSpend(estimate) : false
+      if (!accepted) {
+        say({
+          id: "story",
+          label: "看人物、场景和故事",
+          ratio: 1,
+          keep: true,
+          detail: "已跳过。这一步没有调用模型，画面故事先空着。",
+        })
+      } else {
+        const reading = await writeStories(lines, arkKey, say)
+        lines = reading.lines
+        analysisCast = reading.cast || analysisCast
+        storyError = reading.error || ""
+        say({
+          id: "story",
+          label: "看人物、场景和故事",
+          model: true,
+          ratio: 0.92,
+          detail: "正在调用模型，汇总优缺点。",
+        })
+        review = await writeReview(lines, arkKey)
+      }
+    }
+  }
+
+  say({ id: "write", label: "写入分析稿", ratio: null })
+  const documents = writeReport({
+    jobDir,
+    source,
+    url: url || "",
+    probe,
+    boundaries: boundaries.candidates || [],
+    frames: frames.frames || [],
+    lines,
+    transcript,
+    transcriptError,
+    review,
+  })
+  const record = {
+    id,
+    name: String(name || "").trim().slice(0, 80),
+    source,
+    url: url || "",
+    probe,
+    boundaries: boundaries.candidates || [],
+    frames: frames.frames || [],
+    lines,
+    stories: lines.map((line) => ({ start: line.start, end: line.end, story: line.story || "" })).filter((line) => line.story),
+    cast: analysisCast,
+    transcriptError,
+    storyError,
+    review,
+    jobDir,
+    ...documents,
+  }
+  fs.writeFileSync(path.join(jobDir, "result.json"), JSON.stringify(record, null, 2))
+  seedAnalysisScript(jobDir, lines, analysisCast)
+  return record
+}
+
+module.exports = { analyze, defaultHypitPath, linesFromTranscript }

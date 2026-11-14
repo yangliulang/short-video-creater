@@ -1,0 +1,57 @@
+#!/bin/bash
+# Hypit installs WhisperX with uv. The lock pins files.pythonhosted.org, which is
+# very slow on this network. Same wheels exist on the Aliyun PyPI mirror.
+set -euo pipefail
+real_uv="${PIANXI_UV:-}"
+if [[ -z "$real_uv" ]]; then
+  if [[ -x /opt/homebrew/bin/uv ]]; then
+    real_uv=/opt/homebrew/bin/uv
+  elif [[ -x /usr/local/bin/uv ]]; then
+    real_uv=/usr/local/bin/uv
+  else
+    echo "找不到 uv" >&2
+    exit 127
+  fi
+fi
+
+if [[ "${1:-}" == "sync" ]]; then
+  project=""
+  args=("$@")
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    if [[ "${args[$i]}" == "--project" && $((i + 1)) -lt ${#args[@]} ]]; then
+      project="${args[$((i + 1))]}"
+      break
+    fi
+  done
+  if [[ -n "$project" && -f "$project/uv.lock" ]] && grep -q "files.pythonhosted.org/packages/" "$project/uv.lock"; then
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/pianxi-uv.XXXXXX")"
+    cp -R "$project/." "$tmp/"
+    rm -rf "$tmp/.venv"
+    python3 - "$tmp/uv.lock" << 'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+path.write_text(path.read_text().replace(
+    "https://files.pythonhosted.org/packages/",
+    "https://mirrors.aliyun.com/pypi/packages/",
+))
+PY
+    rewritten=()
+    skip=0
+    for arg in "${args[@]}"; do
+      if [[ $skip == 1 ]]; then
+        rewritten+=("$tmp")
+        skip=0
+        continue
+      fi
+      if [[ "$arg" == "--project" ]]; then
+        rewritten+=("--project")
+        skip=1
+        continue
+      fi
+      rewritten+=("$arg")
+    done
+    exec "$real_uv" "${rewritten[@]}"
+  fi
+fi
+
+exec "$real_uv" "$@"

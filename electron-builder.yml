@@ -1,0 +1,16 @@
+appId: local.pianxi.app
+productName: Pianxi
+directories:
+  output: dist
+files:
+  - src/**/*
+  - package.json
+mac:
+  identity: null
+  category: public.app-category.video
+  target:
+    - dmg
+  extendInfo:
+    CFBundleDisplayName: 片析
+dmg:
+  title: 片析

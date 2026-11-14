@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>账单</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="bills.css" />
+  </head>
+  <body class="bills">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="bill"></span>
+        <h1>账单</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">每次跟模型打完交道，就按这次的用量或成功价记一笔。失败且没有用量的，记成未计费。视频只在生成成功时按画质和时长计费。</span>
+        </button>
+      </div>
+    </div>
+    <div id="bill-empty" class="list-empty">
+      <span class="list-empty-mark" data-icon="bill"></span>
+      <p>还没有记下消费。优化提示词、生图、生成视频，以及分析画面之后，会记在这里。</p>
+    </div>
+    <div id="bill-board" hidden>
+      <section class="bill-chart" aria-label="每天用量">
+        <header class="bill-chart-head">
+          <div>
+            <span>每天用量</span>
+            <strong id="bill-sum">0.00 元</strong>
+          </div>
+          <p id="bill-count"></p>
+        </header>
+        <div id="bill-plot" class="bill-plot"></div>
+        <div id="bill-axis" class="bill-axis"></div>
+        <div class="bill-focus">
+          <p id="bill-focus">近 14 天。点某一天，下面只看这一天。</p>
+          <button id="bill-all" type="button" hidden>看全部</button>
+        </div>
+        <div id="bill-kinds"></div>
+      </section>
+      <div id="bill-list"></div>
+    </div>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="bills.js"></script>
+  </body>
+</html>

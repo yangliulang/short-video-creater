@@ -1,0 +1,3438 @@
+const params = new URLSearchParams(location.search)
+const jobId = params.get("job") || ""
+const startMode = params.get("mode") || ""
+const titleNode = document.querySelector("#title")
+const summaryNode = document.querySelector("#summary")
+const saveState = document.querySelector("#save-state")
+const charactersNode = document.querySelector("#characters")
+const scenesNode = document.querySelector("#scenes")
+const productsNode = document.querySelector("#products")
+const productSection = document.querySelector("#product-section")
+const segmentsNode = document.querySelector("#segments")
+const emptyNode = document.querySelector("#empty")
+const frameOverlay = document.querySelector("#frame-overlay")
+const frameImage = document.querySelector("#frame-original")
+
+let draft = null
+let saveTimer = 0
+let enteringSegmentId = ""
+let revealEmpty = false
+let saveChain = Promise.resolve()
+let restorePanel = null
+
+function clock(seconds) {
+  const value = Number(seconds) || 0
+  const minutes = Math.floor(value / 60)
+  const rest = (value - minutes * 60).toFixed(1).padStart(4, "0")
+  return `${minutes}:${rest}`
+}
+
+function spanText(segment) {
+  return segment.end == null ? clock(segment.start) : `${clock(segment.start)} – ${clock(segment.end)}`
+}
+
+function uid(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function fieldTitle(text, tip) {
+  const row = document.createElement("span")
+  row.className = "field-title"
+  row.append(document.createTextNode(text))
+  if (!tip) return row
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "page-tip"
+  button.dataset.icon = "help"
+  button.setAttribute("aria-label", "说明")
+  button.setAttribute("aria-expanded", "false")
+  const note = document.createElement("span")
+  note.className = "page-tip-text"
+  note.textContent = tip
+  button.append(note)
+  mountIcons(button)
+  row.append(button)
+  return row
+}
+
+function names(list) {
+  return list.map((item) => item.name.trim()).filter(Boolean)
+}
+
+function sceneCopy(segment) {
+  const story = String(segment.story || "").trim()
+  const visual = String(segment.visual || "").trim()
+  if (story && visual && story !== visual) return `${story}\n${visual}`
+  return story || visual
+}
+
+function collapseScene(segment) {
+  const text = sceneCopy(segment)
+  segment.story = text
+  segment.visual = ""
+  return text
+}
+
+function mentionLabel(kind, item, index, used) {
+  const fallback = kind === "product" ? `产品素材${index + 1}` : kind === "person" ? `人物${index + 1}` : `场景${index + 1}`
+  const base = String(item.name || "").trim() || fallback
+  let label = base
+  let count = 2
+  while (used.has(label)) label = `${base}${count++}`
+  used.add(label)
+  return label
+}
+
+let castRoles = []
+
+function rememberCast(cast) {
+  castRoles = (cast && Array.isArray(cast.roles) ? cast.roles : [])
+    .filter((role) => role && role.id && String(role.name || "").trim() && /^asset-[a-z0-9-]+$/i.test(String(role.assetId || "").trim()))
+    .map((role) => ({
+      id: role.id,
+      name: String(role.name).trim(),
+      looks: (Array.isArray(role.looks) ? role.looks : [])
+        .filter((look) => look && /^asset-[a-z0-9-]+$/i.test(String(look.assetId || "").trim()))
+        .map((look) => ({
+          assetId: String(look.assetId).trim(),
+          preview: look.preview && look.preview.url ? { url: look.preview.url } : null,
+        })),
+      assetId: String(role.assetId || (role.looks && role.looks[0] && role.looks[0].assetId) || "").trim(),
+      preview: (Array.isArray(role.looks) && role.looks.find((look) => look && look.preview && look.preview.url) || {}).preview
+        || (Array.isArray(role.previews) && role.previews.find((item) => item && item.url))
+        || (role.preview && role.preview.url ? { url: role.preview.url } : null),
+      voiceAssetId: /^asset-[a-z0-9-]+$/i.test(String(role.voiceAssetId || "").trim()) ? String(role.voiceAssetId).trim() : "",
+    }))
+}
+
+function refreshCastRoles() {
+  return window.pianxi.listCast().then(rememberCast).catch(() => {})
+}
+
+function cnOrdinal(index) {
+  const marks = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
+  return marks[index] || String(index + 1)
+}
+
+function roleFaces(role) {
+  if (Array.isArray(role.looks) && role.looks.length) return role.looks
+  if (role.assetId) return [{ assetId: role.assetId, preview: role.preview || null }]
+  return []
+}
+
+function mentionCatalog() {
+  const used = new Set()
+  const items = []
+  castRoles.forEach((role, index) => {
+    const label = mentionLabel("role", role, index, used)
+    items.push({
+      kind: "role",
+      id: role.id,
+      assetId: role.assetId,
+      label,
+      name: role.name,
+      voiceAssetId: role.voiceAssetId,
+      note: role.voiceAssetId
+        ? "不指定某一张时，肖像和声音一起带上"
+        : (roleFaces(role).length > 1 ? "不指定某一张时，几组肖像都会出镜" : "不指定某一张时，按这一张出镜"),
+      image: role.preview,
+      looks: role.looks,
+    })
+    roleFaces(role).filter((look) => look && look.assetId).forEach((look, place) => {
+      const ordinal = cnOrdinal(place)
+      items.push({
+        kind: "look",
+        id: `${role.id}:look:${place}`,
+        roleId: role.id,
+        assetId: look.assetId,
+        lookIndex: place,
+        nest: true,
+        label: mentionLabel("look", { name: `${label}的图像${ordinal}` }, place, used),
+        menuLabel: `图像${ordinal}`,
+        name: role.name,
+        note: "固定这一张",
+        image: look.preview || null,
+      })
+    })
+    if (role.voiceAssetId) {
+      items.push({
+        kind: "voice",
+        id: `${role.id}:voice`,
+        roleId: role.id,
+        voiceAssetId: role.voiceAssetId,
+        pinned: true,
+        nest: true,
+        label: mentionLabel("voice", { name: `${label}的音频一` }, index, used),
+        menuLabel: "音频一",
+        name: role.name,
+        note: "固定这一段声音",
+      })
+    }
+  })
+  draft.characters.forEach((item, index) => {
+    if (!String(item.name || "").trim() && !String(item.note || "").trim() && !item.image) return
+    items.push({
+      kind: "person",
+      id: item.id,
+      label: mentionLabel("person", item, index, used),
+      note: String(item.note || "").trim(),
+      image: item.image || null,
+    })
+  })
+  draft.scenes.forEach((item, index) => {
+    if (!String(item.name || "").trim() && !String(item.note || "").trim() && !item.image) return
+    items.push({
+      kind: "place",
+      id: item.id,
+      label: mentionLabel("place", item, index, used),
+      note: String(item.note || "").trim(),
+      image: item.image || null,
+    })
+  })
+  draft.products.forEach((item, index) => {
+    const shots = ensureGallery(item)
+    if (!String(item.name || "").trim() && !String(item.note || "").trim() && !shots.length) return
+    const label = mentionLabel("product", item, index, used)
+    items.push({
+      kind: "product",
+      id: item.id,
+      label,
+      note: String(item.note || "").trim() || (shots.length > 1 ? `${shots.length} 张，可以单独 @ 每一张` : ""),
+      image: shots[0] || null,
+      images: shots,
+    })
+    if (shots.length < 2) return
+    shots.forEach((image, place) => {
+      const ordinal = cnOrdinal(place)
+      items.push({
+        kind: "shot",
+        id: `${item.id}:shot:${place}`,
+        productId: item.id,
+        shotIndex: place,
+        shotTotal: shots.length,
+        nest: true,
+        label: mentionLabel("shot", { name: `${label}的图${ordinal}` }, place, used),
+        menuLabel: `图${ordinal}`,
+        name: label,
+        note: `属于${label}`,
+        image,
+      })
+    })
+  })
+  return items
+}
+
+function voiceAliases() {
+  const used = new Set(mentionCatalog().map((item) => item.label))
+  const items = []
+  castRoles.forEach((role, index) => {
+    if (!role.voiceAssetId) return
+    items.push({
+      kind: "voice",
+      id: role.id,
+      voiceAssetId: role.voiceAssetId,
+      label: mentionLabel("voice", { name: `${role.name}的声音` }, index, used),
+      name: role.name,
+      note: "这份声音会在 @ 这个角色时一起带上",
+    })
+  })
+  return items
+}
+
+function pinAliases() {
+  const faces = []
+  const voices = []
+  castRoles.forEach((role) => {
+    roleFaces(role).filter((look) => look && look.assetId).forEach((look, index) => faces.push({ role, look, index }))
+    if (role.voiceAssetId) voices.push(role)
+  })
+  const items = []
+  const oneFaceRole = new Set(faces.map((item) => item.role.id)).size === 1
+  if (oneFaceRole) {
+    faces.forEach(({ role, look, index }) => {
+      ;[`图像${cnOrdinal(index)}`, `图像${index + 1}`].forEach((label) => {
+        items.push({
+          kind: "look",
+          id: `${role.id}:look:${index}`,
+          roleId: role.id,
+          assetId: look.assetId,
+          lookIndex: index,
+          label,
+          name: role.name,
+          note: `固定${role.name}的这一张`,
+          image: look.preview || null,
+          alias: true,
+        })
+      })
+    })
+  }
+  if (voices.length === 1) {
+    const role = voices[0]
+    ;["音频一", "音频1"].forEach((label) => {
+      items.push({
+        kind: "voice",
+        id: `${role.id}:voice`,
+        roleId: role.id,
+        voiceAssetId: role.voiceAssetId,
+        pinned: true,
+        label,
+        name: role.name,
+        note: "固定这一段声音",
+        alias: true,
+      })
+    })
+  }
+  return items
+}
+
+function mentionSources() {
+  return [...mentionCatalog(), ...voiceAliases(), ...pinAliases()]
+}
+
+function findMentions(text) {
+  const items = mentionSources().slice().sort((a, b) => b.label.length - a.label.length)
+  const found = []
+  let index = 0
+  while (index < text.length) {
+    if (text[index] !== "@") {
+      index += 1
+      continue
+    }
+    const hit = items.find((item) => text.startsWith(item.label, index + 1))
+    if (!hit) {
+      index += 1
+      continue
+    }
+    found.push(hit)
+    index += hit.label.length + 1
+  }
+  return found
+}
+
+function brief(segment) {
+  const people = names(draft.characters)
+  const places = names(draft.scenes)
+  const goods = names(draft.products)
+  const speech = segment.script.trim() || "（这一段还没有话术）"
+  const castLines = [
+    `人物：${people.length ? people.join("、") : "整段还没有指定人物"}`,
+    `场景：${places.length ? places.join("、") : "整段还没有指定场景"}`,
+    `产品素材：${goods.length ? goods.join("、") : (draft.products.length ? `${draft.products.length} 个` : "整段还没有产品素材")}`,
+  ]
+  const picture = sceneCopy(segment).trim()
+  const lines = [
+    `口播：${speech}`,
+    `画面与故事：${picture || "（这一段还没有画面和故事）"}`,
+  ]
+  const seen = new Set()
+  for (const item of findMentions(picture)) {
+    const key = `${item.kind}:${item.id}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const kind = item.kind === "voice" ? "固定声音" : item.kind === "look" ? "固定图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : item.kind === "place" ? "场景" : "产品素材"
+    const detail = item.note || (item.image ? "用已放入的参考图" : "还没有补充说明")
+    lines.push(`@${item.label}：${kind}，${detail}`)
+  }
+  lines.push(...castLines)
+  return lines.join("\n")
+}
+
+function samePerson(a, b) {
+  if (!a || !b) return false
+  if (a.roleId && (a.roleId === b.roleId || a.roleId === b.id || `${a.roleId}:voice` === b.id)) return true
+  if (b.roleId && (b.roleId === a.roleId || b.roleId === a.id || `${b.roleId}:voice` === a.id)) return true
+  return !!(a.name && b.name && a.name === b.name)
+}
+
+function storyMentions() {
+  const seen = new Set()
+  const found = []
+  for (const segment of draft.segments || []) {
+    for (const item of findMentions(sceneCopy(segment))) {
+      const key = `${item.kind}:${item.id}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      found.push(item)
+    }
+  }
+  return found
+}
+
+function orderLine() {
+  const mentions = storyMentions()
+  const roles = mentions.filter((item) => item.kind === "role")
+  const looks = mentions.filter((item) => item.kind === "look")
+  const voices = mentions.filter((item) => item.kind === "voice")
+  const rest = mentions.filter((item) => item.kind !== "role" && item.kind !== "look" && item.kind !== "voice")
+  const parts = []
+  const usedVoices = new Set()
+  for (const role of roles) {
+    const pinned = looks.some((item) => samePerson(item, role)) || voices.some((item) => samePerson(item, role))
+    parts.push(pinned || !role.voiceAssetId
+      ? `出镜的人是 @${role.label}。`
+      : `出镜的人是 @${role.label}。说话就用这个人自己的声线，不要念录音里的原话。`)
+  }
+  for (const look of looks) {
+    const voice = voices.find((item) => samePerson(look, item))
+    if (voice) {
+      usedVoices.add(`${voice.kind}:${voice.id}`)
+      parts.push(`@${look.label} 使用 @${voice.label} 的音色说话，整段不要换成别的声线。台词只按花括号里的字说，不要念录音里的原话。`)
+    } else {
+      parts.push(`出镜固定用 @${look.label}。台词只按花括号里的字说。`)
+    }
+  }
+  for (const voice of voices) {
+    if (usedVoices.has(`${voice.kind}:${voice.id}`)) continue
+    if (roles.some((role) => samePerson(voice, role) && !looks.some((look) => samePerson(look, role)))) continue
+    parts.push(`说话用 @${voice.label} 的音色，整段不要换成别的声线，也不要念录音里的原话。`)
+  }
+  if (rest.length) parts.push(`这一段还要用上 ${rest.map((item) => `@${item.label}`).join("、")}。`)
+  const clause = parts.join("")
+  if (!clause) return "按各段顺序来讲，画面跟着对应的故事走。提示词里 @ 到的固定角色会连这个人的声音一起用上，人物、场景和素材也要用在这一整段里。"
+  return `按各段顺序来讲，画面跟着对应的故事走。${clause}`
+}
+
+function roleOpening() {
+  if (castRoles.length !== 1) return ""
+  const count = castRoles[0].looks ? castRoles[0].looks.length : 1
+  const face = count > 1
+    ? `出镜的人是 @${castRoles[0].name}。整篇由这个人出镜，按这几组已授权的肖像保持脸、发型和年龄。`
+    : `出镜的人是 @${castRoles[0].name}。整篇由这个人出镜，按方舟里已授权的这张脸保持脸、发型和年龄。`
+  if (!castRoles[0].voiceAssetId) return face
+  return `${face}说话就用这个人自己的声线，不要念录音里的原话。`
+}
+
+function segmentPromptBlock(segment, index) {
+  const speech = String(segment.script || "").trim() || "（这一段还没有话术）"
+  const story = sceneCopy(segment).trim() || "（这一段还没有画面和故事）"
+  return `第 ${index + 1} 段 ${spanText(segment)}\n台词：{${speech}}\n画面与故事：${story}`
+}
+
+function wholePrompt() {
+  const blocks = draft.segments.map(segmentPromptBlock)
+  const mentioned = storyMentions().some((item) => item.kind === "role" || item.kind === "look" || item.kind === "voice")
+  const head = [
+    mentioned ? "" : roleOpening(),
+    "请按下面每一段的台词和对应的画面故事，生成一整段连续的口播视频。整段时长控制在 30 秒以内。",
+    "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。",
+    "不要在画面里写字幕，也不要出现任何文字。",
+    orderLine(),
+  ].filter(Boolean)
+  return [...head, "", blocks.length ? blocks.join("\n\n") : "还没有口播段。"].join("\n")
+}
+
+function applyLiveSegments(prompt) {
+  const blocks = (draft.segments || []).map(segmentPromptBlock)
+  let text = String(prompt || "").trim()
+  const line = orderLine()
+  if (/按各段顺序来讲[^\n]*/.test(text)) text = text.replace(/按各段顺序来讲[^\n]*/, line)
+  else if (/按顺序来讲[^\n]*/.test(text)) text = text.replace(/按顺序来讲[^\n]*/, line)
+  else text = `${text}\n${line}`.trim()
+  if (!blocks.length) return text
+  const start = text.search(/第 \d+ 段 /)
+  const body = blocks.join("\n\n")
+  if (start < 0) return `${text}\n\n${body}`.trim()
+  return `${text.slice(0, start).replace(/\s+$/, "")}\n\n${body}`.trim()
+}
+
+function syncOpenPrompt() {
+  if (!wholeFilm || wholeFilm.hidden || filmBusy) return
+  wholePromptField.value = applyLiveSegments(wholePromptField.value)
+}
+
+function payload() {
+  const cast = (list) => list.map((item) => ({
+    id: item.id,
+    name: item.name,
+    note: item.note,
+    gender: item.gender === "男" || item.gender === "女" ? item.gender : "",
+    ratio: item.ratio === "16:9" ? "16:9" : "9:16",
+    image: item.image ? item.image.path : "",
+    images: (Array.isArray(item.images) ? item.images : []).map((image) => image && image.path).filter(Boolean),
+  }))
+  return {
+    characters: cast(draft.characters),
+    scenes: cast(draft.scenes),
+    products: cast(draft.products),
+    segments: draft.segments.map((segment, index) => ({
+      id: segment.id || `seg-${index}-${Number(segment.start) || 0}`,
+      start: segment.start,
+      end: segment.end,
+      script: segment.script,
+      story: collapseScene(segment),
+      visual: "",
+      images: segment.images.map((image) => image.path),
+    })),
+  }
+}
+
+function setState(text) {
+  saveState.textContent = text
+}
+
+function holdsRemoved(saved) {
+  if (!draft || !saved) return false
+  const missing = (key) => {
+    const memory = new Set((draft[key] || []).map((item) => item.id))
+    return (saved[key] || []).some((item) => item.id && !memory.has(item.id))
+  }
+  return ["characters", "scenes", "products", "segments"].some(missing)
+}
+
+async function persist(commit) {
+  if (!draft) return null
+  const current = payload()
+  const job = draft.id
+  if (commit) setState("正在记下…")
+  const run = async () => {
+    const saved = await window.pianxi.saveScript(job, current, !!commit)
+    if (!draft || draft.id !== job) return saved
+    if (saved && Array.isArray(saved.saves)) draft.saves = saved.saves
+    if (saved) draft.hasAnalysis = !!saved.hasAnalysis
+    if (commit || !holdsRemoved(saved)) setState("已记下")
+    else setState("有改动")
+    return saved
+  }
+  saveChain = saveChain.then(run, run)
+  try {
+    return await saveChain
+  } catch (error) {
+    setState(error.message || "没能记下")
+    return null
+  }
+}
+
+function queueSave() {
+  setState("有改动")
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => persist(false), 400)
+}
+
+function openFrame(url, caption) {
+  if (!url) return
+  frameImage.src = url
+  frameImage.alt = caption || "参考图"
+  document.querySelector("#frame-caption").textContent = caption || ""
+  frameOverlay.hidden = false
+}
+
+function closeFrame() {
+  frameOverlay.hidden = true
+  frameImage.removeAttribute("src")
+}
+
+function refreshBriefs() {
+  for (const card of segmentsNode.querySelectorAll(".segment")) {
+    const segment = draft.segments[Number(card.dataset.index)]
+    const node = card.querySelector(".model-brief")
+    if (segment && node) node.textContent = brief(segment)
+  }
+}
+
+let mentionMenu = null
+let mentionItems = []
+let mentionIndex = 0
+let mentionField = null
+let mentionCurrent = null
+
+function closeMentionMenu() {
+  mentionField = null
+  mentionItems = []
+  mentionIndex = 0
+  mentionCurrent = null
+  if (mentionMenu) mentionMenu.hidden = true
+}
+
+function ensureMentionMenu() {
+  if (mentionMenu) return mentionMenu
+  mentionMenu = document.createElement("div")
+  mentionMenu.className = "mention-menu"
+  mentionMenu.hidden = true
+  mentionMenu.addEventListener("mousedown", (event) => event.preventDefault())
+  document.body.append(mentionMenu)
+  document.addEventListener("mousedown", (event) => {
+    if (!mentionMenu || mentionMenu.hidden) return
+    if (event.target === mentionField || mentionMenu.contains(event.target)) return
+    closeMentionMenu()
+  })
+  window.addEventListener("resize", () => {
+    if (mentionField) placeMentionMenu(mentionField)
+  })
+  window.addEventListener("scroll", () => {
+    if (mentionField) placeMentionMenu(mentionField)
+  }, true)
+  return mentionMenu
+}
+
+function caretPoint(textarea) {
+  const style = getComputedStyle(textarea)
+  const mirror = document.createElement("div")
+  mirror.style.cssText = "position:absolute;visibility:hidden;white-space:pre-wrap;word-wrap:break-word;overflow:hidden;"
+  for (const name of ["boxSizing", "width", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "fontStyle", "fontWeight", "fontSize", "fontFamily", "lineHeight", "letterSpacing", "textAlign"]) {
+    mirror.style[name] = style[name]
+  }
+  mirror.style.width = `${textarea.clientWidth}px`
+  mirror.textContent = textarea.value.slice(0, textarea.selectionStart)
+  const marker = document.createElement("span")
+  marker.textContent = "\u200b"
+  mirror.append(marker)
+  document.body.append(mirror)
+  const box = textarea.getBoundingClientRect()
+  const top = box.top + marker.offsetTop - textarea.scrollTop + (parseFloat(style.borderTopWidth) || 0)
+  const left = box.left + marker.offsetLeft - textarea.scrollLeft + (parseFloat(style.borderLeftWidth) || 0)
+  const line = marker.offsetHeight || parseFloat(style.lineHeight) || 22
+  mirror.remove()
+  return { top, left, line }
+}
+
+function placeMentionMenu(textarea) {
+  const menu = ensureMentionMenu()
+  const point = caretPoint(textarea)
+  const gap = 6
+  let top = point.top + point.line + gap
+  let left = point.left
+  const height = menu.offsetHeight
+  const width = menu.offsetWidth
+  if (top + height > window.innerHeight - 12) top = Math.max(12, point.top - height - gap)
+  if (left + width > window.innerWidth - 12) left = Math.max(12, window.innerWidth - width - 12)
+  menu.style.top = `${Math.round(top)}px`
+  menu.style.left = `${Math.round(left)}px`
+}
+
+function listEmpty(icon, message) {
+  const box = document.createElement("div")
+  box.className = "list-empty"
+  const mark = document.createElement("span")
+  mark.className = "list-empty-mark"
+  mark.dataset.icon = icon
+  const text = document.createElement("p")
+  text.textContent = message
+  box.append(mark, text)
+  if (typeof mountIcons === "function") mountIcons(box)
+  return box
+}
+
+function mentionBreak(char) {
+  return /[\s，。！？、；：,.!?;:（）()【】「」《》<>]/.test(char)
+}
+
+function mentionToken(textarea) {
+  const value = textarea.value
+  const caret = textarea.selectionStart
+  if (caret == null || caret < 0) return null
+  let start = -1
+  const from = value[caret] === "@" ? caret : caret - 1
+  for (let i = from; i >= 0; i -= 1) {
+    if (value[i] === "@") {
+      start = i
+      break
+    }
+    if (mentionBreak(value[i])) return null
+  }
+  if (start < 0) return null
+  let end = start + 1
+  while (end < value.length && !mentionBreak(value[end])) end += 1
+  if (caret < start || caret > end) return null
+  return { start, end, label: value.slice(start + 1, end) }
+}
+
+function mentionQueryOpen(textarea) {
+  return !!(mentionMenu && !mentionMenu.hidden && mentionField === textarea)
+}
+
+function catalogMention(label) {
+  if (!label) return null
+  const catalog = mentionCatalog()
+  const direct = catalog.filter((item) => item.label === label)
+  if (direct.length) return direct.sort((a, b) => b.label.length - a.label.length)[0]
+  const named = mentionSources().filter((item) => item.label === label)
+  if (!named.length) return null
+  const hit = named.sort((a, b) => b.label.length - a.label.length)[0]
+  return catalog.find((item) => item.kind === hit.kind && item.id === hit.id) || null
+}
+
+function mentionFamily(hit) {
+  const catalog = mentionCatalog()
+  const roleId = hit.kind === "role" ? hit.id : hit.roleId
+  if (roleId) return catalog.filter((item) => item.id === roleId || item.roleId === roleId)
+  const productId = hit.kind === "product" ? hit.id : hit.productId
+  if (productId) return catalog.filter((item) => item.id === productId || item.productId === productId)
+  return catalog.filter((item) => item.kind === hit.kind)
+}
+
+function paintMentionMenu() {
+  const menu = ensureMentionMenu()
+  menu.replaceChildren()
+  if (!mentionItems.length) {
+    menu.append(listEmpty("search", mentionCatalog().length
+      ? "没有符合的人物、场景、素材或固定角色。"
+      : "还没有可以引用的人物、场景、素材或固定角色。"))
+    menu.hidden = false
+    return
+  }
+  let lastKind = ""
+  mentionItems.forEach((item, index) => {
+    if (!item.nest && item.kind !== lastKind) {
+      const group = document.createElement("p")
+      group.className = "mention-group"
+      group.textContent = item.kind === "voice" ? "声音" : item.kind === "look" ? "图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : item.kind === "place" ? "场景" : "产品素材"
+      menu.append(group)
+      lastKind = item.kind
+    }
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = index === mentionIndex ? "mention-option is-active" : "mention-option"
+    if (mentionCurrent && item.kind === mentionCurrent.kind && item.id === mentionCurrent.id) button.classList.add("is-current")
+    if (item.nest) button.classList.add("is-pin")
+    if (item.image) {
+      const img = document.createElement("img")
+      img.src = item.image.url
+      img.alt = ""
+      button.append(img)
+    } else {
+      const mark = document.createElement("span")
+      mark.className = "mention-mark"
+      mark.dataset.icon = item.kind === "voice" ? "mic" : item.kind === "place" ? "pin" : item.kind === "product" ? "package" : "user"
+      mountIcons(mark)
+      button.append(mark)
+    }
+    const text = document.createElement("span")
+    text.className = "mention-copy"
+    const name = document.createElement("strong")
+    name.textContent = item.menuLabel || item.label
+    text.append(name)
+    if (item.note) {
+      const note = document.createElement("small")
+      note.textContent = item.note
+      text.append(note)
+    }
+    button.append(text)
+    button.addEventListener("click", () => chooseMention(item))
+    menu.append(button)
+  })
+  menu.hidden = false
+  const active = menu.querySelector(".is-active")
+  if (active) active.scrollIntoView({ block: "nearest" })
+}
+
+function syncMentionMenu(textarea, picking) {
+  const token = mentionToken(textarea)
+  if (!token) {
+    closeMentionMenu()
+    return
+  }
+  const previous = mentionItems[mentionIndex]
+  mentionField = textarea
+  const exact = catalogMention(token.label)
+  if (picking && exact) {
+    mentionItems = mentionFamily(exact)
+    mentionCurrent = { kind: exact.kind, id: exact.id }
+    const index = mentionItems.findIndex((item) => item.kind === exact.kind && item.id === exact.id)
+    mentionIndex = index >= 0 ? index : 0
+  } else {
+    mentionCurrent = null
+    const catalog = mentionCatalog()
+    const q = token.label.toLowerCase()
+    const matches = (item) => !q || item.label.toLowerCase().includes(q) || String(item.menuLabel || "").toLowerCase().includes(q) || String(item.note || "").toLowerCase().includes(q)
+    const roles = new Set(catalog.filter((item) => item.kind === "role" && matches(item)).map((item) => item.id))
+    const products = new Set(catalog.filter((item) => item.kind === "product" && matches(item)).map((item) => item.id))
+    mentionItems = catalog.filter((item) => matches(item) || (item.nest && (roles.has(item.roleId) || products.has(item.productId))))
+    const next = mentionItems.findIndex((item) => previous && item.kind === previous.kind && item.id === previous.id)
+    mentionIndex = next >= 0 ? next : 0
+  }
+  paintMentionMenu()
+  placeMentionMenu(textarea)
+}
+
+function chooseMention(item) {
+  const textarea = mentionField
+  if (!textarea) return
+  const token = mentionToken(textarea)
+  if (!token) return
+  const insert = `@${item.label} `
+  let after = token.end
+  if (textarea.value[after] === " ") after += 1
+  textarea.value = textarea.value.slice(0, token.start) + insert + textarea.value.slice(after)
+  const pos = token.start + insert.length
+  textarea.focus()
+  textarea.setSelectionRange(pos, pos)
+  textarea.dispatchEvent(new Event("input", { bubbles: true }))
+}
+
+function bindMentionField(textarea) {
+  textarea.addEventListener("focus", () => {
+    if (mentionField !== textarea) closeMentionMenu()
+  })
+  textarea.addEventListener("input", (event) => {
+    const token = mentionToken(textarea)
+    const typedAt = typeof event.data === "string" && event.data.startsWith("@")
+    if (!token || (!mentionQueryOpen(textarea) && !typedAt)) {
+      closeMentionMenu()
+      return
+    }
+    syncMentionMenu(textarea, false)
+  })
+  textarea.addEventListener("click", () => {
+    const token = mentionToken(textarea)
+    const exact = token && token.label ? catalogMention(token.label) : null
+    if (!exact) {
+      if (!token && mentionQueryOpen(textarea)) closeMentionMenu()
+      return
+    }
+    syncMentionMenu(textarea, true)
+  })
+  textarea.addEventListener("keyup", (event) => {
+    if (["ArrowUp", "ArrowDown", "Enter", "Escape", "Tab"].includes(event.key)) return
+    if (!mentionQueryOpen(textarea) && event.key !== "@") return
+    syncMentionMenu(textarea, false)
+  })
+  textarea.addEventListener("scroll", () => {
+    if (mentionField === textarea) placeMentionMenu(textarea)
+  })
+  textarea.addEventListener("keydown", (event) => {
+    if (event.isComposing || !mentionField || mentionMenu.hidden) return
+    if (event.key === "ArrowDown" && mentionItems.length) {
+      event.preventDefault()
+      mentionIndex = (mentionIndex + 1) % mentionItems.length
+      paintMentionMenu()
+      placeMentionMenu(textarea)
+    } else if (event.key === "ArrowUp" && mentionItems.length) {
+      event.preventDefault()
+      mentionIndex = (mentionIndex - 1 + mentionItems.length) % mentionItems.length
+      paintMentionMenu()
+      placeMentionMenu(textarea)
+    } else if ((event.key === "Enter" || event.key === "Tab") && mentionItems.length) {
+      event.preventDefault()
+      chooseMention(mentionItems[mentionIndex])
+    } else if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      closeMentionMenu()
+    }
+  })
+  textarea.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (document.activeElement !== textarea) closeMentionMenu()
+    }, 0)
+  })
+}
+
+function renderSegment(segment, index) {
+  const card = document.createElement("article")
+  card.className = "segment"
+  card.dataset.index = String(index)
+  card.dataset.id = segment.id || ""
+  const time = document.createElement("button")
+  time.type = "button"
+  time.className = "segment-time"
+  time.setAttribute("aria-expanded", segment.folded ? "false" : "true")
+  const order = document.createElement("span")
+  order.className = "segment-order"
+  order.textContent = `第 ${index + 1} 段`
+  const chevron = document.createElement("span")
+  chevron.className = "fold-chevron"
+  chevron.dataset.icon = "chevron"
+  order.append(chevron)
+  const range = document.createElement("strong")
+  range.textContent = spanText(segment)
+  range.hidden = segment.end == null
+  time.append(order, range)
+  mountIcons(time)
+  if (segment.folded) card.classList.add("is-folded")
+  const preview = document.createElement("p")
+  preview.className = "segment-script-preview"
+  const scriptText = String(segment.script || "").trim()
+  preview.textContent = scriptText || "还没有话术"
+  if (!scriptText) preview.classList.add("is-empty")
+  function setFolded(folded) {
+    segment.folded = folded
+    card.classList.toggle("is-folded", folded)
+    time.setAttribute("aria-expanded", folded ? "false" : "true")
+  }
+  time.addEventListener("click", () => setFolded(!segment.folded))
+  preview.addEventListener("click", () => setFolded(false))
+  const remove = document.createElement("button")
+  remove.type = "button"
+  remove.className = "ghost segment-remove"
+  remove.dataset.icon = "trash"
+  remove.textContent = "删除这段"
+  mountIcons(remove)
+  const idea = document.createElement("button")
+  idea.type = "button"
+  idea.className = "ghost segment-idea"
+  idea.dataset.icon = "spark"
+  idea.textContent = "AI 创意"
+  mountIcons(idea)
+  idea.addEventListener("click", () => openIdea(idea))
+  remove.addEventListener("click", () => {
+    const card = remove.closest(".segment")
+    if (card && card.classList.contains("is-leaving")) return
+    askBefore(remove, `删掉第 ${index + 1} 段？这段的话术和画面都会去掉。`, "删除这段", () => {
+      const at = draft.segments.indexOf(segment)
+      if (at < 0) return
+      const before = segmentTops()
+      draft.segments.splice(at, 1)
+      queueSave()
+      segmentsNode.classList.add("is-settling")
+      dismissSegment(card).then(() => {
+        if (!draft) return
+        revealEmpty = draft.segments.length === 0
+        render()
+        settleSegments(before)
+      })
+    })
+  })
+
+  const body = document.createElement("div")
+  body.className = "segment-body"
+
+  const speech = document.createElement("label")
+  speech.className = "field"
+  const heard = String(segment.heard || "").trim()
+  speech.append(fieldTitle("话术", heard
+    ? `这一段口播就讲产品本身。听到的原句：${heard}`
+    : "这一段口播就讲产品本身。"))
+  const script = document.createElement("textarea")
+  script.value = segment.script
+  script.placeholder = "固定写一段话，说明这个产品是干什么的"
+  script.addEventListener("input", () => {
+    segment.script = script.value
+    const text = script.value.trim()
+    preview.textContent = text || "还没有话术"
+    preview.classList.toggle("is-empty", !text)
+    refreshBriefs()
+    syncOpenPrompt()
+    queueSave()
+  })
+  speech.append(script)
+
+  const background = document.createElement("label")
+  background.className = "field"
+  const story = document.createElement("textarea")
+  background.append(fieldTitle("画面与故事", "输入 @，选择左边的人物、场景、素材，或设置里的固定角色。同一产品有多张图时，可以单独 @ 每一张，名称里写着属于哪个产品。角色名下面可以固定图像一、音频一；不指定时，点角色名仍然把肖像和声音一起带上。"))
+  story.value = sceneCopy(segment)
+  story.placeholder = "把背景和画面写在一起。输入 @ 引用人物、场景、素材或固定角色"
+  story.addEventListener("input", () => {
+    segment.story = story.value
+    segment.visual = ""
+    refreshBriefs()
+    syncOpenPrompt()
+    queueSave()
+  })
+  bindMentionField(story)
+  background.append(story)
+
+  const read = document.createElement("label")
+  read.className = "field"
+  read.append(fieldTitle("模型读到的这一段", "上面的话术、画面与故事，加上左边的人物、场景和素材，会合成这一段。改上面，这里跟着变。"))
+  const model = document.createElement("p")
+  model.className = "model-brief"
+  model.textContent = brief(segment)
+  read.append(model)
+
+  const actions = document.createElement("div")
+  actions.className = "segment-actions"
+  actions.append(idea, remove)
+  body.append(speech, background, read, actions)
+  card.append(time, preview, body)
+  return card
+}
+
+function ensureGallery(item) {
+  const images = []
+  const seen = new Set()
+  const push = (image) => {
+    if (!image || !image.path || seen.has(image.path)) return
+    seen.add(image.path)
+    images.push(image)
+  }
+  ;(Array.isArray(item.images) ? item.images : []).forEach(push)
+  push(item.image)
+  item.images = images
+  if (item.image && item.image.path && seen.has(item.image.path)) {
+    item.image = images.find((image) => image.path === item.image.path) || null
+  } else {
+    item.image = images[0] || null
+  }
+  return images
+}
+
+function removeGalleryImage(item, index) {
+  const images = ensureGallery(item)
+  const removed = images[index]
+  if (!removed) return
+  images.splice(index, 1)
+  if (item.image && item.image.path === removed.path) item.image = images[index] || images[index - 1] || null
+  if (!images.length) item.image = null
+}
+
+function useGalleryImage(item, image) {
+  ensureGallery(item)
+  item.image = image
+}
+
+function renderShot(item, noun) {
+  const figure = document.createElement("figure")
+  figure.className = "cast-portrait"
+  const picture = document.createElement("img")
+  const caption = item.name.trim() || noun
+  picture.src = item.image.url
+  picture.alt = caption
+  const actions = document.createElement("div")
+  actions.className = "shot-actions"
+  const remove = document.createElement("button")
+  remove.type = "button"
+  remove.className = "danger-text"
+  remove.textContent = "删除图片"
+  remove.addEventListener("click", () => {
+    const images = ensureGallery(item)
+    const index = images.findIndex((image) => item.image && image.path === item.image.path)
+    const leftover = images.length > 1
+    askBefore(remove, leftover ? "删掉正在用的这一张？其他图还留着。" : "去掉这张参考图？这一条还在，只是图片没了。", "删除这张", () => {
+      removeGalleryImage(item, index)
+      render()
+      queueSave()
+    })
+  })
+  const swap = document.createElement("button")
+  swap.type = "button"
+  swap.textContent = "换一张图"
+  swap.addEventListener("click", async () => {
+    const image = await window.pianxi.pickScriptImage(draft.id)
+    if (!image) return
+    const images = ensureGallery(item)
+    const index = images.findIndex((current) => item.image && current.path === item.image.path)
+    if (index >= 0) images[index] = image
+    else images.push(image)
+    item.image = image
+    render()
+    queueSave()
+  })
+  const view = document.createElement("button")
+  view.type = "button"
+  view.textContent = "点击查看原图"
+  view.addEventListener("click", () => openFrame(item.image.url, caption))
+  actions.append(remove, swap, view)
+  if (noun === "素材") {
+    const more = document.createElement("button")
+    more.type = "button"
+    more.textContent = "再加几张"
+    more.addEventListener("click", () => attachReferenceImages(item, true))
+    actions.append(more)
+  }
+  figure.append(picture, actions)
+  return figure
+}
+
+async function attachReferenceImages(item, many) {
+  const picked = many ? await window.pianxi.pickScriptImages(draft.id) : await window.pianxi.pickScriptImage(draft.id)
+  const incoming = many ? (Array.isArray(picked) ? picked : []) : (picked ? [picked] : [])
+  if (!incoming.length) return
+  const gallery = ensureGallery(item)
+  const room = 12 - gallery.length
+  if (room <= 0) {
+    showToast("这一条已经有 12 张图了。删掉一张再上传。")
+    return
+  }
+  const next = incoming.filter((image) => image && image.path && !gallery.some((current) => current.path === image.path)).slice(0, room)
+  if (!next.length) return
+  for (const image of next) gallery.push(image)
+  if (!item.image) item.image = next[0]
+  if (incoming.length > next.length) showToast("这一条最多 12 张图。多出来的没有放进来。")
+  render()
+  queueSave()
+}
+
+function uploadReference(item, noun) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "ghost upload-reference"
+  button.dataset.icon = "image"
+  button.textContent = "上传参考图"
+  mountIcons(button)
+  button.addEventListener("click", () => attachReferenceImages(item, noun === "素材"))
+  return button
+}
+
+const castKinds = {
+  人物: "person",
+  场景: "place",
+  素材: "product",
+}
+
+function spokenError(error) {
+  const text = String(error && error.message || "")
+  const marker = "Error: "
+  const start = text.lastIndexOf(marker)
+  const message = start >= 0 ? text.slice(start + marker.length) : text
+  return message || "图没有生成。可以再试一次。"
+}
+
+function renderGenerate(item, list, noun) {
+  const block = document.createElement("div")
+  block.className = "cast-generate-block"
+  const row = document.createElement("div")
+  row.className = "cast-generate-row"
+  const status = document.createElement("p")
+  status.className = "cast-status"
+  const buttons = []
+
+  function makeButton(label, icon, extra) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = extra ? `ghost cast-generate ${extra}` : "ghost cast-generate"
+    button.dataset.icon = icon
+    button.textContent = label
+    mountIcons(button)
+    buttons.push(button)
+    return button
+  }
+
+  function readyToDraw() {
+    const who = item.name.trim()
+    const look = item.note.trim()
+    if (who || look) return true
+    closeConfirmPop()
+    const need = noun === "人物"
+      ? "先写上称呼，或外貌、穿着。"
+      : noun === "场景"
+        ? "先写上场景名称，或空间样子。"
+        : "先写上素材名称，或样子。"
+    status.classList.add("error")
+    status.textContent = need
+    showToast(need)
+    return false
+  }
+
+  async function run(active) {
+    if (!readyToDraw()) return
+    const held = ensureGallery(item)
+    if (held.length >= 12) {
+      showToast("这一条已经有 12 张图了。删掉一张再生成。")
+      return
+    }
+    const who = item.name.trim()
+    const look = item.note.trim()
+    const gender = item.gender === "男" || item.gender === "女" ? item.gender : ""
+    closeConfirmPop()
+    closeGeneratePreview()
+    for (const button of buttons) button.disabled = true
+    status.classList.remove("error")
+    status.textContent = ""
+    WaitFrame.start(active, { expect: 16 })
+    try {
+      const image = await window.pianxi.generateCharacter(draft.id, {
+        kind: castKinds[noun] || "person",
+        name: who,
+        note: look,
+        gender,
+        ratio: item.ratio === "16:9" ? "16:9" : "9:16",
+        image: item.image ? item.image.path : "",
+      })
+      await WaitFrame.finish(active)
+      if (!list.includes(item)) return
+      ensureGallery(item)
+      if (item.images.length >= 12) {
+        showToast("这一条已经有 12 张图了。这一张没有放进来。")
+        return
+      }
+      item.images.push(image)
+      if (!item.image) item.image = image
+      render()
+      queueSave()
+    } catch (error) {
+      WaitFrame.clear(active)
+      for (const button of buttons) button.disabled = false
+      status.classList.add("error")
+      status.textContent = spokenError(error)
+    }
+  }
+
+  function ask(active) {
+    if (!readyToDraw()) return
+    status.textContent = ""
+    status.classList.remove("error")
+    openGeneratePreview(item, noun, () => run(active))
+  }
+
+  const generate = makeButton("AI生成", "spark", "primary")
+  const again = makeButton("重新生成", "refresh")
+  generate.addEventListener("click", () => ask(generate))
+  again.addEventListener("click", () => ask(again))
+  row.append(generate, again)
+  block.append(row, status)
+  return block
+}
+
+let confirmPop = null
+let confirmAnchor = null
+
+function closeConfirmPop() {
+  if (confirmPop) confirmPop.remove()
+  confirmPop = null
+  confirmAnchor = null
+}
+
+function placeConfirmPop() {
+  if (!confirmPop || !confirmAnchor) return
+  if (!confirmAnchor.isConnected) {
+    closeConfirmPop()
+    return
+  }
+  const rect = confirmAnchor.getBoundingClientRect()
+  const gap = 8
+  const width = Math.min(Number(confirmPop.dataset.popWidth) || 248, window.innerWidth - 16)
+  confirmPop.style.width = `${width}px`
+  const height = confirmPop.offsetHeight
+  let left = rect.left + rect.width / 2 - width / 2
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+  let top = rect.top - height - gap
+  const below = top < 8
+  if (below) top = rect.bottom + gap
+  confirmPop.style.left = `${left}px`
+  confirmPop.style.top = `${top}px`
+  confirmPop.classList.toggle("is-below", below)
+  confirmPop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
+}
+
+function openConfirmPop(anchor, message, okLabel, run, danger = true, wide = false) {
+  closeConfirmPop()
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm"
+  if (wide) pop.dataset.popWidth = "320"
+  const text = document.createElement("p")
+  text.textContent = message
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = danger ? "先留着" : "取消"
+  cancel.addEventListener("click", closeConfirmPop)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.className = danger ? "danger" : ""
+  go.textContent = okLabel
+  go.addEventListener("click", () => {
+    closeConfirmPop()
+    run()
+  })
+  choice.append(cancel, go)
+  pop.append(text, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  confirmAnchor = anchor
+  placeConfirmPop()
+}
+
+function askBefore(anchor, message, okLabel, run) {
+  openConfirmPop(anchor, message, okLabel, run, true)
+}
+
+let ideaBusy = false
+
+function ideaShots() {
+  const catalog = mentionCatalog()
+  const shots = []
+  catalog.filter((item) => item.kind === "product").forEach((item) => {
+    const nested = catalog.filter((shot) => shot.kind === "shot" && shot.productId === item.id)
+    const rows = nested.length ? nested : [item]
+    const productNote = nested.length ? "" : (item.note || "")
+    rows.forEach((row) => {
+      const image = row.image
+      if (!image || !image.path || !image.url) return
+      shots.push({
+        id: `${item.id}:${image.path}`,
+        label: row.label,
+        note: row.kind === "shot" ? `属于${item.label}` : productNote,
+        path: image.path,
+        url: image.url,
+        caption: row.kind === "shot" ? `${item.label} · ${row.menuLabel}` : item.label,
+      })
+    })
+  })
+  return shots
+}
+
+function ideaRequest(shots, kindId) {
+  const mode = filmKind(kindId)
+  return {
+    segments: draft.segments.map((segment) => ({
+      span: spanText(segment),
+      script: String(segment.script || "").trim(),
+      story: sceneCopy(segment).trim(),
+    })),
+    shots: shots.map((item) => ({ label: item.label, note: item.note, path: item.path })),
+    kind: { label: mode.label, brief: mode.brief },
+  }
+}
+
+function ideaNames(shots) {
+  const counts = new Map()
+  shots.forEach((shot) => counts.set(shot.label, (counts.get(shot.label) || 0) + 1))
+  return [...counts].map(([label, count]) => (count > 1 ? `${label} ${count} 张` : label)).join("、")
+}
+
+function paintIdeaButtons(disabled) {
+  for (const button of document.querySelectorAll(".segment-idea")) button.disabled = disabled
+}
+
+async function runIdea(anchor, shots, kindId) {
+  if (!draft || ideaBusy) return
+  ideaBusy = true
+  const button = anchor && anchor.classList && anchor.classList.contains("segment-idea")
+    ? anchor
+    : document.querySelector(".segment-idea")
+  paintIdeaButtons(true)
+  WaitFrame.start(button, { expect: 18 })
+  try {
+    const result = await window.pianxi.writeIdea(draft.id, ideaRequest(shots, kindId))
+    const written = result && Array.isArray(result.segments) ? result.segments : []
+    if (written.length !== draft.segments.length) throw new Error("创意没有写出来。可以再试一次。")
+    written.forEach((item, index) => {
+      const segment = draft.segments[index]
+      segment.script = item.script
+      segment.story = item.story
+      segment.visual = ""
+    })
+    await WaitFrame.finish(button)
+    render()
+    queueSave()
+    showToast("已经写进每一段。生成视频时会用这些话术和画面故事。")
+  } catch (error) {
+    WaitFrame.clear(button)
+    showToast(spokenError(error).replace("图没有生成。可以再试一次。", "创意没有写出来。可以再试一次。"))
+  } finally {
+    ideaBusy = false
+    paintIdeaButtons(false)
+  }
+}
+
+async function askIdea(anchor, shots, kindId) {
+  const request = ideaRequest(shots, kindId)
+  let estimate
+  try {
+    estimate = await window.pianxi.estimateIdea(request)
+  } catch (error) {
+    showToast(spokenError(error))
+    return
+  }
+  const message = `按文字模型在线价估算，按「${request.kind.label}」把选中的 ${shots.length} 张（${ideaNames(shots)}）发给模型，改写每一段约 ${estimate.money}。话术和画面故事都会按这个类型来写，并在故事里 @ 这些素材。确认后才会调用。`
+  openConfirmPop(anchor, message, "确认来写", () => runIdea(anchor, shots, kindId), false, true)
+}
+
+function openIdea(anchor) {
+  if (!draft || ideaBusy) return
+  closeConfirmPop()
+  closeMentionMenu()
+  const shots = ideaShots()
+  if (!shots.length) {
+    showToast(draft.products.length ? "这些产品素材还没有图片。先上传参考图，再来选。" : "先在左边加上产品素材。")
+    return
+  }
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm is-entering"
+  pop.dataset.popWidth = "420"
+  const text = document.createElement("p")
+  text.textContent = "先选这一次要写成的类型，再勾选要发给模型的图。选几张就发几张。写好后，每一段的话术和画面故事都会按这个类型换掉。"
+  let kind = "spoken"
+  const kindLabel = document.createElement("p")
+  kindLabel.className = "film-pick-label"
+  kindLabel.textContent = "类型"
+  const kinds = document.createElement("div")
+  kinds.className = "film-kinds"
+  const kindButtons = {}
+  function paintKinds() {
+    for (const item of FILM_KINDS) kindButtons[item.id].classList.toggle("is-chosen", item.id === kind)
+  }
+  for (const item of FILM_KINDS) {
+    const cell = document.createElement("div")
+    cell.className = "film-kind"
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "film-kind-pick"
+    button.textContent = item.label
+    button.addEventListener("click", () => {
+      kind = item.id
+      paintKinds()
+    })
+    cell.append(button, fieldTitle("", item.tip).querySelector(".page-tip"))
+    kindButtons[item.id] = button
+    kinds.append(cell)
+  }
+  paintKinds()
+  const list = document.createElement("div")
+  list.className = "idea-shots"
+  const chosen = new Set(shots.length === 1 ? [shots[0].id] : [])
+  const go = document.createElement("button")
+  go.type = "button"
+  function paintGo() {
+    go.textContent = chosen.size ? `用这 ${chosen.size} 张` : "用这些素材"
+    go.disabled = chosen.size === 0
+  }
+  paintGo()
+  shots.forEach((item) => {
+    const row = document.createElement("label")
+    row.className = "idea-shot"
+    const box = document.createElement("input")
+    box.type = "checkbox"
+    box.checked = chosen.has(item.id)
+    if (box.checked) row.classList.add("is-on")
+    box.addEventListener("change", () => {
+      if (box.checked) chosen.add(item.id)
+      else chosen.delete(item.id)
+      row.classList.toggle("is-on", box.checked)
+      paintGo()
+    })
+    const picture = document.createElement("img")
+    picture.src = item.url
+    picture.alt = ""
+    const caption = document.createElement("span")
+    caption.textContent = item.caption
+    row.append(box, picture, caption)
+    list.append(row)
+  })
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "取消"
+  cancel.addEventListener("click", closeConfirmPop)
+  go.addEventListener("click", () => {
+    const picked = shots.filter((item) => chosen.has(item.id))
+    const pickedKind = kind
+    closeConfirmPop()
+    askIdea(anchor, picked, pickedKind)
+  })
+  choice.append(cancel, go)
+  pop.append(text, kindLabel, kinds, list, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  confirmAnchor = anchor
+  placeConfirmPop()
+  pop.addEventListener("animationend", () => pop.classList.remove("is-entering"), { once: true })
+}
+
+let generatePreview = null
+
+function closeGeneratePreview() {
+  if (generatePreview) generatePreview.remove()
+  generatePreview = null
+}
+
+function castPrompt(kind, name, note, gender, hasImage, ratio) {
+  const who = String(name || "").trim()
+  const look = String(note || "").trim()
+  const sex = gender === "男" || gender === "女" ? gender : ""
+  const frame = ratio === "16:9" ? "横版 16:9。" : "竖版 9:16。"
+  const parts = []
+  if (kind === "place") {
+    parts.push(`${frame}一个场景，干净构图。`)
+    if (who) parts.push(`场景：${who}。`)
+  } else if (kind === "product") {
+    parts.push(`${frame}一件产品，干净背景。`)
+    if (who) parts.push(`产品：${who}。`)
+  } else {
+    parts.push(`${frame}单人定妆，干净背景。`)
+    if (who) parts.push(`人物：${who}。`)
+    if (sex) parts.push(`性别：${sex}。`)
+  }
+  if (look) parts.push(look.endsWith("。") ? look : `${look}。`)
+  if (hasImage && kind === "place") parts.push("按参考图里的这个地方来画，保持能认出是同一个地方。")
+  if (hasImage && kind === "product") parts.push("按参考图里的这件产品来画，保持能认出是同一件。")
+  if (hasImage && kind !== "place" && kind !== "product") parts.push("按参考图里的这个人来画，保持能认出是同一个人。")
+  parts.push("不要文字，不要水印。")
+  return parts.join("")
+}
+
+function openGeneratePreview(item, noun, run) {
+  closeConfirmPop()
+  closeGeneratePreview()
+  const kind = castKinds[noun] || "person"
+  let gender = kind === "person" && (item.gender === "男" || item.gender === "女") ? item.gender : ""
+  let ratio = item.ratio === "16:9" ? "16:9" : "9:16"
+  const overlay = document.createElement("div")
+  overlay.className = "generate-preview"
+  const card = document.createElement("div")
+  card.className = "generate-preview-card"
+  const title = document.createElement("strong")
+  title.textContent = "发给模型之前"
+  const lead = document.createElement("p")
+  lead.textContent = "先看这次要发出去的内容。确认之后才会调用方舟。"
+
+  const sizeTitle = document.createElement("span")
+  sizeTitle.className = "field-title"
+  sizeTitle.textContent = "图片尺寸"
+  const sizeNote = document.createElement("p")
+  sizeNote.className = "size-note"
+  sizeNote.textContent = "常规按 2K 出图。选好比例，再确认。"
+  const sizes = document.createElement("div")
+  sizes.className = "size-choices"
+
+  const genderTitle = document.createElement("span")
+  genderTitle.className = "field-title"
+  genderTitle.textContent = "人物性别"
+  const choices = document.createElement("div")
+  choices.className = "gender-choices"
+  const promptText = document.createElement("p")
+  promptText.className = "generate-prompt"
+
+  const imageTitle = document.createElement("span")
+  imageTitle.className = "field-title"
+  imageTitle.textContent = "参考图"
+  const imageBox = document.createElement("div")
+  imageBox.className = "generate-reference"
+  if (item.image) {
+    const picture = document.createElement("img")
+    picture.src = item.image.url
+    picture.alt = item.name.trim() || "参考图"
+    imageBox.append(picture)
+  } else {
+    const empty = document.createElement("p")
+    empty.textContent = "这张卡还没有参考图，这次不附图。"
+    imageBox.append(empty)
+  }
+
+  function paint() {
+    promptText.textContent = castPrompt(kind, item.name, item.note, gender, Boolean(item.image), ratio)
+    imageBox.classList.toggle("is-landscape", ratio === "16:9")
+    for (const button of choices.querySelectorAll("button")) {
+      button.classList.toggle("is-selected", button.dataset.gender === gender)
+    }
+    for (const button of sizes.querySelectorAll("button")) {
+      button.classList.toggle("is-selected", button.dataset.ratio === ratio)
+    }
+  }
+
+  for (const option of [
+    ["9:16", "9:16 竖版", "1440×2560", "is-portrait"],
+    ["16:9", "16:9 横版", "2560×1440", "is-landscape"],
+  ]) {
+    const [value, label, pixels, shapeClass] = option
+    const button = document.createElement("button")
+    button.type = "button"
+    button.dataset.ratio = value
+    const shape = document.createElement("span")
+    shape.className = `size-shape ${shapeClass}`
+    const name = document.createElement("strong")
+    name.textContent = label
+    const detail = document.createElement("em")
+    detail.textContent = pixels
+    button.append(shape, name, detail)
+    button.addEventListener("click", () => {
+      ratio = value
+      paint()
+    })
+    sizes.append(button)
+  }
+
+  for (const [value, label] of [["男", "男"], ["女", "女"], ["", "未写明"]]) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.dataset.gender = value
+    button.textContent = label
+    button.addEventListener("click", () => {
+      gender = value
+      paint()
+    })
+    choices.append(button)
+  }
+
+  const promptTitle = document.createElement("span")
+  promptTitle.className = "field-title"
+  promptTitle.textContent = "提示词"
+  const actions = document.createElement("div")
+  actions.className = "generate-preview-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "取消"
+  cancel.addEventListener("click", closeGeneratePreview)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.textContent = "确认生成"
+  go.addEventListener("click", () => {
+    item.ratio = ratio
+    if (kind === "person") item.gender = gender
+    queueSave()
+    closeGeneratePreview()
+    run()
+  })
+  actions.append(cancel, go)
+  const fields = [title, lead, sizeTitle, sizeNote, sizes]
+  if (kind === "person") fields.push(genderTitle, choices)
+  fields.push(imageTitle, imageBox, promptTitle, promptText, actions)
+  card.append(...fields)
+  overlay.append(card)
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) closeGeneratePreview()
+  })
+  document.body.append(overlay)
+  generatePreview = overlay
+  paint()
+  requestAnimationFrame(() => overlay.classList.add("is-open"))
+}
+
+window.addEventListener("scroll", placeConfirmPop, true)
+window.addEventListener("resize", placeConfirmPop)
+document.addEventListener("pointerdown", (event) => {
+  if (!confirmPop) return
+  if (confirmPop.contains(event.target)) return
+  if (confirmAnchor && confirmAnchor.contains(event.target)) return
+  closeConfirmPop()
+}, true)
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return
+  if (mentionMenu && !mentionMenu.hidden) return
+  const wholeFilm = document.querySelector("#whole-film")
+  if (wholeFilm && !wholeFilm.hidden) {
+    closeWholeFilm()
+    return
+  }
+  closeConfirmPop()
+  closeGeneratePreview()
+  closeRestore()
+})
+
+function labeledField(text, control) {
+  const field = document.createElement("label")
+  field.className = "field"
+  const title = document.createElement("span")
+  title.className = "field-title"
+  title.textContent = text
+  field.append(title, control)
+  return field
+}
+
+function renderGallery(item, noun) {
+  const images = ensureGallery(item)
+  if (images.length < 2) return null
+  const wrap = document.createElement("div")
+  wrap.className = "cast-gallery-wrap"
+  const strip = document.createElement("div")
+  strip.className = "cast-gallery"
+  images.forEach((image, index) => {
+    const thumb = document.createElement("div")
+    thumb.className = "cast-thumb"
+    if (item.ratio === "16:9") thumb.classList.add("is-wide")
+    if (item.image && item.image.path === image.path) thumb.classList.add("is-chosen")
+    const pick = document.createElement("button")
+    pick.type = "button"
+    pick.className = "cast-thumb-pick"
+    pick.setAttribute("aria-label", `用第 ${index + 1} 张${noun}`)
+    const picture = document.createElement("img")
+    picture.src = image.url
+    picture.alt = ""
+    pick.append(picture)
+    pick.addEventListener("click", () => {
+      useGalleryImage(item, image)
+      render()
+      queueSave()
+    })
+    const drop = document.createElement("button")
+    drop.type = "button"
+    drop.className = "cast-thumb-remove"
+    drop.textContent = "删除"
+    drop.addEventListener("click", () => {
+      askBefore(drop, "删掉这一张？其他图还留着。", "删除这张", () => {
+        removeGalleryImage(item, index)
+        render()
+        queueSave()
+      })
+    })
+    thumb.append(pick, drop)
+    strip.append(thumb)
+  })
+  const hint = document.createElement("p")
+  hint.className = "cast-gallery-hint"
+  hint.textContent = "点一张就用这一张。不用的可以单独删掉。"
+  wrap.append(strip, hint)
+  return wrap
+}
+
+function renderCast(list, container, noun) {
+  container.replaceChildren()
+  container.className = "cast-list"
+  if (!list.length) {
+    const nounText = noun === "人物" ? "人物" : noun === "场景" ? "场景" : "产品素材"
+    const icon = noun === "人物" ? "user" : noun === "场景" ? "pin" : "package"
+    container.append(listEmpty(icon, `还没有${nounText}。`))
+    return
+  }
+  for (const item of list) {
+    const card = document.createElement("div")
+    card.className = "cast-card"
+    const name = document.createElement("input")
+    name.value = item.name
+    name.placeholder = noun === "人物" ? "这个人怎么称呼" : noun === "场景" ? "这个地方叫什么" : "这个产品叫什么"
+    name.setAttribute("aria-label", noun === "人物" ? "人物称呼" : noun === "场景" ? "场景名称" : "素材名称")
+    name.addEventListener("input", () => {
+      item.name = name.value
+      refreshBriefs()
+      queueSave()
+    })
+    const note = document.createElement("textarea")
+    note.value = item.note
+    note.placeholder = noun === "人物" ? "外貌、穿着、和片子的关系" : noun === "场景" ? "什么样的空间" : "什么样的产品"
+    note.setAttribute("aria-label", noun === "人物" ? "外貌穿着" : noun === "场景" ? "空间样子" : "样子")
+    note.addEventListener("input", () => {
+      item.note = note.value
+      queueSave()
+    })
+    card.append(
+      labeledField(noun === "人物" ? "人物称呼" : noun === "场景" ? "场景名称" : "素材名称", name),
+      labeledField(noun === "人物" ? "外貌穿着" : noun === "场景" ? "空间样子" : "样子", note),
+    )
+    ensureGallery(item)
+    card.append(item.image ? renderShot(item, noun) : uploadReference(item, noun))
+    const gallery = renderGallery(item, noun)
+    if (gallery) card.append(gallery)
+    const removeCard = document.createElement("button")
+    removeCard.type = "button"
+    removeCard.className = "ghost cast-delete"
+    removeCard.dataset.icon = "trash"
+    const removeLabel = noun === "人物" ? "删除人物" : noun === "场景" ? "删除场景" : "删除素材"
+    removeCard.textContent = removeLabel
+    mountIcons(removeCard)
+    removeCard.addEventListener("click", () => {
+      const title = item.name.trim() || (noun === "人物" ? "这个人" : noun === "场景" ? "这个场景" : "这个素材")
+      askBefore(removeCard, `删掉「${title}」？名称、说明和图片都会一起去掉。`, removeLabel, () => {
+        const index = list.indexOf(item)
+        if (index >= 0) list.splice(index, 1)
+        render()
+        queueSave()
+      })
+    })
+    card.append(renderGenerate(item, list, noun))
+    card.append(removeCard)
+    container.append(card)
+  }
+}
+
+function renderProducts() {
+  renderCast(draft.products, productsNode, "素材")
+}
+
+function takeProducts(images) {
+  unfoldSection(productsNode)
+  const room = 24 - draft.products.length
+  if (room <= 0) {
+    showToast("产品素材最多 24 张。")
+    return
+  }
+  const next = images.slice(0, room)
+  for (const image of next) draft.products.push({ id: uid("product"), name: "", note: "", gender: "", ratio: "", image, images: [image] })
+  render()
+  queueSave()
+  if (images.length > room) showToast("产品素材最多 24 张，多出来的没有放进来。")
+}
+
+function segmentTops() {
+  const before = new Map()
+  for (const card of segmentsNode.querySelectorAll(".segment")) {
+    if (!card.dataset.id || card.classList.contains("is-leaving")) continue
+    before.set(card.dataset.id, card.getBoundingClientRect().top)
+  }
+  return before
+}
+
+function settleSegments(before) {
+  if (!before || motionReduced()) return
+  const moving = []
+  for (const card of segmentsNode.querySelectorAll(".segment")) {
+    if (card.classList.contains("is-entering")) continue
+    const prev = before.get(card.dataset.id)
+    if (prev == null) continue
+    const dy = prev - card.getBoundingClientRect().top
+    if (Math.abs(dy) < 1) continue
+    card.style.transition = "none"
+    card.style.transform = `translateY(${dy}px)`
+    moving.push(card)
+  }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      for (const card of moving) {
+        card.style.transition = "transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)"
+        card.style.transform = ""
+      }
+      window.setTimeout(() => {
+        for (const card of moving) {
+          card.style.transition = ""
+          card.style.transform = ""
+        }
+      }, 360)
+    })
+  })
+}
+
+function dismissSegment(card) {
+  if (!card || motionReduced()) return Promise.resolve()
+  card.classList.add("is-leaving")
+  return new Promise((resolve) => {
+    let done = false
+    function finish(event) {
+      if (event && event.target !== card) return
+      if (event && event.propertyName !== "opacity") return
+      if (done) return
+      done = true
+      card.removeEventListener("transitionend", finish)
+      resolve()
+    }
+    card.addEventListener("transitionend", finish)
+    window.setTimeout(finish, 320)
+  })
+}
+
+function render() {
+  closeConfirmPop()
+  closeGeneratePreview()
+  closeRestore()
+  closeMentionMenu()
+  titleNode.textContent = draft.title || "片子"
+  document.title = `口播编辑 · ${draft.title || "片子"}`
+  const identity = [`${draft.segments.length} 段`]
+  if (draft.duration) identity.push(clock(draft.duration))
+  if (draft.width && draft.height) identity.push(`${draft.width}×${draft.height}`)
+  if (draft.frameRate) identity.push(`每秒 ${draft.frameRate} 帧`)
+  summaryNode.textContent = identity.join(" · ")
+  document.querySelector("#open-analysis").hidden = !!draft.blank
+  document.querySelector("#add-segment").hidden = false
+  document.querySelector("#whole-bar").hidden = false
+  paintEmpty("还没有口播稿", true)
+  renderCast(draft.characters, charactersNode, "人物")
+  renderCast(draft.scenes, scenesNode, "场景")
+  renderProducts()
+  const arriveId = enteringSegmentId
+  const showEmpty = revealEmpty && draft.segments.length === 0
+  enteringSegmentId = ""
+  revealEmpty = false
+  segmentsNode.classList.remove("is-settling")
+  segmentsNode.replaceChildren()
+  emptyNode.hidden = draft.segments.length > 0
+  emptyNode.classList.toggle("is-entering", showEmpty)
+  for (const [index, segment] of draft.segments.entries()) {
+    const card = renderSegment(segment, index)
+    if (segment.id && segment.id === arriveId) card.classList.add("is-entering")
+    segmentsNode.append(card)
+  }
+  if (arriveId && !motionReduced()) {
+    const card = segmentsNode.querySelector(".segment.is-entering")
+    if (card) card.scrollIntoView({ block: "nearest", behavior: "smooth" })
+  }
+  markStuckSections()
+}
+
+function unfoldSection(node) {
+  const section = node && node.closest("section")
+  if (!section) return
+  section.classList.remove("is-folded")
+  const toggle = section.querySelector(".fold-toggle")
+  if (toggle) toggle.setAttribute("aria-expanded", "true")
+}
+
+function addCast(list) {
+  if (!draft) return
+  const container = list === draft.characters ? charactersNode : list === draft.scenes ? scenesNode : productsNode
+  const prefix = list === draft.characters ? "person" : list === draft.scenes ? "place" : "product"
+  unfoldSection(container)
+  list.push({ id: uid(prefix), name: "", note: "", gender: "", ratio: "", image: null, images: [] })
+  render()
+  queueSave()
+  const field = container.querySelector(".cast-card:last-child input")
+  if (field) field.focus()
+}
+
+const scriptBar = document.querySelector(".script-bar")
+function syncScriptBarHeight() {
+  document.documentElement.style.setProperty("--script-bar-h", `${scriptBar.offsetHeight}px`)
+}
+syncScriptBarHeight()
+new ResizeObserver(syncScriptBarHeight).observe(scriptBar)
+
+const castRail = document.querySelector(".script-layout > aside")
+function markStuckSections() {
+  const rail = castRail.getBoundingClientRect()
+  const edge = rail.top + 1
+  for (const head of castRail.querySelectorAll(".section-head")) {
+    const section = head.closest("section")
+    const headBox = head.getBoundingClientRect()
+    const sectionBox = section.getBoundingClientRect()
+    const expanded = !section.classList.contains("is-folded")
+    const stuck = expanded
+      && castRail.scrollTop > 4
+      && headBox.top <= edge + 2
+      && sectionBox.top < edge
+      && sectionBox.bottom > headBox.bottom + 12
+    head.classList.toggle("is-stuck", stuck)
+  }
+}
+castRail.addEventListener("scroll", markStuckSections, { passive: true })
+window.addEventListener("resize", markStuckSections)
+markStuckSections()
+
+function markStuckSegments() {
+  const bar = document.querySelector(".history-bar")
+  if (!bar) return
+  const edge = bar.getBoundingClientRect().bottom
+  for (const head of document.querySelectorAll(".segment-time")) {
+    const card = head.closest(".segment")
+    if (!card) continue
+    const headBox = head.getBoundingClientRect()
+    const cardBox = card.getBoundingClientRect()
+    const stuck = cardBox.top < edge - 1 && headBox.top <= edge + 1 && cardBox.bottom > headBox.bottom + 8
+    head.classList.toggle("is-stuck", stuck)
+  }
+}
+window.addEventListener("scroll", markStuckSegments, { passive: true })
+window.addEventListener("resize", markStuckSegments)
+markStuckSegments()
+
+document.querySelector(".script-layout > aside").addEventListener("click", (event) => {
+  const toggle = event.target.closest(".fold-toggle")
+  if (!toggle || event.target.closest("#add-character, #add-scene, #add-product")) return
+  const section = toggle.closest("section")
+  const folded = section.classList.toggle("is-folded")
+  toggle.setAttribute("aria-expanded", folded ? "false" : "true")
+  markStuckSections()
+})
+
+document.querySelector("#add-character").addEventListener("click", () => addCast(draft.characters))
+document.querySelector("#add-scene").addEventListener("click", () => addCast(draft.scenes))
+document.querySelector("#add-product").addEventListener("click", () => addCast(draft.products))
+productSection.addEventListener("dragover", (event) => {
+  if (![...event.dataTransfer.types].includes("Files")) return
+  event.preventDefault()
+  productSection.classList.add("over")
+})
+productSection.addEventListener("dragleave", (event) => {
+  if (productSection.contains(event.relatedTarget)) return
+  productSection.classList.remove("over")
+})
+productSection.addEventListener("drop", async (event) => {
+  event.preventDefault()
+  productSection.classList.remove("over")
+  if (!draft) return
+  const paths = [...event.dataTransfer.files].map((file) => window.pianxi.pathForFile(file)).filter(Boolean)
+  if (!paths.length) return
+  try {
+    const images = await window.pianxi.importScriptImages(draft.id, paths)
+    if (images.length) takeProducts(images)
+  } catch (error) {
+    showToast(spokenError(error))
+  }
+})
+function closeRestore() {
+  if (restorePanel) restorePanel.remove()
+  restorePanel = null
+}
+
+function openRestore() {
+  closeConfirmPop()
+  closeGeneratePreview()
+  closeRestore()
+  const saves = Array.isArray(draft.saves) ? draft.saves : []
+  const overlay = document.createElement("div")
+  overlay.className = "restore-panel"
+  const card = document.createElement("div")
+  card.className = "restore-card"
+  const title = document.createElement("strong")
+  title.textContent = "还原"
+  const lead = document.createElement("p")
+  lead.textContent = "删除人物、场景、素材或口播后，要点保存才会写下来。没保存就离开，下次进来还会回到原来的位置。"
+  card.append(title, lead)
+
+  if (draft.hasAnalysis) {
+    const analysis = document.createElement("button")
+    analysis.type = "button"
+    analysis.className = "restore-choice"
+    analysis.textContent = "从分析界面还原"
+    const note = document.createElement("span")
+    note.textContent = "分析还在的话，用当时的人物、场景、素材和口播整份换回来。"
+    analysis.append(note)
+    analysis.addEventListener("click", () => {
+      askBefore(analysis, "用分析时的内容整份换回来？现在没保存的改动会丢掉。", "还原", () => applyRestore("analysis"))
+    })
+    card.append(analysis)
+  } else {
+    const empty = document.createElement("p")
+    empty.textContent = draft.blank ? "这次是从零搭建的，没有分析可以还原。" : "这次没有可还原的分析。"
+    card.append(empty)
+  }
+
+  const heading = document.createElement("span")
+  heading.className = "field-title"
+  heading.textContent = "保存记录"
+  card.append(heading)
+  if (!saves.length) {
+    card.append(listEmpty("save", "还没有保存记录。点保存之后，这里会按时间留下每一次改动。"))
+  } else {
+    const list = document.createElement("div")
+    list.className = "restore-list"
+    for (const entry of saves) {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "restore-choice"
+      button.textContent = entry.title
+      button.addEventListener("click", () => {
+        askBefore(button, `按「${entry.title}」还原？现在没保存的改动会丢掉。`, "还原", () => applyRestore(entry.id))
+      })
+      list.append(button)
+    }
+    card.append(list)
+  }
+
+  const close = document.createElement("button")
+  close.type = "button"
+  close.className = "ghost"
+  close.textContent = "关闭"
+  close.addEventListener("click", closeRestore)
+  card.append(close)
+  overlay.append(card)
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) closeRestore()
+  })
+  document.body.append(overlay)
+  restorePanel = overlay
+  requestAnimationFrame(() => overlay.classList.add("is-open"))
+}
+
+async function applyRestore(which) {
+  if (!draft) return
+  clearTimeout(saveTimer)
+  closeRestore()
+  const job = draft.id
+  setState("正在还原…")
+  const run = async () => {
+    const loaded = await window.pianxi.restoreScript(job, which)
+    if (!loaded) throw new Error("没有还原回来。")
+    openDraft(loaded)
+    setState("已还原")
+  }
+  saveChain = saveChain.then(run, run)
+  try {
+    await saveChain
+  } catch (error) {
+    setState(error.message || "没有还原回来")
+    showToast(error.message || "没有还原回来。")
+  }
+}
+
+document.querySelector("#save").addEventListener("click", () => {
+  clearTimeout(saveTimer)
+  persist(true)
+})
+document.querySelector("#restore").addEventListener("click", () => {
+  if (!draft) return
+  if (restorePanel) closeRestore()
+  else openRestore()
+})
+document.querySelector("#open-analysis").addEventListener("click", async () => {
+  if (!draft) return
+  clearTimeout(saveTimer)
+  await persist(false)
+  location.assign(pageHref("analysis", { job: draft.id }))
+})
+window.pianxiFlush = async function flushBeforeLeave() {
+  clearTimeout(saveTimer)
+  if (draft) await persist(false)
+}
+window.addEventListener("pagehide", () => {
+  clearTimeout(saveTimer)
+  if (draft) window.pianxi.saveScript(draft.id, payload(), false)
+})
+document.querySelector("#frame-close").addEventListener("click", closeFrame)
+frameOverlay.addEventListener("click", (event) => {
+  if (event.target === frameOverlay) closeFrame()
+})
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !frameOverlay.hidden) closeFrame()
+})
+
+function showPieceError(message) {
+  const node = document.querySelector("#piece-error")
+  const text = String(message || "")
+    .replace(/^Error invoking remote method '[^']+':\s*/i, "")
+    .replace(/^Error:\s*/i, "")
+    .trim()
+  if (!node) return
+  if (!text) {
+    node.hidden = true
+    node.classList.remove("is-entering")
+    return
+  }
+  const info = explainAnalyzeError(text)
+  showToast(info.toast)
+  node.querySelector("strong").textContent = info.title
+  node.querySelector("p").textContent = info.detail
+  node.hidden = false
+  node.classList.remove("is-entering")
+  if (!motionReduced()) {
+    void node.offsetWidth
+    node.classList.add("is-entering")
+  }
+}
+
+function extractVideoUrl(text) {
+  const raw = String(text || "").trim()
+  if (!raw) return ""
+  const found = raw.match(/https?:\/\/[^\s<>"'，。！？、]+/gi) || []
+  const cleaned = found.map((item) => item.replace(/[)）】\],.。;；]+$/g, ""))
+  const preferred = cleaned.find((item) => /douyin\.com|iesdouyin\.com|tiktok\.com/i.test(item))
+  if (preferred || cleaned[0]) return preferred || cleaned[0]
+  const bare = raw.match(/(?:v|www)\.douyin\.com\/[A-Za-z0-9_\-/]+/i)
+  return bare ? `https://${bare[0]}` : ""
+}
+
+function explainAnalyzeError(message) {
+  const text = String(message || "")
+  if (/没有视频链接|没有找到链接/.test(text)) {
+    return {
+      toast: "这段文案里没有视频链接。",
+      title: "分享文案里要能找到网址",
+      detail: "整段分享可以直接贴。里面需要有一条 https 开头的网址，多半是 https://v.douyin.com/……。分析前会把这条网址抽出来。如果只剩口令、没有网址，就换一条带链接的分享，或把已经下载的视频拖到下面。",
+    }
+  }
+  if (/抽帧的文件夹|抽帧/.test(text)) {
+    return {
+      toast: "抽帧停住了。",
+      title: "视频已经下好，抽帧没有做完",
+      detail: "原片已经拿到。抽帧这一步停住了，再点一次分析即可，不用重新找链接。",
+    }
+  }
+  if (/没有找到原片|没有找到声音|下到一半|视频页没有打开|没有画面|但打不开/.test(text)) {
+    return {
+      toast: "页面里没有把原片拿下来。",
+      title: "已经打开视频页，原片没下完",
+      detail: `${text}可以再点一次分析。还是不行的话，把视频先下到电脑，再拖进下面。`,
+    }
+  }
+  if (/拒绝了下载|cookies|403/.test(text)) {
+    return {
+      toast: "抖音没有把视频放出来。",
+      title: "链接已经抽出来了，是下载被拒绝",
+      detail: "分享文案里的网址已经抽成 https 链接，这一步没有停。抖音返回 403，要浏览器里一份新的 cookies 才能下，不一定要登录。现在这条下载不带浏览器 cookies，所以会停在这里。把视频先下到电脑，再拖进下面，就可以继续分析。",
+    }
+  }
+  if (/不支持直接下载|下不了/.test(text)) {
+    return {
+      toast: "这条链接不能直接下载。",
+      title: "这条链接下不了视频",
+      detail: "确认抽出来的是视频页链接，不是个人主页、图文或口令。可以换一条视频分享再试，也可以先把视频下到电脑，再拖进下面的区域。",
+    }
+  }
+  if (/网络没有连上/.test(text)) {
+    return {
+      toast: "网络没有连上。",
+      title: "这次没能连上下载",
+      detail: "先看电脑能不能打开网页，再点一次分析。链接不用改。如果网络正常还是失败，把视频下好后拖进来。",
+    }
+  }
+  if (/等太久/.test(text)) {
+    return {
+      toast: "这一步等太久了。",
+      title: "下载或分析超时",
+      detail: "可以原样再试一次。如果连续超时，把视频先下到本地，再拖进下面，就不用走链接下载。",
+    }
+  }
+  if (/找不到 Hypit/.test(text)) {
+    return {
+      toast: "没有找到 Hypit。",
+      title: "本机分析工具的路径不对",
+      detail: "到设置里把 Hypit 的安装路径填上，保存后再回来分析。链接不用改。",
+    }
+  }
+  if (/端口被占用/.test(text)) {
+    return {
+      toast: "本地转写的端口被占用了。",
+      title: "转写服务暂时开不起来",
+      detail: "等一会儿再点分析。不用改链接，也不用重新拖视频。",
+    }
+  }
+  if (/没有找到视频文件/.test(text)) {
+    return {
+      toast: "没有找到视频文件。",
+      title: "视频没有放进来",
+      detail: "把已经下好的视频拖进下面的区域，或重新选择文件后再分析。",
+    }
+  }
+  return {
+    toast: "分析没有完成。",
+    title: "这次分析停住了",
+    detail: "可以换一条带 https 链接的视频分享再试，或把已经下好的视频拖进下面。如果贴的是一整段分享，确认里面有 https://v.douyin.com 这样的网址，不要只留口令。",
+  }
+}
+
+function startPiece() {
+  document.body.classList.add("piece-start")
+  titleNode.textContent = "分析已有成片"
+  document.title = "口播编辑 · 分析已有成片"
+  summaryNode.hidden = true
+  document.querySelector("#piece-tip").hidden = false
+  document.querySelector("#open-analysis").hidden = true
+  document.querySelector("#restore").hidden = true
+  document.querySelector("#save").hidden = true
+  document.querySelector("#piece-intake").hidden = false
+  saveState.textContent = ""
+  const drop = document.querySelector("#piece-drop")
+  const dropVideo = document.querySelector("#piece-drop-video")
+  const dropEmpty = document.querySelector("#piece-drop-empty")
+  const dropName = document.querySelector("#piece-drop-name")
+  const fileInput = document.querySelector("#piece-file")
+  const analyzeFile = document.querySelector("#piece-analyze-file")
+  const reselect = document.querySelector("#piece-reselect")
+  const analyzeUrl = document.querySelector("#piece-analyze-url")
+  let pendingPath = ""
+  let pendingUrl = ""
+
+  function stage(file) {
+    const filePath = window.pianxi.pathForFile(file)
+    if (!filePath) {
+      showPieceError("没有拿到这个视频的路径。")
+      return
+    }
+    showPieceError("")
+    if (pendingUrl) URL.revokeObjectURL(pendingUrl)
+    pendingPath = filePath
+    pendingUrl = URL.createObjectURL(file)
+    drop.classList.add("has-file")
+    dropEmpty.hidden = true
+    dropVideo.hidden = false
+    dropVideo.src = pendingUrl
+    dropName.hidden = false
+    dropName.textContent = file.name
+    analyzeFile.hidden = false
+    reselect.hidden = false
+  }
+
+  function guardAnalyze(kind) {
+    const name = document.querySelector("#piece-name").value.trim()
+    const url = document.querySelector("#piece-url").value.trim()
+    const missingName = !name
+    const missingUrl = kind === "url" && !url
+    const missingFile = kind === "file" && !pendingPath
+    if (missingName && missingUrl) {
+      showToast("先给这条片子起个名字，再粘贴链接。")
+      document.querySelector("#piece-name").focus()
+      return false
+    }
+    if (missingName) {
+      showToast("先给这条片子起个名字。")
+      document.querySelector("#piece-name").focus()
+      return false
+    }
+    if (missingUrl) {
+      showToast("先粘贴链接。")
+      document.querySelector("#piece-url").focus()
+      return false
+    }
+    if (missingFile) {
+      showToast("先把视频放进来。")
+      return false
+    }
+    return true
+  }
+
+  const pieceProgress = mountAnalysisProgress(document.querySelector("#piece-progress"))
+
+  async function run(input) {
+    showPieceError("")
+    analyzeUrl.disabled = true
+    analyzeFile.disabled = true
+    pieceProgress.reset(!!input.url)
+    try {
+      const record = await window.pianxi.analyze({
+        ...input,
+        name: document.querySelector("#piece-name").value.trim(),
+      })
+      pieceProgress.finish()
+      location.replace(pageHref("analysis", { job: record.id }))
+    } catch (error) {
+      pieceProgress.hide()
+      showPieceError((error && error.message) || "分析没有完成。")
+      analyzeUrl.disabled = false
+      analyzeFile.disabled = false
+    }
+  }
+
+  window.pianxi.onProgress((event) => pieceProgress.update(event))
+  document.querySelector("#piece-url").addEventListener("input", () => showPieceError(""))
+  analyzeUrl.addEventListener("click", () => {
+    if (!guardAnalyze("url")) return
+    const url = extractVideoUrl(document.querySelector("#piece-url").value)
+    if (!url) {
+      showPieceError("这段文案里没有视频链接。")
+      document.querySelector("#piece-url").focus()
+      return
+    }
+    document.querySelector("#piece-url").value = url
+    run({ url })
+  })
+  analyzeFile.addEventListener("click", () => {
+    if (!guardAnalyze("file")) return
+    run({ filePath: pendingPath })
+  })
+  reselect.addEventListener("click", () => {
+    fileInput.value = ""
+    fileInput.click()
+  })
+  drop.addEventListener("click", (event) => {
+    if (event.target.closest("video")) return
+    fileInput.click()
+  })
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files && fileInput.files[0]
+    fileInput.value = ""
+    if (file) stage(file)
+  })
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault()
+    drop.classList.add("over")
+  })
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"))
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault()
+    drop.classList.remove("over")
+    const file = event.dataTransfer.files[0]
+    if (file) stage(file)
+  })
+}
+
+document.querySelector("#add-segment").addEventListener("click", () => {
+  if (!draft) return
+  const last = draft.segments[draft.segments.length - 1]
+  const start = last && last.end != null ? Number(last.end) || 0 : draft.segments.length
+  const id = uid("segment")
+  const before = segmentTops()
+  enteringSegmentId = id
+  draft.segments.push({
+    id,
+    start,
+    end: null,
+    heard: "",
+    script: "",
+    story: "",
+    visual: "",
+    original: null,
+    images: [],
+  })
+  render()
+  settleSegments(before)
+  queueSave()
+})
+
+const wholeFilm = document.querySelector("#whole-film")
+const wholePromptField = document.querySelector("#whole-prompt")
+const wholeFilmGo = document.querySelector("#whole-film-go")
+const wholeFilmPolish = document.querySelector("#whole-film-polish")
+const wholeFilmStatus = document.querySelector("#whole-film-status")
+const wholeFilmPlayer = document.querySelector("#whole-film-player")
+const wholeFilmVersions = document.querySelector("#whole-film-versions")
+bindMentionField(wholePromptField)
+let filmBusy = false
+let promptVersions = []
+let currentPromptId = ""
+const pickedPromptIds = new Set()
+
+function filmShape() {
+  const width = Number(draft && draft.width) || 0
+  const height = Number(draft && draft.height) || 0
+  if (width && height && width > height * 1.15) return "16:9"
+  if (width && height && Math.abs(width - height) / Math.max(width, height) < 0.08) return "1:1"
+  return "9:16"
+}
+
+function filmShapeLabel(ratio) {
+  if (ratio === "16:9") return "横版 16:9"
+  if (ratio === "1:1") return "方图 1:1"
+  return "竖版 9:16"
+}
+
+function galleryShots(item) {
+  const shots = []
+  const seen = new Set()
+  const add = (image) => {
+    if (!image || !image.path || seen.has(image.path)) return
+    seen.add(image.path)
+    shots.push(image)
+  }
+  for (const image of Array.isArray(item && item.images) ? item.images : []) add(image)
+  add(item && item.image)
+  return shots
+}
+
+function mentionRefs(item) {
+  if (item.kind === "asset") {
+    return [{
+      type: "asset",
+      id: item.assetId,
+      label: item.label,
+      detail: item.note || "",
+    }]
+  }
+  if (item.kind === "look") {
+    return [{
+      type: "asset",
+      id: item.assetId,
+      label: item.name || item.label,
+      detail: `固定的图像${cnOrdinal(item.lookIndex || 0)}`,
+      name: item.name || item.label,
+    }]
+  }
+  if (item.kind === "voice") {
+    return [{
+      type: "voice",
+      id: item.voiceAssetId,
+      label: item.name || item.label,
+      name: item.name || item.label,
+      detail: "音色",
+    }]
+  }
+  if (item.kind === "role") {
+    const looks = (Array.isArray(item.looks) ? item.looks : []).filter((look) => look && look.assetId)
+    const faces = looks.length ? looks : (item.assetId ? [{ assetId: item.assetId }] : [])
+    const refs = faces.map((look, index) => ({
+      type: "asset",
+      id: look.assetId,
+      label: item.name || item.label,
+      detail: faces.length > 1 ? `同一人的第 ${index + 1} 组` : "固定角色",
+      name: item.name || item.label,
+    }))
+    if (item.voiceAssetId) {
+      refs.push({
+        type: "voice",
+        id: item.voiceAssetId,
+        label: item.name || item.label,
+        name: item.name || item.label,
+        detail: "音色",
+      })
+    }
+    return refs
+  }
+  if (item.kind === "shot" && item.image && item.image.path) {
+    return [{
+      type: "job",
+      path: item.image.path,
+      kind: "产品素材",
+      label: item.name || item.label,
+      detail: item.note || "",
+      shot: (item.shotIndex || 0) + 1,
+      total: item.shotTotal || 1,
+    }]
+  }
+  if (item.kind === "product") {
+    const shots = galleryShots(item)
+    return shots.map((image, index) => ({
+      type: "job",
+      path: image.path,
+      kind: "产品素材",
+      label: item.label,
+      detail: item.note || "",
+      shot: index + 1,
+      total: shots.length,
+    }))
+  }
+  if (item.image && item.image.path) {
+    const kind = item.kind === "person" ? "人物" : item.kind === "place" ? "场景" : "产品素材"
+    return [{
+      type: "job",
+      path: item.image.path,
+      kind,
+      label: item.label,
+      detail: item.note || "",
+    }]
+  }
+  return []
+}
+
+function prepareFilmPrompt(text) {
+  const items = mentionSources().slice().sort((a, b) => b.label.length - a.label.length)
+  const counts = new Map()
+  let scan = 0
+  while (scan < text.length) {
+    if (text[scan] !== "@") {
+      scan += 1
+      continue
+    }
+    const hit = items.find((item) => text.startsWith(item.label, scan + 1))
+    if (!hit) {
+      scan += 1
+      continue
+    }
+    const key = `${hit.kind}:${hit.id}`
+    counts.set(key, (counts.get(key) || 0) + 1)
+    scan += hit.label.length + 1
+  }
+  const used = []
+  const cursors = new Map()
+  const slotsFor = (item) => {
+    const key = `${item.kind}:${item.id}`
+    if (!used.some((ref) => ref.key === key)) {
+      let imageSlot = used.filter((ref) => ref.type !== "voice").length
+      let voiceSlot = used.filter((ref) => ref.type === "voice").length
+      mentionRefs(item).forEach((ref) => {
+        if (ref.type === "voice") {
+          if (used.some((entry) => entry.type === "voice" && entry.id === ref.id)) return
+          voiceSlot += 1
+          used.push({ ...ref, key, slot: voiceSlot })
+        } else if (ref.type === "asset") {
+          if (used.some((entry) => entry.type === "asset" && entry.id === ref.id)) return
+          imageSlot += 1
+          used.push({ ...ref, key, slot: imageSlot })
+        } else {
+          const existing = used.find((entry) => entry.path && entry.path === ref.path)
+          if (existing) {
+            if (!used.some((entry) => entry.key === key && entry.path === ref.path)) used.push({ ...existing, key })
+            return
+          }
+          imageSlot += 1
+          used.push({ ...ref, key, slot: imageSlot })
+        }
+      })
+    }
+    const mine = used.filter((ref) => ref.key === key)
+    if (!mine.length) {
+      if (item.voiceAssetId) {
+        const existing = used.find((ref) => ref.type === "voice" && ref.id === item.voiceAssetId)
+        if (existing) return [existing]
+      }
+      if (item.assetId) {
+        const existing = used.find((ref) => ref.type === "asset" && ref.id === item.assetId)
+        if (existing) return [existing]
+      }
+      return []
+    }
+    const voices = mine.filter((ref) => ref.type === "voice")
+    const pictures = mine.filter((ref) => ref.type !== "voice")
+    const times = counts.get(key) || 1
+    let picked = pictures
+    if (times > 1 && pictures.length > 1) {
+      const cursor = cursors.get(key) || 0
+      cursors.set(key, cursor + 1)
+      picked = [pictures[Math.min(cursor, pictures.length - 1)]]
+    }
+    return [...picked, ...voices]
+  }
+  let out = ""
+  let index = 0
+  while (index < text.length) {
+    if (text[index] !== "@") {
+      out += text[index]
+      index += 1
+      continue
+    }
+    const hit = items.find((item) => text.startsWith(item.label, index + 1))
+    if (!hit) {
+      out += text[index]
+      index += 1
+      continue
+    }
+    const picked = slotsFor(hit)
+    out += picked.length
+      ? picked.map((ref) => ref.type === "voice" ? `@音频${ref.slot}` : `@图像${ref.slot}`).join(" ")
+      : hit.label
+    index += hit.label.length + 1
+  }
+  const seenSent = new Set()
+  const sent = used.filter((ref) => {
+    const id = ref.type === "voice" ? `voice:${ref.id}` : ref.type === "asset" ? `asset:${ref.id}` : `job:${ref.path || ref.slot}`
+    if (seenSent.has(id)) return false
+    seenSent.add(id)
+    return true
+  })
+  const notes = sent.map((ref) => {
+    if (ref.type === "voice") {
+      const name = ref.name || ref.label
+      return `@音频${ref.slot} 是「${name}」的音色。这个人开口就用这一段的声线，整段不要换成别的声音，也不要复读录音里的原话。`
+    }
+    if (ref.type === "asset") {
+      const name = ref.name || ref.label
+      const voice = used.find((item) => item.type === "voice" && (item.name || item.label) === name)
+      const timbre = voice
+        ? `@图像${ref.slot} 使用 @音频${voice.slot} 的音色说话，整段不要换成别的声线。`
+        : "按花括号里的台词亲口说。"
+      return `@图像${ref.slot} 是固定角色「${name}」的脸。用方舟里已授权的素材 ID 出镜，不是商品照片。${timbre}台词只按花括号里的字说，不要念录音里的原话。脸、发型和年龄保持和授权的这个人一致。`
+    }
+    if (ref.kind === "产品素材" || ref.total > 1) {
+      const which = ref.shot ? `第 ${ref.shot} 张` : "这一张"
+      return `@图像${ref.slot} 是商品照片，不是人物的脸。它是产品「${ref.label}」的${which}，按这张照片本身的款式、颜色和造型来，不要换成角色肖像，也不要用素材 ID。`
+    }
+    if (ref.kind === "场景" || ref.kind === "人物") {
+      const detail = ref.detail ? `，${ref.detail}` : ""
+      return `@图像${ref.slot} 是${ref.kind}「${ref.label}」的照片${detail}。按这张图片本身来，不用素材 ID。`
+    }
+    const detail = ref.detail ? `，${ref.detail}` : ""
+    return `@图像${ref.slot} 是${ref.kind}「${ref.label}」${detail}。`
+  })
+  if (sent.some((ref) => ref.total > 1)) {
+    notes.push("这些是产品的真实照片。画面里的商品按对应那一张的款式、颜色和造型来，不要换成别的产品。")
+  }
+  if (notes.length) out = `${out.replace(/\s+$/, "")}\n\n${notes.join("\n")}`
+  return {
+    prompt: out.trim(),
+    refs: sent.map((ref) => {
+      if (ref.type === "voice") return { type: "voice", id: ref.id, label: ref.label, detail: ref.detail || "音色" }
+      if (ref.type === "asset") return { type: "asset", id: ref.id, label: ref.label, detail: ref.detail || "" }
+      return {
+        type: "job",
+        path: ref.path,
+        label: ref.label,
+        detail: ref.total > 1 ? `第 ${ref.shot} 张` : (ref.kind || ""),
+      }
+    }),
+    hasPerson: sent.some((ref) => ref.kind === "人物"),
+    count: sent.filter((ref) => ref.type !== "voice").length,
+    voiceCount: sent.filter((ref) => ref.type === "voice").length,
+  }
+}
+
+function filmExpectSeconds(length, quality) {
+  const seconds = [5, 10, 15, 20, 25, 30].includes(Number(length)) ? Number(length) : 15
+  const perSecond = quality === "1080p" ? 16 : quality === "480p" ? 8 : 12
+  return Math.max(40, seconds * perSecond)
+}
+
+let filmMeterExpect = 60
+let filmMeterPhase = ""
+
+function startFilmMeter(length, quality) {
+  filmMeterExpect = filmExpectSeconds(length, quality)
+  filmMeterPhase = "queued"
+  WaitFrame.start(wholeFilmGo, { floor: 0.06, cap: 0.18, expect: 240, linear: true })
+}
+
+function filmMeterRunning() {
+  if (filmMeterPhase !== "queued") return
+  filmMeterPhase = "running"
+  WaitFrame.retarget(wholeFilmGo, { floor: 0.18, cap: 0.95, expect: filmMeterExpect, linear: true })
+}
+
+function stopFilmMeter(done) {
+  filmMeterPhase = ""
+  if (done) return WaitFrame.finish(wholeFilmGo)
+  WaitFrame.clear(wholeFilmGo)
+  return Promise.resolve()
+}
+
+function showFilmStatus(message, failed) {
+  wholeFilmStatus.hidden = false
+  wholeFilmStatus.classList.toggle("is-error", !!failed)
+  wholeFilmStatus.classList.remove("is-entering")
+  if (!motionReduced()) {
+    void wholeFilmStatus.offsetWidth
+    wholeFilmStatus.classList.add("is-entering")
+  }
+  wholeFilmStatus.textContent = message
+}
+
+function showFilmPlayer(url) {
+  wholeFilmPlayer.hidden = false
+  wholeFilmPlayer.classList.remove("is-entering")
+  wholeFilmPlayer.src = url
+  if (!motionReduced()) {
+    void wholeFilmPlayer.offsetWidth
+    wholeFilmPlayer.classList.add("is-entering")
+  }
+}
+
+function applyPromptRecord(record) {
+  promptVersions = record && Array.isArray(record.versions) ? record.versions : []
+  currentPromptId = record && promptVersions.some((item) => item.id === record.current)
+    ? record.current
+    : (promptVersions.length ? promptVersions[promptVersions.length - 1].id : "")
+}
+
+function currentPromptVersion() {
+  return promptVersions.find((item) => item.id === currentPromptId) || null
+}
+
+function pickedOptimized() {
+  return promptVersions.filter((item) => item.kind === "optimized" && pickedPromptIds.has(item.id))
+}
+
+function paintPromptVersions(enterId) {
+  const wasHidden = wholeFilmVersions.hidden
+  wholeFilmVersions.replaceChildren()
+  for (const id of [...pickedPromptIds]) {
+    if (!promptVersions.some((item) => item.id === id && item.kind === "optimized")) pickedPromptIds.delete(id)
+  }
+  if (!promptVersions.length) {
+    wholeFilmVersions.hidden = true
+    wholeFilmVersions.classList.remove("is-entering")
+    return
+  }
+  wholeFilmVersions.hidden = false
+  wholeFilmVersions.classList.toggle("is-entering", wasHidden && !motionReduced())
+  if (promptVersions.some((item) => item.kind === "optimized")) {
+    const note = document.createElement("p")
+    note.className = "whole-film-pick-note"
+    note.textContent = "点一条就用这一条。再点别的可以多选。悬停可以删掉。"
+    wholeFilmVersions.append(note)
+  }
+  for (const item of promptVersions) {
+    const chip = document.createElement("span")
+    chip.className = "prompt-chip"
+    chip.dataset.promptId = item.id
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "prompt-chip-use"
+    button.textContent = item.title
+    const optimized = item.kind === "optimized"
+    if (optimized) {
+      const on = pickedPromptIds.has(item.id)
+      button.classList.toggle("is-picked", on)
+      button.setAttribute("aria-pressed", on ? "true" : "false")
+    }
+    if (item.id === currentPromptId) button.classList.add("is-shown")
+    if (item.id === enterId && !motionReduced()) button.classList.add("is-entering")
+    button.addEventListener("click", () => togglePromptVersion(item))
+    chip.append(button)
+    if (optimized) {
+      const remove = document.createElement("button")
+      remove.type = "button"
+      remove.className = "prompt-chip-delete"
+      remove.dataset.icon = "close"
+      remove.setAttribute("aria-label", `删掉${item.title}`)
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation()
+        askDeletePrompt(remove, item)
+      })
+      mountIcons(remove)
+      chip.append(remove)
+    }
+    wholeFilmVersions.append(chip)
+  }
+}
+
+function togglePromptVersion(item) {
+  if (!item || filmBusy) return
+  if (item.kind === "optimized") {
+    if (pickedPromptIds.has(item.id)) pickedPromptIds.delete(item.id)
+    else pickedPromptIds.add(item.id)
+  } else {
+    pickedPromptIds.clear()
+  }
+  const picked = pickedOptimized()
+  const focus = picked.length === 1 ? picked[0] : item
+  if (focus.id === currentPromptId) {
+    if (picked.length === 1) wholePromptField.value = applyLiveSegments(focus.prompt)
+    paintPromptVersions()
+    return
+  }
+  choosePromptVersion(focus.id)
+}
+
+function askDeletePrompt(anchor, item) {
+  if (!item || filmBusy) return
+  openConfirmPop(anchor, `删掉「${item.title}」？这一版优化提示词会去掉。`, "删掉", () => leavePromptChip(item), true)
+}
+
+function leavePromptChip(item) {
+  const chip = wholeFilmVersions.querySelector(`[data-prompt-id="${item.id}"]`)
+  const finish = () => dropPromptVersion(item)
+  if (!chip || motionReduced()) {
+    finish()
+    return
+  }
+  chip.classList.add("is-leaving")
+  let done = false
+  function end(event) {
+    if (event && event.target !== chip) return
+    if (event && event.propertyName !== "opacity") return
+    if (done) return
+    done = true
+    chip.removeEventListener("transitionend", end)
+    finish()
+  }
+  chip.addEventListener("transitionend", end)
+  window.setTimeout(end, 400)
+}
+
+async function dropPromptVersion(item) {
+  if (!draft) return
+  try {
+    applyPromptRecord(await window.pianxi.forgetPromptVersion(draft.id, item.id))
+  } catch (error) {
+    showFilmStatus(spokenError(error), true)
+    paintPromptVersions()
+    return
+  }
+  pickedPromptIds.delete(item.id)
+  const current = currentPromptVersion()
+  wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  paintPromptVersions()
+  showFilmStatus(`已删掉「${item.title}」。`, false)
+}
+
+async function choosePromptVersion(versionId) {
+  if (!draft || filmBusy || versionId === currentPromptId) return
+  try {
+    applyPromptRecord(await window.pianxi.usePromptVersion(draft.id, versionId))
+  } catch (error) {
+    showFilmStatus(spokenError(error), true)
+    return
+  }
+  const item = currentPromptVersion()
+  if (item) wholePromptField.value = item.prompt
+  paintPromptVersions()
+}
+
+async function promptsForSend() {
+  const text = wholePromptField.value.trim()
+  const current = currentPromptVersion()
+  if (current && current.prompt !== text) {
+    applyPromptRecord(await window.pianxi.keepPromptVersion(draft.id, current.id, text))
+  }
+  const picked = promptVersions.filter((item) => item.kind === "optimized" && pickedPromptIds.has(item.id))
+  if (picked.length) return picked.map((item) => ({ title: item.title, prompt: item.prompt }))
+  const used = currentPromptVersion()
+  return [{ title: used ? used.title : "", prompt: used ? used.prompt : text }]
+}
+
+async function openWholeFilm() {
+  if (!draft) return
+  closeConfirmPop()
+  closeMentionMenu()
+  await refreshCastRoles()
+  try {
+    applyPromptRecord(await window.pianxi.loadPromptVersions(draft.id))
+  } catch {
+    applyPromptRecord(null)
+  }
+  pickedPromptIds.clear()
+  const current = currentPromptVersion()
+  wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  paintPromptVersions()
+  if (!filmBusy) {
+    wholeFilmStatus.hidden = true
+    wholeFilmStatus.textContent = ""
+    wholeFilmStatus.classList.remove("is-error", "is-entering")
+  }
+  openDialog(wholeFilm)
+  wholePromptField.focus()
+  const end = wholePromptField.value.length
+  wholePromptField.setSelectionRange(end, end)
+}
+
+async function runWholeFilms(seconds, items, resolution) {
+  if (!draft || filmBusy) return
+  const length = [5, 10, 15, 20, 25, 30].includes(Number(seconds)) ? Number(seconds) : 15
+  const quality = ["480p", "720p", "1080p"].includes(resolution) ? resolution : "720p"
+  const queue = (Array.isArray(items) ? items : []).filter((item) => item && String(item.prompt || "").trim())
+  if (!queue.length) {
+    showFilmStatus("提示词是空的。", true)
+    return
+  }
+  filmBusy = true
+  wholeFilmGo.disabled = true
+  wholeFilmPolish.disabled = true
+  wholePromptField.disabled = true
+  const finished = []
+  const missed = []
+  let lastError = ""
+  try {
+    await refreshCastRoles()
+    if (queue.length > 1) {
+      showFilmStatus(`正在把 ${queue.length} 条一起提交。`, false)
+      const ready = []
+      queue.forEach((item, index) => {
+        const title = item.title || ""
+        const prepared = prepareFilmPrompt(item.prompt)
+        if (!prepared.prompt) {
+          missed.push(title || `第 ${index + 1} 条`)
+          return
+        }
+        ready.push({ title, prepared })
+      })
+      const results = await Promise.all(ready.map(async (item) => {
+        try {
+          await window.pianxi.generateFilm(draft.id, {
+            prompt: ensureSpoken(item.prepared.prompt).replace("整段时长控制在 30 秒以内", `整段时长 ${length} 秒`),
+            refs: item.prepared.refs,
+            ratio: filmShape(),
+            duration: length,
+            resolution: quality,
+            name: draft.title || "",
+            version: item.title || "",
+            wait: false,
+          })
+          return { ok: true, title: item.title }
+        } catch (error) {
+          return {
+            ok: false,
+            title: item.title,
+            error: spokenError(error).replace("图没有生成。可以再试一次。", "视频没有生成。可以再试一次。"),
+          }
+        }
+      }))
+      results.forEach((item) => {
+        if (item.ok) finished.push(item.title)
+        else {
+          lastError = item.error || lastError
+          missed.push(item.title || item.error)
+        }
+      })
+    } else {
+    for (let index = 0; index < queue.length; index += 1) {
+      const item = queue[index]
+      const title = item.title || ""
+      try {
+        const prepared = prepareFilmPrompt(item.prompt)
+        if (!prepared.prompt) {
+          missed.push(title || `第 ${index + 1} 条`)
+          continue
+        }
+        const head = title ? `正在用「${title}」` : "正在"
+        showFilmStatus(`${head}提交 ${length} 秒、${quality} 的整段视频。`, false)
+        startFilmMeter(length, quality)
+        const film = await window.pianxi.generateFilm(draft.id, {
+          prompt: ensureSpoken(prepared.prompt).replace("整段时长控制在 30 秒以内", `整段时长 ${length} 秒`),
+          refs: prepared.refs,
+          ratio: filmShape(),
+          duration: length,
+          resolution: quality,
+          name: draft.title || "",
+          version: title || "",
+        })
+        await stopFilmMeter(true)
+        finished.push(title)
+        if (film && film.url) showFilmPlayer(film.url)
+      } catch (error) {
+        stopFilmMeter(false)
+        lastError = spokenError(error).replace("图没有生成。可以再试一次。", "视频没有生成。可以再试一次。")
+        missed.push(title || lastError)
+      }
+    }
+    }
+  } finally {
+    filmBusy = false
+    wholeFilmGo.disabled = false
+    wholeFilmPolish.disabled = false
+    wholePromptField.disabled = false
+  }
+  if (!finished.length) {
+    showFilmStatus(lastError || "视频没有生成。可以再试一次。", true)
+    if (lastError) showToast(lastError)
+    return
+  }
+  if (queue.length > 1) {
+    const sent = finished.filter(Boolean).length
+    if (missed.length) {
+      const message = `提交了 ${sent} 条。${missed.filter(Boolean).join("、")} 没有提交成功。`
+      showFilmStatus(message, true)
+      showToast(message)
+      return
+    }
+    showFilmStatus(`已提交 ${sent} 条。每条在任务里各自生成，不用在这里等。`, false)
+    showToast(`已提交 ${sent} 条，到任务里看进度。`)
+    return
+  }
+  if (missed.length) {
+    showFilmStatus(lastError || "视频没有生成。可以再试一次。", true)
+    if (lastError) showToast(lastError)
+    return
+  }
+  showFilmStatus("整段视频好了。", false)
+  showToast("整段视频好了。")
+}
+
+function spokenLine(speech) {
+  const clean = String(speech || "").replace(/^[“"「{【]+|[”"」}】]+$/g, "").trim()
+  return `台词：{${clean}}`
+}
+
+function filmKind(id) {
+  return FILM_KINDS.find((item) => item.id === id) || FILM_KINDS[4]
+}
+
+const FILM_KINDS = [
+  { id: "ugc", label: "UGC 种草", tip: "像普通用户随手拍的分享。真人在生活场景里试用、推荐，语气自然，不像棚拍广告。", brief: "拍成真人随手拍的种草，像用户自己在用、在推荐，口语自然，不要棚拍广告腔。" },
+  { id: "commerce", label: "带货", tip: "直接卖货。先把产品亮出来，讲清卖点和适合谁，让人看完就想买。", brief: "拍成带货口播。先把产品亮出来，讲清楚卖点和适合谁，让人看完就想要。" },
+  { id: "drama", label: "短剧", tip: "用一小段情节把产品演出来。有人物、冲突或转折，不是对着镜头念介绍。", brief: "拍成短剧。用人物和情节把这段话演出来，有起承转合，不要做成直白的产品介绍。" },
+  { id: "demo", label: "产品演示", tip: "回答怎么用。镜头跟着步骤、细节和效果，产品比人物更清楚。", brief: "拍成产品演示。镜头跟着用法、细节和效果走，让人看清它怎么用。" },
+  { id: "spoken", label: "产品口播", tip: "人对着镜头把卖点讲完，产品一直在画面里，像面对面介绍。", brief: "拍成产品口播。人对着镜头把这段话讲完，产品在画面里清楚出现。" },
+  { id: "tvc", label: "TVC 广告", tip: "品牌广告片。画面精致、节奏完整，有电视广告的质感，不像随手拍。", brief: "拍成电视广告。画面精致、节奏完整，有广告片的质感，不要像随手拍。" },
+  { id: "pain", label: "痛点解决", tip: "先看到没用这个产品时的麻烦，再用它把问题解决，回答为什么需要。", brief: "先让人看到没用这个产品时的麻烦，再用产品把问题解决掉。" },
+  { id: "unbox", label: "开箱种草", tip: "从收到、拆开包装开始，展示第一眼和里面的东西。", brief: "从打开包装开始，逐件展示产品，像分享开箱一样推荐。" },
+  { id: "react", label: "反应展示", tip: "拍使用当下的反应和前后变化，让人看见用了之后怎么样。", brief: "让人看到使用产品时的真实反应和变化，反应要看得明白。" },
+]
+
+function ensureSpoken(prompt) {
+  const note = "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。不要在画面里写字幕，也不要出现任何文字。"
+  let text = String(prompt || "")
+  let lead = ""
+  if (text.startsWith("出镜的人是 @")) {
+    const cut = text.indexOf("\n\n")
+    if (cut > 0) {
+      lead = text.slice(0, cut)
+      text = text.slice(cut + 2)
+    }
+  }
+  text = text.replace(/画面里的人要按顺序亲口说出每一段话术，引号里的字一个都不要改。\n?/g, "")
+  text = text.replace(/人开口的同时，画面下方出现白色字幕。字幕就是此刻正在说的这句引号里的话，一个字都不要改，不要出现别的字。\n?/g, "")
+  text = text.replace(/^字幕[：:].*$/gm, "")
+  text = text.replace(/\n{3,}/g, "\n\n")
+  text = text.replace(/^话术[：:]\s*(.+)$/gm, (_all, speech) => spokenLine(speech))
+  if (!text.includes("花括号里的字是台词")) text = `${note}\n${text}`
+  if (!text.includes("不要在画面里写字幕")) text = `不要在画面里写字幕，也不要出现任何文字。\n${text}`
+  return lead ? `${lead}\n\n${text}` : text
+}
+
+function promptMentions(text) {
+  return mentionSources()
+    .map((item) => item.label)
+    .filter((label) => text.includes(`@${label}`))
+    .sort()
+}
+
+function sameMentions(before, after) {
+  const left = promptMentions(before)
+  const right = promptMentions(after)
+  return left.length === right.length && left.every((label, index) => label === right[index])
+}
+
+async function runPolishPrompts(kindIds) {
+  if (!draft || filmBusy) return
+  const modes = (Array.isArray(kindIds) ? kindIds : [])
+    .map((id) => FILM_KINDS.find((item) => item.id === id))
+    .filter(Boolean)
+  const source = wholePromptField.value.trim()
+  if (!source || !modes.length) {
+    showFilmStatus(source ? "先选一个类型。" : "提示词是空的。", true)
+    return
+  }
+  filmBusy = true
+  wholeFilmGo.disabled = true
+  wholeFilmPolish.disabled = true
+  wholePromptField.disabled = true
+  WaitFrame.start(wholeFilmPolish, { expect: 12 * modes.length })
+  const saved = []
+  const missed = []
+  let keptOriginal = promptVersions.some((item) => item.kind === "original")
+  try {
+    for (let index = 0; index < modes.length; index += 1) {
+      const mode = modes[index]
+      const step = modes.length > 1 ? `第 ${index + 1}/${modes.length} 条，` : ""
+      showFilmStatus(`正在${step}按「${mode.label}」优化提示词。`, false)
+      try {
+        const result = await window.pianxi.optimizePrompt(source, { label: mode.label, brief: mode.brief })
+        const next = result && result.prompt
+        if (!next || !sameMentions(source, next)) {
+          missed.push(mode.label)
+          continue
+        }
+        if (!keptOriginal && !promptVersions.length) {
+          applyPromptRecord(await window.pianxi.rememberPromptVersion(draft.id, { kind: "original", prompt: source }))
+          keptOriginal = true
+        }
+        applyPromptRecord(await window.pianxi.rememberPromptVersion(draft.id, {
+          kind: "optimized",
+          prompt: next,
+          styleId: mode.id,
+          styleLabel: mode.label,
+        }))
+        if (currentPromptId) pickedPromptIds.add(currentPromptId)
+        wholePromptField.value = next
+        paintPromptVersions(currentPromptId)
+        saved.push(currentPromptVersion() ? currentPromptVersion().title : mode.label)
+      } catch {
+        missed.push(mode.label)
+      }
+    }
+    await WaitFrame.finish(wholeFilmPolish)
+  } catch (error) {
+    const message = spokenError(error).replace("图没有生成。可以再试一次。", "提示词没有改好。可以再试一次。")
+    WaitFrame.clear(wholeFilmPolish)
+    showFilmStatus(message, true)
+    showToast(message)
+    return
+  } finally {
+    filmBusy = false
+    wholeFilmGo.disabled = false
+    wholeFilmPolish.disabled = false
+    wholePromptField.disabled = false
+  }
+  if (!saved.length) {
+    showFilmStatus("提示词没有改好。@ 引用需要原样留着，可以再试一次。", true)
+    return
+  }
+  if (missed.length) {
+    showFilmStatus(`已记下 ${saved.length} 条。${missed.join("、")} 没有改好。`, true)
+    return
+  }
+  if (saved.length > 1) {
+    showFilmStatus(`已记下 ${saved.length} 条：${saved.join("、")}。每种都按自己的类型写，口播要点还是原来的。`, false)
+    return
+  }
+  showFilmStatus(`已记下「${saved[0]}」。这一版按这个类型来写，口播要点还是原来的。`, false)
+}
+
+function openPolishKindPop() {
+  if (!draft || filmBusy) return
+  closeMentionMenu()
+  const source = wholePromptField.value.trim()
+  if (!source) {
+    showFilmStatus("提示词是空的。", true)
+    return
+  }
+  closeConfirmPop()
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm is-entering"
+  pop.dataset.popWidth = "420"
+  const text = document.createElement("p")
+  const chosen = new Set()
+  let estimateToken = 0
+  const kindBar = document.createElement("div")
+  kindBar.className = "film-kind-bar"
+  const kindLabel = document.createElement("p")
+  kindLabel.className = "film-pick-label"
+  kindLabel.textContent = "类型"
+  const all = document.createElement("button")
+  all.type = "button"
+  all.className = "film-kind-all"
+  all.textContent = "全选"
+  const kinds = document.createElement("div")
+  kinds.className = "film-kinds"
+  const kindButtons = {}
+  const price = document.createElement("p")
+  price.className = "film-length-price"
+  price.textContent = "先选类型。"
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "取消"
+  cancel.addEventListener("click", closeConfirmPop)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.textContent = "确认优化"
+  go.disabled = true
+  function selectedModes() {
+    return FILM_KINDS.filter((item) => chosen.has(item.id))
+  }
+  function paintKinds() {
+    const modes = selectedModes()
+    for (const item of FILM_KINDS) {
+      const on = chosen.has(item.id)
+      kindButtons[item.id].classList.toggle("is-chosen", on)
+      kindButtons[item.id].setAttribute("aria-pressed", on ? "true" : "false")
+    }
+    all.textContent = modes.length === FILM_KINDS.length ? "取消全选" : "全选"
+    go.disabled = modes.length === 0
+    go.textContent = modes.length > 1 ? `优化这 ${modes.length} 条` : "确认优化"
+    if (!modes.length) {
+      text.textContent = "先选类型。可以单选、多选，或一次全选。每种各优化一条，口播要点不变。"
+      price.textContent = "先选类型。"
+      return
+    }
+    text.textContent = modes.length === 1
+      ? `按「${modes[0].label}」来改。整段口播的要点不变，画面和节奏按这个类型写。`
+      : `按这 ${modes.length} 种各优化一条：${modes.map((item) => item.label).join("、")}。口播要点不变。`
+    const token = ++estimateToken
+    price.textContent = "正在估算费用。"
+    window.pianxi.estimatePrompt(source, { label: modes[0].label, brief: modes[0].brief }).then((estimate) => {
+      if (confirmPop !== pop || token !== estimateToken) return
+      if (modes.length === 1) {
+        price.textContent = `约 ${estimate.money}。确认后才会调用。`
+        return
+      }
+      const total = Number(estimate.yuan) * modes.length
+      const money = !Number.isFinite(total) || total <= 0 ? "0 元" : (total < 0.01 ? "不到 0.01 元" : `${total.toFixed(2)} 元`)
+      price.textContent = `每条约 ${estimate.money}，${modes.length} 条共约 ${money}。确认后才会调用。`
+    }).catch((error) => {
+      if (confirmPop !== pop || token !== estimateToken) return
+      price.textContent = spokenError(error)
+    })
+  }
+  all.addEventListener("click", () => {
+    if (chosen.size === FILM_KINDS.length) chosen.clear()
+    else for (const item of FILM_KINDS) chosen.add(item.id)
+    paintKinds()
+  })
+  for (const item of FILM_KINDS) {
+    const cell = document.createElement("div")
+    cell.className = "film-kind"
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "film-kind-pick"
+    button.textContent = item.label
+    button.setAttribute("aria-pressed", "false")
+    button.addEventListener("click", () => {
+      if (chosen.has(item.id)) chosen.delete(item.id)
+      else chosen.add(item.id)
+      paintKinds()
+    })
+    cell.append(button, fieldTitle("", item.tip).querySelector(".page-tip"))
+    kindButtons[item.id] = button
+    kinds.append(cell)
+  }
+  paintKinds()
+  go.addEventListener("click", () => {
+    const picked = [...chosen]
+    if (!picked.length) return
+    closeConfirmPop()
+    runPolishPrompts(picked)
+  })
+  choice.append(cancel, go)
+  kindBar.append(kindLabel, all)
+  pop.append(text, kindBar, kinds, price, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  confirmAnchor = wholeFilmPolish
+  placeConfirmPop()
+}
+
+function openFilmLengthPop(prepared, items) {
+  closeConfirmPop()
+  const queue = Array.isArray(items) ? items : []
+  const titles = queue.map((item) => item.title).filter(Boolean)
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm"
+  pop.dataset.popWidth = "336"
+  const text = document.createElement("p")
+  text.textContent = titles.length > 1
+    ? `把下面 ${titles.length} 条优化提示词和各自的素材发给视频模型，各建一条生成任务。`
+    : (titles[0] ? `用「${titles[0]}」生成` : "生成这一整段")
+  const scroll = document.createElement("div")
+  scroll.className = "film-pick-scroll"
+  if (titles.length > 1) {
+    const count = document.createElement("p")
+    count.className = "film-pick-label"
+    count.textContent = `共 ${titles.length} 条`
+    const list = document.createElement("ul")
+    list.className = "film-batch-list"
+    for (const title of titles) {
+      const row = document.createElement("li")
+      row.textContent = title
+      list.append(row)
+    }
+    scroll.append(count, list)
+  }
+  const qualityLabel = document.createElement("p")
+  qualityLabel.className = "film-pick-label"
+  qualityLabel.textContent = "画质"
+  const qualities = document.createElement("div")
+  qualities.className = "film-lengths"
+  const lengthLabel = document.createElement("p")
+  lengthLabel.className = "film-pick-label"
+  lengthLabel.textContent = "时长"
+  const lengths = document.createElement("div")
+  lengths.className = "film-lengths"
+  const price = document.createElement("p")
+  price.className = "film-length-price"
+  let chosen = 15
+  let quality = "720p"
+  const lengthButtons = {}
+  const qualityButtons = {}
+  const quotes = {}
+  function filmNote() {
+    const assetCount = (prepared.refs || []).filter((ref) => ref.type === "asset").length
+    const voiceCount = prepared.voiceCount || 0
+    const pictures = prepared.count
+      ? `${prepared.count} 张参考图会一起发出去。${assetCount ? `${assetCount} 个已授权角色按素材 ID 带上，预览图不会发出去。` : ""}`
+      : (voiceCount ? "" : "这次只发文字。")
+    const voice = voiceCount ? `${voiceCount} 段已授权声音会按素材 ID 带上，台词仍按花括号里的字说。` : ""
+    const face = prepared.hasPerson
+      ? "人物如果是原片里的真人脸，直接当参考图可能会被拒绝，拒绝一般不扣费。"
+      : ""
+    return [pictures, voice, face].filter(Boolean).join("")
+  }
+  function paint() {
+    for (const seconds of [5, 10, 15, 20, 25, 30]) {
+      lengthButtons[seconds].classList.toggle("is-chosen", seconds === chosen)
+    }
+    for (const item of ["480p", "720p", "1080p"]) {
+      qualityButtons[item].classList.toggle("is-chosen", item === quality)
+    }
+    const quote = quotes[`${quality}:${chosen}`]
+    const count = Math.max(1, queue.length)
+    const note = count > 1 ? "每条用自己提示词里的素材。" : filmNote()
+    price.textContent = quote
+      ? (count > 1
+        ? `${filmShapeLabel(quote.ratio)} · ${quote.resolution} · 每条约 ${quote.money}，${count} 条共约 ${(quote.yuan * count).toFixed(2)} 元。${note}`
+        : `${filmShapeLabel(quote.ratio)} · ${quote.resolution} · 约 ${quote.money}。${note}`)
+      : "正在估算费用。"
+  }
+  for (const item of ["480p", "720p", "1080p"]) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = item
+    button.addEventListener("click", () => {
+      quality = item
+      paint()
+    })
+    qualityButtons[item] = button
+    qualities.append(button)
+  }
+  for (const seconds of [5, 10, 15, 20, 25, 30]) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = `${seconds} 秒`
+    button.addEventListener("click", () => {
+      chosen = seconds
+      paint()
+    })
+    lengthButtons[seconds] = button
+    lengths.append(button)
+  }
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "取消"
+  cancel.addEventListener("click", closeConfirmPop)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.textContent = "确认生成"
+  go.addEventListener("click", () => {
+    const length = chosen
+    const picked = quality
+    closeConfirmPop()
+    runWholeFilms(length, queue, picked)
+  })
+  choice.append(cancel, go)
+  scroll.append(qualityLabel, qualities, lengthLabel, lengths, price)
+  pop.append(text, scroll, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  confirmAnchor = wholeFilmGo
+  placeConfirmPop()
+  paint()
+  window.pianxi.estimateFilm({ ratio: filmShape(), resolution: quality, seconds: chosen }).then((estimate) => {
+    if (confirmPop !== pop) return
+    for (const item of (estimate && estimate.choices) || []) quotes[`${item.resolution}:${item.seconds}`] = item
+    paint()
+  }).catch((error) => {
+    if (confirmPop !== pop) return
+    price.textContent = spokenError(error)
+  })
+}
+
+async function askWholeFilm() {
+  if (!draft || filmBusy) return
+  closeMentionMenu()
+  let items
+  try {
+    items = await promptsForSend()
+  } catch (error) {
+    showFilmStatus(spokenError(error), true)
+    return
+  }
+  if (!items.length || items.some((item) => !String(item.prompt || "").trim())) {
+    showFilmStatus("提示词是空的。", true)
+    return
+  }
+  await refreshCastRoles()
+  const prepared = prepareFilmPrompt(items[0].prompt)
+  if (!prepared.prompt) {
+    showFilmStatus("提示词是空的。", true)
+    return
+  }
+  openFilmLengthPop(prepared, items)
+}
+
+function closeWholeFilm() {
+  closeMentionMenu()
+  closeConfirmPop()
+  const card = wholeFilm.querySelector(".whole-film-card")
+  if (motionReduced() || wholeFilm.hidden || !wholeFilm.classList.contains("is-open")) {
+    wholeFilm.classList.remove("is-open")
+    wholeFilm.hidden = true
+    return
+  }
+  let done = false
+  function finish(event) {
+    if (event && event.target !== card) return
+    if (event && event.propertyName !== "transform" && event.propertyName !== "opacity") return
+    if (done) return
+    done = true
+    card.removeEventListener("transitionend", finish)
+    wholeFilm.classList.remove("is-open")
+    wholeFilm.hidden = true
+  }
+  card.addEventListener("transitionend", finish)
+  wholeFilm.classList.remove("is-open")
+  window.setTimeout(finish, 420)
+}
+
+document.querySelector("#whole-film-open").addEventListener("click", openWholeFilm)
+document.querySelector("#whole-film-close").addEventListener("click", closeWholeFilm)
+document.addEventListener("pointerover", (event) => {
+  const tip = event.target.closest(".film-kind .page-tip")
+  if (!tip || event.target.closest(".page-tip-text")) return
+  const note = tip.querySelector(".page-tip-text")
+  if (!note) return
+  const rect = tip.getBoundingClientRect()
+  const width = Math.min(240, window.innerWidth - 16)
+  let left = rect.left + rect.width / 2 - width / 2
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+  note.style.width = `${width}px`
+  note.style.left = `${left}px`
+  let top = rect.bottom + 8
+  const height = note.offsetHeight
+  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8)
+  note.style.top = `${top}px`
+})
+
+wholeFilmGo.addEventListener("click", askWholeFilm)
+wholeFilmPolish.addEventListener("click", openPolishKindPop)
+window.pianxi.onFilmProgress((status) => {
+  if (!filmBusy || !status || !status.label) return
+  showFilmStatus(status.label, false)
+  if (status.phase === "running") filmMeterRunning()
+})
+document.querySelector("#whole-film-form").addEventListener("submit", (event) => {
+  event.preventDefault()
+  closeWholeFilm()
+})
+wholeFilm.addEventListener("click", (event) => {
+  if (event.target === wholeFilm) closeWholeFilm()
+})
+
+function paintEmpty(message, showIcon) {
+  const mark = emptyNode.querySelector(".script-empty-mark")
+  const text = emptyNode.querySelector("p")
+  if (mark) mark.hidden = !showIcon
+  if (text) text.textContent = message
+}
+
+function openDraft(loaded) {
+  draft = loaded
+  if (!Array.isArray(draft.products)) draft.products = []
+  render()
+  setState("已打开")
+}
+
+refreshCastRoles()
+
+if (startMode === "piece" && !jobId) startPiece()
+else window.pianxi.loadScript(jobId).then(async (loaded) => {
+  if (!loaded) {
+    setState("找不到这次分析")
+    emptyNode.hidden = false
+    paintEmpty("找不到这次分析。", false)
+    return
+  }
+  if (loaded.blank && !String(loaded.name || "").trim()) {
+    const name = await askProjectName()
+    if (!name) {
+      location.assign(pageHref("home"))
+      return
+    }
+    await window.pianxi.renameJob(loaded.id, name)
+    loaded.name = name
+    loaded.title = name
+  }
+  openDraft(loaded)
+  if (!loaded.blank && loaded.segments.length && loaded.segments.every((item) => !sceneCopy(item).trim())) {
+    const settings = await window.pianxi.getSettings()
+    const reason = loaded.storyError || (settings.arkKey
+      ? "画面故事没有写下来。"
+      : "画面故事要在设置里填上方舟 API Key，分析时才会看着画面写下来。")
+    showToast(settings.arkKey ? reason : `这次只有口播。${reason}`)
+  }
+}).catch((error) => {
+  setState(error.message || "没能打开")
+})

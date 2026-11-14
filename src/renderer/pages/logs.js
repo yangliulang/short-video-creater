@@ -1,0 +1,304 @@
+const listNode = document.querySelector("#log-list")
+const emptyNode = document.querySelector("#log-empty")
+const clearButton = document.querySelector("#log-clear")
+const detail = document.querySelector("#log-detail")
+const detailCard = document.querySelector("#log-detail-card")
+const detailClose = document.querySelector("#log-detail-close")
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+let opened = false
+let rows = []
+
+function clock(iso) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  const pad = (value) => String(value).padStart(2, "0")
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function duration(ms) {
+  const value = Number(ms) || 0
+  if (value <= 0) return ""
+  if (value < 1000) return `${value} 毫秒`
+  return `${(value / 1000).toFixed(1)} 秒`
+}
+
+function field(label, value) {
+  const text = String(value || "").trim()
+  if (!text) return null
+  const row = document.createElement("div")
+  const title = document.createElement("dt")
+  title.textContent = label
+  const body = document.createElement("dd")
+  body.textContent = text
+  row.append(title, body)
+  return row
+}
+
+function render(items) {
+  const arrive = opened
+  opened = true
+  rows = Array.isArray(items) ? items : []
+  listNode.classList.remove("is-leaving")
+  listNode.replaceChildren()
+  emptyNode.hidden = rows.length > 0
+  listNode.hidden = rows.length === 0
+  clearButton.hidden = rows.length === 0
+  if (!rows.length) {
+    emptyNode.classList.toggle("is-entering", arrive && !reduced)
+    closeDetail(true)
+    return
+  }
+  emptyNode.classList.remove("is-entering")
+  rows.forEach((item, index) => {
+    const card = document.createElement("article")
+    card.className = item.ok ? "log-card" : "log-card is-fail"
+    card.dataset.index = String(index)
+    card.tabIndex = 0
+    card.setAttribute("role", "button")
+    card.setAttribute("aria-label", `查看${item.name || "这条记录"}发给接口的内容`)
+    const head = document.createElement("header")
+    const name = document.createElement("strong")
+    name.textContent = item.name || "远程调用"
+    const badge = document.createElement("span")
+    badge.className = "log-badge"
+    badge.textContent = item.ok ? "成功" : "失败"
+    const time = document.createElement("time")
+    time.dateTime = item.at || ""
+    time.textContent = clock(item.at)
+    const opener = document.createElement("span")
+    opener.className = "log-open"
+    opener.textContent = "详情"
+    head.append(name, badge, time, opener)
+    const detail = document.createElement("p")
+    detail.className = "log-detail"
+    detail.textContent = item.detail || (item.ok ? "完成了" : "没有完成")
+    const facts = document.createElement("dl")
+    for (const row of [
+      field("接口", item.endpoint),
+      field("模型", item.model),
+      field("状态", item.status ? String(item.status) : ""),
+      field("耗时", duration(item.ms)),
+      field("附注", item.note),
+    ]) {
+      if (row) facts.append(row)
+    }
+    card.append(head, detail, facts)
+    listNode.append(card)
+  })
+}
+
+async function load() {
+  try {
+    render(await window.pianxi.listRemoteLogs())
+  } catch (error) {
+    emptyNode.hidden = false
+    listNode.hidden = true
+    const text = emptyNode.querySelector("p")
+    if (text) text.textContent = error && error.message ? error.message : "日志没有打开。"
+  }
+}
+
+clearButton.addEventListener("click", () => askClear())
+
+let confirmPop = null
+
+function closeConfirm() {
+  if (confirmPop) confirmPop.remove()
+  confirmPop = null
+}
+
+function askClear() {
+  closeConfirm()
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm"
+  pop.dataset.popWidth = "280"
+  const text = document.createElement("p")
+  text.textContent = "清空这些日志？删掉之后就看不到这些调用记录了。"
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "先留着"
+  cancel.addEventListener("click", closeConfirm)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.className = "danger"
+  go.textContent = "清空"
+  go.addEventListener("click", () => {
+    closeConfirm()
+    clearLogs()
+  })
+  choice.append(cancel, go)
+  pop.append(text, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  const rect = clearButton.getBoundingClientRect()
+  const width = Math.min(280, window.innerWidth - 16)
+  pop.style.width = `${width}px`
+  const height = pop.offsetHeight
+  let left = rect.left + rect.width / 2 - width / 2
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+  let top = rect.bottom + 8
+  const below = top + height <= window.innerHeight - 8
+  if (!below) top = Math.max(8, rect.top - height - 8)
+  pop.style.left = `${left}px`
+  pop.style.top = `${top}px`
+  pop.classList.toggle("is-below", below)
+  pop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
+}
+
+async function clearLogs() {
+  if (!reduced && !listNode.hidden) {
+    listNode.classList.add("is-leaving")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+  }
+  await window.pianxi.clearRemoteLogs()
+  render([])
+}
+
+document.addEventListener("click", (event) => {
+  if (!confirmPop) return
+  if (confirmPop.contains(event.target) || clearButton.contains(event.target)) return
+  closeConfirm()
+})
+
+function sentOf(item) {
+  const sent = item && item.sent
+  return {
+    prompt: String(sent && sent.prompt || ""),
+    kind: String(sent && sent.kind || ""),
+    quality: String(sent && sent.quality || ""),
+    images: Array.isArray(sent && sent.images) ? sent.images : [],
+  }
+}
+
+function sentSection(title, sent, body) {
+  const block = document.createElement("section")
+  block.className = "sent-block"
+  const heading = document.createElement("h2")
+  heading.append(title)
+  const mark = document.createElement("span")
+  mark.className = sent ? "sent-mark" : "sent-mark is-off"
+  mark.textContent = sent ? "已发送" : "这次没发"
+  heading.append(mark)
+  block.append(heading, body)
+  return block
+}
+
+function sentNote(message) {
+  const text = document.createElement("p")
+  text.textContent = message
+  return text
+}
+
+function sentValue(message) {
+  const text = document.createElement("p")
+  text.className = "sent-prompt"
+  text.textContent = message
+  return text
+}
+
+function fillDetail(item) {
+  const sent = sentOf(item)
+  document.querySelector("#log-detail-name").textContent = item.name || "远程调用"
+  const badge = document.querySelector("#log-detail-badge")
+  badge.textContent = item.ok ? "成功" : "失败"
+  detailCard.classList.toggle("is-fail", !item.ok)
+  const time = document.querySelector("#log-detail-time")
+  time.dateTime = item.at || ""
+  time.textContent = clock(item.at)
+  document.querySelector("#log-detail-summary").textContent = item.detail || (item.ok ? "完成了" : "没有完成")
+  const facts = document.querySelector("#log-detail-facts")
+  facts.replaceChildren()
+  for (const row of [
+    field("接口", item.endpoint),
+    field("模型", item.model),
+    field("状态", item.status ? String(item.status) : ""),
+    field("耗时", duration(item.ms)),
+    field("附注", item.note),
+  ]) {
+    if (row) facts.append(row)
+  }
+  const pictures = document.createElement("div")
+  if (sent.images.length) {
+    const lead = sentValue(`这 ${sent.images.length} 张按发给接口的顺序排，接口收到的就是这些图。`)
+    const strip = document.createElement("div")
+    strip.className = "sent-images"
+    sent.images.forEach((image, index) => {
+      const figure = document.createElement("figure")
+      if (image.url) {
+        const img = document.createElement("img")
+        img.src = image.url
+        img.alt = image.label || `参考图 ${index + 1}`
+        figure.append(img)
+      }
+      const caption = document.createElement("figcaption")
+      caption.textContent = [image.label, image.detail].filter(Boolean).join(" · ") || `第 ${index + 1} 张`
+      figure.append(caption)
+      strip.append(figure)
+    })
+    pictures.append(lead, strip)
+  } else {
+    pictures.append(sentNote("这次没有把图片发给接口。"))
+  }
+  const host = document.querySelector("#log-detail-sent")
+  host.replaceChildren(
+    sentSection("引用的图片素材", sent.images.length > 0, pictures),
+    sentSection("提示词", Boolean(sent.prompt), sent.prompt ? sentValue(sent.prompt) : sentNote("这次没有把提示词发给接口。")),
+    sentSection("选择的类型", Boolean(sent.kind), sent.kind ? sentValue(sent.kind) : sentNote("这次没有把类型发给接口。")),
+    sentSection("质量", Boolean(sent.quality), sent.quality ? sentValue(sent.quality) : sentNote("这次没有把画质发给接口。")),
+  )
+}
+
+function openDetail(item) {
+  if (!item) return
+  fillDetail(item)
+  detail.hidden = false
+  detail.classList.remove("is-leaving")
+  if (reduced) {
+    detail.classList.add("is-open")
+    return
+  }
+  detail.classList.remove("is-open")
+  void detail.offsetWidth
+  detail.classList.add("is-open")
+}
+
+async function closeDetail(immediate) {
+  if (detail.hidden) return
+  if (!immediate && !reduced) {
+    detail.classList.remove("is-open")
+    detail.classList.add("is-leaving")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+  }
+  detail.classList.remove("is-open", "is-leaving")
+  detail.hidden = true
+}
+
+listNode.addEventListener("click", (event) => {
+  const card = event.target.closest(".log-card")
+  if (!card) return
+  openDetail(rows[Number(card.dataset.index)])
+})
+
+listNode.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return
+  const card = event.target.closest(".log-card")
+  if (!card) return
+  event.preventDefault()
+  openDetail(rows[Number(card.dataset.index)])
+})
+
+detailClose.addEventListener("click", () => closeDetail(false))
+
+detail.addEventListener("click", (event) => {
+  if (event.target === detail) closeDetail(false)
+})
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !detail.hidden) closeDetail(false)
+})
+
+load()
+if (typeof mountIcons === "function") mountIcons()

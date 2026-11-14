@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>实时监控</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="watch.css" />
+  </head>
+  <body class="watch">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="user"></span>
+        <h1>实时监控</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">先指定一个人的抖音主页。点进去会在这里打开那个主页，看能不能到。定时去拉作品是下一步，这一步只确认主页。</span>
+        </button>
+        <button id="open-library" data-icon="film" type="button">监控视频</button>
+      </div>
+    </div>
+
+    <form id="watch-form">
+      <label>
+        这个人的主页
+        <input id="watch-url" type="text" spellcheck="false" placeholder="贴抖音主页链接，或带 https 的分享" />
+      </label>
+      <button id="watch-add" data-icon="user" type="submit">打开这个主页</button>
+    </form>
+
+    <div id="watch-empty" class="list-empty">
+      <span class="list-empty-mark" data-icon="user"></span>
+      <p>还没有账号。贴上一个人的主页，点进去看能不能打开。</p>
+    </div>
+    <div id="watch-list" hidden></div>
+
+    <section id="watch-stage" hidden>
+      <p id="watch-status">正在打开这个人的主页。</p>
+      <div id="watch-frame"></div>
+    </section>
+
+    <section id="watch-library" hidden>
+      <p id="watch-library-status"></p>
+      <div id="watch-library-empty" class="list-empty">
+        <span class="list-empty-mark" data-icon="film"></span>
+        <p>今天还没有收下视频。</p>
+      </div>
+      <div id="watch-library-list" hidden></div>
+    </section>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="watch.js"></script>
+  </body>
+</html>

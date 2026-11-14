@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>设置</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body class="settings">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="settings"></span>
+        <h1>设置</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">API Key 和人物角色点进去再配。出镜一组是一条素材 ID 和它对应的照片，再加就再贴一组。声音还是这个人单独的一段。生成时 @ 这个角色，出镜和这份声音一起带上。照片不会发出去。</span>
+        </button>
+      </div>
+    </div>
+
+    <section id="settings-home">
+      <button class="settings-row" data-panel="key" type="button">
+        <strong data-icon="key">API Key</strong>
+        <span id="key-state">还没填写</span>
+      </button>
+      <button class="settings-row" data-panel="cast" type="button">
+        <strong data-icon="user">人物角色</strong>
+        <span id="cast-state">还没有角色</span>
+      </button>
+      <button class="settings-row" data-panel="hypit" type="button">
+        <strong data-icon="folder">Hypit 路径</strong>
+        <span id="hypit-state">本机分析用</span>
+      </button>
+    </section>
+
+    <section id="settings-key" class="settings-panel" hidden>
+      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <label>
+        <span class="field-title">
+          方舟 API Key
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">分析、生图和生成视频都会用它。只留在这台电脑上。</span>
+          </button>
+        </span>
+        <input id="ark-key" type="password" autocomplete="off" spellcheck="false" />
+      </label>
+      <button id="save-key" data-icon="save" type="button">保存</button>
+      <span id="key-saved" class="settings-saved"></span>
+    </section>
+
+    <section id="settings-hypit" class="settings-panel" hidden>
+      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <label>
+        <span class="field-title">
+          Hypit 路径
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">分析时用的本机 Hypit。路径对的话不用改。</span>
+          </button>
+        </span>
+        <input id="hypit-path" type="text" spellcheck="false" />
+      </label>
+      <button id="save-hypit" data-icon="save" type="button">保存</button>
+      <span id="hypit-saved" class="settings-saved"></span>
+    </section>
+
+    <section id="settings-cast" class="settings-panel" hidden>
+      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <div id="cast-list"></div>
+      <div id="cast-empty" class="list-empty">
+        <span class="list-empty-mark" data-icon="user"></span>
+        <p>还没有角色。从方舟复制素材 ID，贴到这里新建。</p>
+      </div>
+      <button id="add-role" data-icon="plus" type="button">加一个角色</button>
+    </section>
+
+    <div id="shot-view" hidden>
+      <button id="shot-view-close" data-icon="close" type="button">关闭</button>
+      <button id="shot-view-prev" class="shot-nav" data-icon="back" type="button">上一张</button>
+      <button id="shot-view-next" class="shot-nav" data-icon="forward" type="button">下一张</button>
+      <figure class="shot-view-sheet">
+        <img id="shot-view-image" alt="">
+        <figcaption id="shot-view-caption"></figcaption>
+      </figure>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="../shell/wait-frame.js"></script>
+    <script src="settings.js"></script>
+  </body>
+</html>

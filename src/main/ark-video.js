@@ -1,0 +1,500 @@
+const fs = require("fs")
+const path = require("path")
+const { readSettings } = require("./settings-store")
+const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
+const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm } = require("./film-tasks")
+const { burnSubtitles, makePlayable } = require("./burn-subs")
+const { allowSource } = require("./protocol")
+const { trackRemote } = require("./remote-log")
+
+const TASK_URL = "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
+const FILM_MODEL = "doubao-seedance-2-5-260628"
+const FILM_LENGTHS = [5, 10, 15, 20, 25, 30]
+const FILM_RESOLUTIONS = ["480p", "720p", "1080p"]
+const FILM_FPS = 24
+const YUAN_PER_MILLION = { "480p": 70, "720p": 70, "1080p": 77 }
+
+const PIXELS = {
+  "480p": {
+    "16:9": [854, 480],
+    "4:3": [752, 560],
+    "1:1": [640, 640],
+    "3:4": [560, 752],
+    "9:16": [480, 854],
+    "21:9": [992, 432],
+  },
+  "720p": {
+    "16:9": [1280, 720],
+    "4:3": [1112, 834],
+    "1:1": [960, 960],
+    "3:4": [834, 1112],
+    "9:16": [720, 1280],
+    "21:9": [1470, 630],
+  },
+  "1080p": {
+    "16:9": [1920, 1080],
+    "4:3": [1664, 1248],
+    "1:1": [1440, 1440],
+    "3:4": [1248, 1664],
+    "9:16": [1080, 1920],
+    "21:9": [2206, 946],
+  },
+}
+
+function filmRatio(value) {
+  return Object.prototype.hasOwnProperty.call(PIXELS["720p"], value) ? value : "9:16"
+}
+
+function filmResolution(value) {
+  return FILM_RESOLUTIONS.includes(value) ? value : "720p"
+}
+
+function filmSeconds(value) {
+  const seconds = Number(value)
+  return FILM_LENGTHS.includes(seconds) ? seconds : 15
+}
+
+function quoteFilm(ratio, seconds, resolution) {
+  const [width, height] = PIXELS[resolution][ratio]
+  const tokens = width * height * FILM_FPS * seconds / 1024
+  const yuan = tokens * YUAN_PER_MILLION[resolution] / 1000000
+  return {
+    model: FILM_MODEL,
+    seconds,
+    resolution,
+    ratio,
+    yuan,
+    money: `${yuan.toFixed(2)} 元`,
+  }
+}
+
+function estimateFilm(input) {
+  const chosen = filmRatio(input && input.ratio)
+  const seconds = filmSeconds(input && input.seconds)
+  const resolution = filmResolution(input && input.resolution)
+  return {
+    ...quoteFilm(chosen, seconds, resolution),
+    resolutions: FILM_RESOLUTIONS,
+    choices: FILM_RESOLUTIONS.flatMap((item) => FILM_LENGTHS.map((length) => quoteFilm(chosen, length, item))),
+  }
+}
+
+function filmRefs(input) {
+  const refs = Array.isArray(input && input.refs) ? input.refs : null
+  const list = refs
+    ? refs.slice()
+    : (Array.isArray(input && input.images) ? input.images : []).slice(0, 30)
+      .map((rel) => ({ type: "job", path: String(rel || "") }))
+  const voices = list.filter((ref) => ref && ref.type === "voice").slice(0, 10)
+  const images = list.filter((ref) => !ref || ref.type !== "voice")
+  const capped = images.length <= 30
+    ? images
+    : (() => {
+      const assets = images.filter((ref) => ref && ref.type === "asset")
+      const rest = images.filter((ref) => !ref || ref.type !== "asset")
+      return [...rest.slice(0, Math.max(0, 30 - assets.length)), ...assets]
+    })()
+  return [...capped, ...voices]
+}
+
+function assetImageUrl(ref) {
+  const id = String(ref && ref.id || "").trim()
+  if (!/^asset-[a-z0-9-]+$/i.test(id)) throw new Error("角色的素材 ID 不对。")
+  return `asset://${id}`
+}
+
+function sentFilmImage(dir, ref, index) {
+  if (ref && ref.type === "asset") {
+    return {
+      label: String(ref.label || "出镜的人").trim(),
+      detail: String(ref.detail || "").trim(),
+      url: assetImageUrl(ref),
+    }
+  }
+  if (ref && ref.type === "cast") throw new Error("固定角色要贴方舟的素材 ID。预览图不会发给视频模型。")
+  const file = fileInside(dir, ref && ref.path) || ""
+  if (file) allowSource(file)
+  return {
+    label: String(ref && ref.label || `图像${index + 1}`).trim(),
+    detail: String(ref && ref.detail || "").trim(),
+    url: file ? frameUrl(file) : "",
+  }
+}
+
+function filmImage(dir, ref) {
+  if (ref && ref.type === "asset") return assetImageUrl(ref)
+  if (ref && ref.type === "cast") throw new Error("固定角色要贴方舟的素材 ID。预览图不会发给视频模型。")
+  const rel = String(ref && ref.path || "")
+  if (rel.startsWith("asset://") || /^asset-[a-z0-9-]+$/i.test(rel)) {
+    throw new Error("产品图和场景图要按图片本身发送，不能用素材 ID。")
+  }
+  return referenceImage(dir, rel)
+}
+
+function filmAudio(ref) {
+  const id = String(ref && ref.id || "").trim()
+  if (!/^asset-[a-z0-9-]+$/i.test(id)) throw new Error("声音的素材 ID 不对。")
+  return `asset://${id}`
+}
+
+function referenceImage(dir, rel) {
+  const file = fileInside(dir, rel)
+  if (!file) throw new Error("有一张参考图读不到。重新 @ 一次再生成。")
+  const bytes = fs.readFileSync(file)
+  if (!bytes.length || bytes.length > 30 * 1024 * 1024) throw new Error("参考图太大了。少 @ 几张再生成。")
+  const mime = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    bmp: "image/bmp",
+  }[path.extname(file).slice(1).toLowerCase()]
+  if (!mime) throw new Error("有一张参考图的格式视频用不了。")
+  return `data:${mime};base64,${bytes.toString("base64")}`
+}
+
+function filmFailure(status, body) {
+  let code = ""
+  let message = ""
+  try {
+    const error = JSON.parse(body).error || {}
+    code = String(error.code || "")
+    message = String(error.message || "")
+  } catch { message = "" }
+  if (status === 401 || status === 403) return "这把 Key 没有通过。到设置里核对一下。"
+  if (status === 429) return "生成太频繁了。过一会儿再试。"
+  if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
+    return "视频模型还没开通。到方舟控制台打开 Seedance 2.5，再来生成。"
+  }
+  if (/face|portrait|real.?person|真人|人脸|肖像/i.test(`${code} ${message}`)) {
+    return "参考图里有真人脸，Seedance 2.5 不接受。去掉人物图，只留场景和素材再试。"
+  }
+  if (/[\u4e00-\u9fff]/.test(message)) return message
+  return "视频没有生成。可以再试一次。"
+}
+
+async function arkJson(url, key, options) {
+  let response
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+        ...(options && options.headers),
+      },
+    })
+  } catch (error) {
+    if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new Error("生成超时了。可以再试一次。")
+    }
+    throw new Error("没有连上视频服务。检查一下网络后再试。")
+  }
+  const body = await response.text()
+  if (!response.ok) throw new Error(filmFailure(response.status, body))
+  try { return JSON.parse(body) } catch { throw new Error("视频没有生成。可以再试一次。") }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitFilm(id, key, onStatus) {
+  const deadline = Date.now() + 30 * 60 * 1000
+  while (Date.now() < deadline) {
+    const task = await arkJson(`${TASK_URL}/${encodeURIComponent(id)}`, key, {
+      method: "GET",
+      signal: AbortSignal.timeout(30000),
+    })
+    const status = String(task && task.status || "")
+    if (status === "succeeded") return task
+    if (status === "failed" || status === "expired" || status === "cancelled") {
+      const error = task && task.error
+      const message = error && (error.message || error.code)
+      throw new Error(message && /[\u4e00-\u9fff]/.test(String(message))
+        ? String(message)
+        : filmFailure(400, JSON.stringify({ error: error || {} })))
+    }
+    if (typeof onStatus === "function") {
+      onStatus({
+        phase: status || "running",
+        label: status === "queued" ? "排队中" : "正在生成",
+      })
+    }
+    await delay(8000)
+  }
+  throw new Error("生成超过半小时还没好。任务还在方舟那边。")
+}
+
+function jobMeta(dir) {
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8"))
+    return {
+      name: String(record.name || "").trim(),
+      source: String(record.source || "").trim(),
+    }
+  } catch {
+    return { name: "", source: "" }
+  }
+}
+
+function mediaUrl(file) {
+  const resolved = path.resolve(String(file || ""))
+  if (!file || !fs.existsSync(resolved)) return ""
+  return `pianxi://frame/?path=${encodeURIComponent(resolved)}`
+}
+
+function openingStill(task) {
+  if (mediaUrl(task && task.source)) return ""
+  const dir = resolveJob(task && task.jobId)
+  if (!dir) return ""
+  const frames = path.join(dir, "frames")
+  if (!fs.existsSync(frames)) return ""
+  const files = fs.readdirSync(frames).filter((name) => /\.(jpe?g|png|webp)$/i.test(name))
+  files.sort((a, b) => a.localeCompare(b, "en"))
+  return files.length ? mediaUrl(path.join(frames, files[0])) : ""
+}
+
+function previewOf(prompt) {
+  const parts = String(prompt || "").split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean)
+  const segments = parts.filter((part) => /^第\s*\d+\s*段/.test(part))
+  return (segments.length ? segments : parts).slice(0, 2)
+}
+
+function presentTask(task) {
+  return {
+    id: task.id,
+    name: task.name,
+    version: task.version,
+    preview: previewOf(task.prompt),
+    status: task.status,
+    label: task.label,
+    createdAt: task.createdAt,
+    runningAt: task.runningAt || "",
+    duration: task.duration,
+    resolution: task.resolution || "720p",
+    sourceUrl: mediaUrl(task.source),
+    sourceStill: openingStill(task),
+    plainUrl: mediaUrl(task.plain),
+    videoUrl: mediaUrl(task.video),
+    groupKey: String(task.source || task.jobId || task.id),
+    phase: task.phase || (task.status === "succeeded" ? "shown" : "model"),
+  }
+}
+
+const savingFilms = new Set()
+
+async function downloadPlain(dir, id, videoUrl) {
+  if (!videoUrl || !/^https:\/\//.test(videoUrl)) throw new Error("视频生成了，但没有拿到地址。")
+  let response
+  try {
+    response = await fetch(videoUrl, { signal: AbortSignal.timeout(180000) })
+  } catch {
+    throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  }
+  if (!response.ok) throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (!bytes.length || bytes.length > 200 * 1024 * 1024) throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  const folder = path.join(dir, "subtitle-src")
+  fs.mkdirSync(folder, { recursive: true })
+  const dest = path.join(folder, `${id}.mp4`)
+  fs.writeFileSync(dest, bytes)
+  return makePlayable(dest)
+}
+
+async function storeFinishedFilm(task, videoUrl) {
+  if (!task) return null
+  if (savingFilms.has(task.id)) {
+    while (savingFilms.has(task.id)) await delay(250)
+    return filmTask(task.id)
+  }
+  savingFilms.add(task.id)
+  try {
+    const fresh = filmTask(task.id)
+    if (!fresh || fresh.video) return fresh
+    const dir = resolveJob(fresh.jobId)
+    if (!dir) throw new Error("找不到这次分析")
+    let plain = fresh.plain && fs.existsSync(fresh.plain) ? fresh.plain : ""
+    if (!plain) plain = await downloadPlain(dir, fresh.id, videoUrl)
+    updateFilmTask(fresh.id, { plain, status: "subtitling", phase: "subs", label: "正在合成字幕" })
+    const films = path.join(dir, "films")
+    fs.mkdirSync(films, { recursive: true })
+    const dest = path.join(films, `${fresh.id}.mp4`)
+    burnSubtitles({ source: plain, dest, prompt: fresh.prompt })
+    publishFinishedFilm(dest, fresh)
+    return updateFilmTask(fresh.id, {
+      status: "succeeded",
+      phase: "done",
+      label: "生成好了",
+      video: dest,
+    })
+  } catch (error) {
+    const current = filmTask(task.id)
+    if (current && !current.video) {
+      const subs = current.status === "subtitling" || current.phase === "subs"
+      updateFilmTask(task.id, {
+        status: "failed",
+        phase: subs ? "subs" : "model",
+        label: error && error.message ? error.message : "没有生成",
+      })
+    }
+    throw error
+  } finally {
+    savingFilms.delete(task.id)
+  }
+}
+
+function phasePatch(task, status, label) {
+  const patch = { status, label }
+  if (status === "running" && !(task && task.runningAt)) patch.runningAt = new Date().toISOString()
+  return patch
+}
+
+function remoteFailure(task) {
+  const error = task && task.error
+  const message = error && (error.message || error.code)
+  if (message && /[\u4e00-\u9fff]/.test(String(message))) return String(message)
+  return "没有生成"
+}
+
+async function refreshFilmTasks() {
+  adoptFinishedFilms()
+  const key = readSettings().arkKey.trim()
+  if (key) {
+    for (const task of readTasks()) {
+      if (!task.remoteId || task.video) continue
+      if (task.status === "subtitling" && task.plain && fs.existsSync(task.plain)) {
+        try { await storeFinishedFilm(task, "") } catch { /* 字幕这一轮没印上，列表仍显示这一步 */ }
+        continue
+      }
+      if (["failed", "expired", "cancelled"].includes(task.status)) continue
+      try {
+        const remote = await arkJson(`${TASK_URL}/${encodeURIComponent(task.remoteId)}`, key, {
+          method: "GET",
+          signal: AbortSignal.timeout(30000),
+        })
+        const status = String(remote && remote.status || "")
+        if (status === "succeeded") {
+          const url = remote && remote.content && remote.content.video_url
+          if (url) await storeFinishedFilm(task, url)
+          else updateFilmTask(task.id, { status: "failed", phase: "model", label: "视频生成了，但没有拿到地址。" })
+        } else if (status === "failed" || status === "expired" || status === "cancelled") {
+          updateFilmTask(task.id, { status, label: remoteFailure(remote) })
+        } else if (status) {
+          updateFilmTask(task.id, phasePatch(task, status, status === "queued" ? "排队中" : "正在生成"))
+        }
+      } catch { /* 这一轮问不到，列表仍显示上次的进度 */ }
+    }
+  }
+  return readTasks().map(presentTask)
+}
+
+async function generateFilm(id, input, onStatus) {
+  const dir = resolveJob(id)
+  if (!dir) throw new Error("找不到这次分析")
+  const key = readSettings().arkKey.trim()
+  if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来生成。")
+  const prompt = String(input && input.prompt || "").trim()
+  if (!prompt) throw new Error("提示词是空的。")
+  const meta = jobMeta(dir)
+  const ratio = filmRatio(input && input.ratio)
+  const seconds = filmSeconds(input && input.duration)
+  const resolution = filmResolution(input && input.resolution)
+  const localId = beginFilmTask({
+    jobId: id,
+    name: String(input && input.name || "").trim() || meta.name,
+    version: input && input.version,
+    prompt,
+    source: meta.source,
+    duration: seconds,
+    resolution,
+  })
+  try {
+    const refs = filmRefs(input)
+    const imageRefs = refs.filter((ref) => !ref || ref.type !== "voice")
+    const voiceRefs = refs.filter((ref) => ref && ref.type === "voice")
+    const images = imageRefs.map((ref) => filmImage(dir, ref))
+    const audios = voiceRefs.map((ref) => filmAudio(ref))
+    return await trackRemote({
+      name: "生成视频",
+      model: FILM_MODEL,
+      url: TASK_URL,
+      note: `${seconds} 秒 · ${resolution} · ${ratio} · ${images.length} 张参考图${audios.length ? ` · ${audios.length} 段声音` : ""}`,
+      sent: {
+        prompt,
+        quality: resolution,
+        images: imageRefs.map((ref, index) => sentFilmImage(dir, ref, index)),
+      },
+    }, async (patch) => {
+    const content = [{ type: "text", text: prompt }]
+    images.forEach((url, index) => {
+      const ref = imageRefs[index]
+      if (ref && ref.type === "asset") {
+        if (!String(url).startsWith("asset://")) throw new Error("角色的素材 ID 不对。")
+      } else if (String(url).startsWith("asset://")) {
+        throw new Error("产品图和场景图要按图片本身发送，不能用素材 ID。")
+      }
+      content.push({ type: "image_url", image_url: { url }, role: "reference_image" })
+    })
+    audios.forEach((url) => {
+      content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" })
+    })
+    const request = {
+      model: FILM_MODEL,
+      content,
+      resolution,
+      ratio,
+      duration: seconds,
+      generate_audio: true,
+      watermark: false,
+      output_format: "mp4",
+    }
+    if (images.length || audios.length) request.omni_reference_task_type = "reference"
+    const packed = JSON.stringify(request)
+    if (packed.length > 60 * 1024 * 1024) throw new Error("参考图太大了。少 @ 几张再生成。")
+    const created = await arkJson(TASK_URL, key, {
+      method: "POST",
+      body: packed,
+      signal: AbortSignal.timeout(60000),
+    })
+    const taskId = created && created.id
+    if (!taskId) throw new Error("视频没有生成。可以再试一次。")
+    updateFilmTask(localId, { remoteId: taskId, status: "queued", label: "排队中" })
+    if (input && input.wait === false) {
+      patch({ status: 200, detail: "已提交，在任务里生成", skipBill: true })
+      return { id: localId, submitted: true }
+    }
+    const done = await waitFilm(taskId, key, (status) => {
+      const phase = status.phase || "running"
+      updateFilmTask(localId, phasePatch(filmTask(localId), phase, phase === "queued" ? "排队中" : "正在生成"))
+      if (typeof onStatus === "function") {
+        onStatus({
+          phase,
+          label: phase === "queued" ? "整段视频在排队。" : "正在生成整段视频。",
+        })
+      }
+    })
+    const savedTask = await storeFinishedFilm(filmTask(localId), done && done.content && done.content.video_url)
+    if (!savedTask || !savedTask.video) throw new Error("视频生成了，但没有存下来。可以再试一次。")
+    const quote = quoteFilm(ratio, seconds, resolution)
+    patch({
+      status: 200,
+      detail: "成片已保存",
+      yuan: quote.yuan,
+      basis: "按时长",
+      billNote: `${seconds} 秒 · ${resolution}`,
+      file: savedTask.video,
+    })
+    return presentImage(dir, path.relative(dir, savedTask.video))
+    })
+  } catch (error) {
+    const current = filmTask(localId)
+    if (current && !current.video && current.status !== "succeeded" && current.status !== "failed") {
+      updateFilmTask(localId, { status: "failed", phase: "model", label: error && error.message ? error.message : "没有生成" })
+    }
+    throw error
+  }
+}
+
+module.exports = { generateFilm, estimateFilm, refreshFilmTasks }

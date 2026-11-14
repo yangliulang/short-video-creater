@@ -1,0 +1,35 @@
+{
+  "name": "pianxi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "六郎爆款：用本机 Hypit 分析一条片子",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.pianxi.app",
+    "productName": "六郎爆款",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "build/icon.png"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.video",
+      "identity": null,
+      "target": [
+        "dmg"
+      ]
+    }
+  }
+}

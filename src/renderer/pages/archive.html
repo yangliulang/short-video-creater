@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>项目</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+  </head>
+  <body class="archive records">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="folder"></span>
+        <h1>项目</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">按时间、片名或进度找出一条，然后查看分析或进入编辑。</span>
+        </button>
+      </div>
+    </div>
+
+    <section id="archive">
+      <div class="archive-filters">
+        <label>
+          时间
+          <select id="filter-time">
+            <option value="">全部</option>
+            <option value="today">今天</option>
+            <option value="yesterday">昨天</option>
+            <option value="earlier">更早</option>
+          </select>
+        </label>
+        <label>
+          片名
+          <span class="archive-search">
+            <input id="filter-title" type="text" placeholder="搜索片名" />
+            <button id="filter-title-go" data-icon="search" type="button">搜索</button>
+          </span>
+        </label>
+        <label>
+          进度
+          <select id="filter-stage">
+            <option value="">全部</option>
+            <option value="写口播">写口播</option>
+            <option value="分析成片">分析成片</option>
+            <option value="背景故事">背景故事</option>
+            <option value="人物场景">人物场景</option>
+            <option value="参考图">参考图</option>
+            <option value="生成视频">生成视频</option>
+            <option value="已完成">已完成</option>
+          </select>
+        </label>
+      </div>
+      <p id="archive-count" class="note"></p>
+      <div id="projects"></div>
+      <div id="archive-empty" class="records-empty" hidden>
+        <span class="records-empty-mark" data-icon="film"></span>
+        <p>还没有项目。</p>
+      </div>
+    </section>
+
+    <div id="name-dialog" class="name-dialog" hidden>
+      <form id="name-dialog-form" class="name-dialog-card">
+        <strong>先给项目起个名字</strong>
+        <p>这个名字会显示在首页的项目里。写好之后再进入编辑。</p>
+        <input id="name-dialog-input" type="text" maxlength="80" placeholder="例如：抖店代播" />
+        <p id="name-dialog-error" class="note" hidden></p>
+        <div class="name-dialog-actions">
+          <button id="name-dialog-cancel" class="ghost" type="button">取消</button>
+          <button type="submit">确定</button>
+        </div>
+      </form>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/name-dialog.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="../shell/project-card.js"></script>
+    <script src="archive.js"></script>
+  </body>
+</html>

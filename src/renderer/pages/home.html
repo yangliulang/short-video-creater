@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>六郎爆款</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+  </head>
+  <body class="home records">
+    <div class="home-stage">
+    <section class="home-hero">
+      <div class="home-hero-copy">
+        <h1>让 <em>AI</em> 帮你<br />轻松创作爆款视频</h1>
+        <p>一键复刻 · 智能剪辑 · 高效创作</p>
+        <button id="analyze-existing" data-icon="play" type="button">开始创作</button>
+      </div>
+    </section>
+
+    <div class="home-board">
+      <section class="home-new">
+        <div class="home-new-glow" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="home-new-mark" aria-hidden="true"><img src="../shell/kit/mark-edit.jpg" alt="" /></span>
+        <div class="home-new-copy">
+          <strong>新建复刻项目</strong>
+          <span>分析一条已有成片，或自己搭一段口播。两条都在口播编辑里改话术、背景故事和参考图。</span>
+        </div>
+        <div class="home-new-actions">
+          <button id="build-blank" class="ghost" type="button">从零自己搭建</button>
+        </div>
+      </section>
+      <section class="home-new home-watch">
+        <div class="home-new-glow" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="home-new-mark" aria-hidden="true"><img src="../shell/kit/mark-watch.jpg" alt="" /></span>
+        <div class="home-new-copy">
+          <strong>实时监控</strong>
+          <span>指定几个抖音账号。点进去先打开这个人的主页，看这一步能不能到。</span>
+        </div>
+        <div class="home-new-actions">
+          <button id="open-watch" type="button">打开账号监控</button>
+        </div>
+      </section>
+      <section class="home-new home-posters">
+        <div class="home-new-glow" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="home-new-mark" aria-hidden="true"><img src="../shell/kit/mark-poster.jpg" alt="" /></span>
+        <div class="home-new-copy">
+          <strong>产品图</strong>
+          <span>把产品素材设计成抖店能上传的主图和详情图。场景和视频可以后补，素材会先放在这里。</span>
+        </div>
+        <div class="home-new-actions">
+          <button id="open-posters" type="button">打开产品图</button>
+        </div>
+      </section>
+    </div>
+    </div>
+
+    <section id="history">
+      <div class="history-head">
+        <h2>项目</h2>
+        <button id="open-archive" class="ghost" data-icon="folder" type="button">查看全部</button>
+      </div>
+      <div id="projects"></div>
+      <div id="history-empty" class="records-empty" hidden>
+        <span class="records-empty-mark" data-icon="film"></span>
+        <p>还没有项目。
+新建之后会留在这里，并标出它走到哪一步。</p>
+      </div>
+    </section>
+
+    <div id="name-dialog" class="name-dialog" hidden>
+      <form id="name-dialog-form" class="name-dialog-card">
+        <strong>先给项目起个名字</strong>
+        <p>这个名字会显示在首页的项目里。写好之后再进入编辑。</p>
+        <input id="name-dialog-input" type="text" maxlength="80" placeholder="例如：抖店代播" />
+        <p id="name-dialog-error" class="note" hidden></p>
+        <div class="name-dialog-actions">
+          <button id="name-dialog-cancel" class="ghost" type="button">取消</button>
+          <button type="submit">确定</button>
+        </div>
+      </form>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/name-dialog.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="../shell/project-card.js"></script>
+    <script src="home.js"></script>
+  </body>
+</html>

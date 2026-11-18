@@ -55,6 +55,17 @@ body.login::before { display: none; }
   width: 100%;
 }
 
+body.login::after {
+  content: "";
+  position: fixed;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 52px;
+  -webkit-app-region: drag;
+}
+
 .gate-brand {
   position: fixed;
   z-index: 5;

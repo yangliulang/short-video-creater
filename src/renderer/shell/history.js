@@ -99,6 +99,8 @@ function mountChrome() {
   const chrome = document.createElement("div")
   chrome.className = "app-chrome"
   chrome.innerHTML = `
+    <div class="side-title-drag" aria-hidden="true"></div>
+    <div class="title-drag" aria-hidden="true"></div>
     <aside class="app-side">
       <div class="side-glow" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       <header class="app-bar">

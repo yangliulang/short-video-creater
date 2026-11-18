@@ -647,6 +647,30 @@ p { color: var(--muted); line-height: 1.5; }
   border: 0;
 }
 
+.side-title-drag,
+.title-drag {
+  position: fixed;
+  top: 0;
+  height: 52px;
+  -webkit-app-region: drag;
+}
+
+.side-title-drag {
+  left: 0;
+  z-index: 30;
+  width: var(--side-w);
+}
+
+.title-drag {
+  left: var(--side-w);
+  right: 0;
+  z-index: 12;
+}
+
+.app-chrome:not(.at-home) .title-drag {
+  height: 40px;
+}
+
 .app-side {
   position: fixed;
   z-index: 20;
@@ -660,15 +684,6 @@ p { color: var(--muted); line-height: 1.5; }
   overflow: hidden;
   background: var(--side);
   border-right: 1px solid var(--line);
-  -webkit-app-region: drag;
-}
-
-.app-side button,
-.app-side a,
-.app-side input,
-.app-side textarea,
-.app-side select {
-  -webkit-app-region: no-drag;
 }
 
 .app-side::after {
@@ -897,6 +912,8 @@ button.ghost .icon {
 .app-chrome.at-home .history-bar { display: none; }
 
 .history-bar {
+  position: relative;
+  z-index: 13;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -904,6 +921,7 @@ button.ghost .icon {
   padding: 0 16px;
   background: var(--history);
   border-top: 1px solid var(--line);
+  -webkit-app-region: drag;
   transition: background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -914,6 +932,7 @@ button.ghost .icon {
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 8px;
+  -webkit-app-region: no-drag;
 }
 
 .history-bar button:disabled {
@@ -2384,8 +2403,6 @@ button.board-link-cut:hover:not(:disabled):not(.ghost) .icon {
   z-index: 2;
 }
 
-.board-link-card.is-linked,
-.board-link-card.is-pair-hot,
 .board-link-card.is-wire-hot,
 .board-link-card.is-drop-target,
 .board-link-card.is-linking {

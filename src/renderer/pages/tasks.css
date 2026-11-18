@@ -174,8 +174,6 @@ button.task-link-cut:hover:not(:disabled):not(.ghost) .icon {
   z-index: 2;
 }
 
-.task-group.is-linked,
-.task-group.is-pair-hot,
 .task-group.is-wire-hot,
 .task-group.is-drop-target,
 .task-group.is-linking {

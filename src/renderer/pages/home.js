@@ -1,30 +1,33 @@
-const projectsNode = document.querySelector("#projects")
-const emptyNode = document.querySelector("#history-empty")
-
-function showEmpty(message, icon) {
-  const mark = emptyNode.querySelector(".records-empty-mark")
-  if (mark.dataset.icon !== icon) {
-    mark.dataset.icon = icon
-    mark.classList.remove("with-icon")
-    mark.querySelector(".icon")?.remove()
-    mountIcons(mark)
-  }
-  emptyNode.querySelector("p").textContent = message
-  emptyNode.hidden = false
-}
+const filmsNode = document.querySelector("#projects-films")
+const postersNode = document.querySelector("#projects-posters")
+const filmsEmpty = document.querySelector("#films-empty")
+const postersEmpty = document.querySelector("#posters-empty")
+const projectBoard = document.querySelector(".project-board")
+const projectLinks = createBoardLinks({
+  board: projectBoard,
+  wires: projectBoard && projectBoard.querySelector(".board-link-wires"),
+  actions: projectBoard && projectBoard.querySelector(".board-link-actions"),
+  toast: showToast,
+})
 
 function reportError(message) {
-  if (!projectsNode.childElementCount) showEmpty(message, "info")
-  else showToast(message)
+  showToast(message)
+}
+
+function paintColumn(node, empty, items, message) {
+  node.replaceChildren()
+  empty.hidden = items.length > 0
+  empty.querySelector("p").textContent = message
+  for (const project of items) node.append(renderProject(project, reportError))
 }
 
 function render(projects) {
-  const shown = projects.slice(0, 10)
-  document.body.classList.toggle("home-start", shown.length === 0)
-  projectsNode.replaceChildren()
-  if (!shown.length) showEmpty("还没有项目。\n新建之后会留在这里，并标出它走到哪一步。", "film")
-  else emptyNode.hidden = true
-  for (const project of shown) projectsNode.append(renderProject(project, reportError))
+  const films = projects.filter((project) => !project.poster).slice(0, 10)
+  const posters = projects.filter((project) => project.poster).slice(0, 10)
+  document.body.classList.toggle("home-start", projects.length === 0)
+  paintColumn(filmsNode, filmsEmpty, films, "还没有短视频项目。")
+  paintColumn(postersNode, postersEmpty, posters, "还没有商品图片项目。")
+  projectLinks.refresh()
 }
 
 document.querySelector("#analyze-existing").addEventListener("click", () => {
@@ -35,7 +38,13 @@ document.querySelector("#open-watch").addEventListener("click", () => {
   location.assign(pageHref("watch"))
 })
 
-document.querySelector("#open-posters").addEventListener("click", () => {
+document.querySelector("#open-posters").addEventListener("click", async () => {
+  try {
+    await window.pianxi.beginPoster()
+  } catch (error) {
+    showToast(error && error.message ? error.message : "产品图没有打开。")
+    return
+  }
   location.assign(pageHref("posters"))
 })
 

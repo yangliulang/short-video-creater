@@ -3,12 +3,17 @@ const panels = {
   key: document.querySelector("#settings-key"),
   hypit: document.querySelector("#settings-hypit"),
   cast: document.querySelector("#settings-cast"),
+  account: document.querySelector("#settings-account"),
 }
 const keyInput = document.querySelector("#ark-key")
 const hypitInput = document.querySelector("#hypit-path")
 const keyState = document.querySelector("#key-state")
 const hypitState = document.querySelector("#hypit-state")
 const castState = document.querySelector("#cast-state")
+const accountState = document.querySelector("#account-state")
+const accountUser = document.querySelector("#account-user")
+const accountPass = document.querySelector("#account-pass")
+const accountAgain = document.querySelector("#account-pass-again")
 const castList = document.querySelector("#cast-list")
 const castEmpty = document.querySelector("#cast-empty")
 let settings = { hypitPath: "", arkKey: "" }
@@ -33,6 +38,14 @@ function showPanel(name) {
   }
   if (name === "key") keyInput.focus()
   if (name === "cast") paintCast()
+  if (name === "account") {
+    const account = window.liulangAccount.read()
+    accountUser.value = account.username
+    accountPass.value = ""
+    accountAgain.value = ""
+    document.querySelector("#account-saved").textContent = ""
+    accountUser.focus()
+  }
 }
 
 function showHome() {
@@ -46,6 +59,7 @@ function paintSummary() {
   hypitState.textContent = hypit ? hypit.split(/[/\\]/).pop() : "还没填写"
   const count = roles.filter((role) => role.id).length
   castState.textContent = count ? `${count} 个角色` : "还没有角色"
+  accountState.textContent = window.liulangAccount.read().username
 }
 
 function validAssetId(id) {
@@ -701,6 +715,38 @@ document.querySelector("#settings-home").addEventListener("click", (event) => {
 for (const button of document.querySelectorAll(".settings-back")) {
   button.addEventListener("click", showHome)
 }
+
+document.querySelector("#save-account").addEventListener("click", () => {
+  const username = accountUser.value.trim()
+  const next = accountPass.value
+  const again = accountAgain.value
+  const saved = document.querySelector("#account-saved")
+  if (!username) {
+    saved.textContent = ""
+    showToast("用户名不能空着。")
+    accountUser.focus()
+    return
+  }
+  if (next || again) {
+    if (!next || next !== again) {
+      saved.textContent = ""
+      showToast("两次输入的新密码不一样。")
+      accountAgain.focus()
+      return
+    }
+  }
+  try {
+    const password = next || window.liulangAccount.read().password
+    window.liulangAccount.write({ username, password })
+    accountPass.value = ""
+    accountAgain.value = ""
+    saved.textContent = "已保存在本机。下次登录用这个账号。"
+    paintSummary()
+  } catch (error) {
+    saved.textContent = ""
+    showToast(error.message || "没有保存。")
+  }
+})
 
 document.querySelector("#save-key").addEventListener("click", async () => {
   const arkKey = keyInput.value.trim()

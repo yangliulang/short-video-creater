@@ -9,8 +9,11 @@ const { allowSource } = require("./protocol")
 const { presentRecord, latestRecord, listJobs, recordFromDir, renameJob, deleteJob } = require("./job-store")
 const { loadScript, createBlankJob, saveScript, restoreScript } = require("./script-store")
 const { generateCharacterImage } = require("./ark-images")
-const { generateFilm, estimateFilm, refreshFilmTasks } = require("./ark-video")
-const { dropFilmTask, openGroupFilms, readTasks } = require("./film-tasks")
+const { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles } = require("./ark-video")
+const { subtitleCatalog } = require("./burn-subs")
+const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, readTasks } = require("./film-tasks")
+const { listTaskLinks, linkTaskPair, unlinkTaskPair } = require("./task-links")
+const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
 const { readPromptVersions, rememberPromptVersion, usePromptVersion, keepPromptVersion, forgetPromptVersion } = require("./prompt-versions")
 const { presentCast, saveRole, deleteRole, removePreview, addPreviews } = require("./cast-store")
@@ -19,6 +22,8 @@ const { listBills } = require("./bill")
 const { listWatchAccounts, addWatchAccount, noteWatchAccount, removeWatchAccount } = require("./watch-store")
 const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips")
 const { applyWindowTheme } = require("./window-theme")
+const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
+const { presentListing, saveListing, publishListing } = require("./doudian-listing")
 
 function openFilmFolder(dir) {
   const folder = path.resolve(String(dir || ""))
@@ -122,6 +127,10 @@ function registerIpc() {
   })
   ipcMain.handle("films:open", (_event, groupKey) => openFilmFolder(openGroupFilms(groupKey)))
   ipcMain.handle("film-tasks:list", () => refreshFilmTasks())
+  ipcMain.handle("film-subs:presets", () => subtitleCatalog())
+  ipcMain.handle("film-subs:burn", (event, id, input) => confirmSubtitles(String(id || ""), input || {}, (status) => {
+    if (!event.sender.isDestroyed()) event.sender.send("film-subs:progress", status)
+  }))
   ipcMain.handle("film-tasks:peek", () => readTasks().map((task) => ({
     id: task.id,
     status: task.status,
@@ -130,6 +139,25 @@ function registerIpc() {
     dropFilmTask(String(id || ""))
     return refreshFilmTasks()
   })
+  ipcMain.handle("film-tasks:drop-many", (_event, ids) => {
+    dropFilmTasks(Array.isArray(ids) ? ids : [])
+    return refreshFilmTasks()
+  })
+  ipcMain.handle("film-tasks:dismiss-poster", (_event, id) => {
+    dismissPosterTask(String(id || ""))
+    return refreshFilmTasks()
+  })
+  ipcMain.handle("film-tasks:hidden-posters", () => hiddenPosterTasks())
+  ipcMain.handle("task-links:list", () => listTaskLinks())
+  ipcMain.handle("task-links:link", (_event, film, poster) => linkTaskPair(film, poster))
+  ipcMain.handle("task-links:unlink", (_event, input) => unlinkTaskPair(input || {}))
+  ipcMain.handle("task-links:merge", async (_event, input) => {
+    const film = String(input && input.film || "")
+    const poster = String(input && input.poster || "")
+    const result = mergeLinkedPair(film, poster)
+    await openFilmFolder(result.dir)
+    return result
+  })
   ipcMain.handle("log:list", () => listRemoteLogs())
   ipcMain.handle("bill:list", () => listBills())
   ipcMain.handle("log:clear", () => clearRemoteLogs())
@@ -137,6 +165,69 @@ function registerIpc() {
   ipcMain.handle("watch:add", (_event, text) => addWatchAccount(text))
   ipcMain.handle("watch:note", (_event, id, patch) => noteWatchAccount(String(id || ""), patch || {}))
   ipcMain.handle("watch:remove", (_event, id) => removeWatchAccount(String(id || "")))
+  ipcMain.handle("poster:get", () => presentBoard())
+  ipcMain.handle("poster:open", (_event, id) => openPosterProject(id))
+  ipcMain.handle("poster:begin", () => beginPoster())
+  ipcMain.handle("poster:save", (_event, patch) => savePoster(patch || {}))
+  ipcMain.handle("poster:pick", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择产品图",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return presentBoard()
+    return importPosters(picked.filePaths)
+  })
+  ipcMain.handle("poster:drop", (_event, rel) => dropPoster(rel))
+  ipcMain.handle("poster:drop-slot", (_event, group, id) => dropPosterSlot(group || "", id || ""))
+  ipcMain.handle("poster:pick-lock", async (event, kind) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const pot = String(kind || "") === "pot"
+    const picked = await dialog.showOpenDialog(parent, {
+      title: pot ? "选择花盆或规格图" : "选择产品锁定图",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return presentBoard()
+    return importLockImages(kind, picked.filePaths)
+  })
+  ipcMain.handle("poster:lock-crop", (_event, kind, payload) => saveLockCrop(kind, payload || {}))
+  ipcMain.handle("poster:drop-lock", (_event, kind, rel) => dropLockImage(kind, rel))
+  ipcMain.handle("poster:pick-data", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择产品资料",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "资料", extensions: ["txt", "md", "csv", "tsv", "json", "xlsx", "docx", "pdf", "png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return presentBoard()
+    return importPosterFiles(picked.filePaths)
+  })
+  ipcMain.handle("poster:drop-data", (_event, rel) => dropPosterFile(rel))
+  ipcMain.handle("poster:generate", (event, options) => generatePoster((status) => {
+    if (!event.sender.isDestroyed()) event.sender.send("poster:progress", status)
+  }, options || {}))
+  ipcMain.handle("poster:rewrite", (event, group, id, note, options) => rewritePosterSlot(group, id, note, (status) => {
+    if (!event.sender.isDestroyed()) event.sender.send("poster:progress", status)
+  }, options || {}))
+  ipcMain.handle("poster:restore-edit", (_event, group, id, editId) => restorePosterEdit(group || "", id || "", editId || ""))
+  ipcMain.handle("poster:drop-edit", (_event, group, id, editId) => dropPosterEdit(group || "", id || "", editId || ""))
+  ipcMain.handle("poster:add-detail", (event, note, referencePath) => addPosterDetail(note || "", referencePath || "", (status) => {
+    if (!event.sender.isDestroyed()) event.sender.send("poster:progress", status)
+  }))
+  ipcMain.handle("poster:pack", () => savePosterPack())
+  ipcMain.handle("poster:create-script", () => createPosterScript())
+  ipcMain.handle("poster:version", (_event, id) => selectPosterVersion(id || ""))
+  ipcMain.handle("poster:reveal", (_event, id) => {
+    const dir = posterPackDir(id)
+    if (!dir) return "还没有这个项目。"
+    return openFilmFolder(dir)
+  })
+  ipcMain.handle("poster:video", () => posterVideo())
+  ipcMain.handle("listing:get", () => presentListing())
+  ipcMain.handle("listing:save", (_event, patch) => saveListing(patch || {}))
+  ipcMain.handle("listing:publish", (_event, patch) => publishListing(patch || {}))
   ipcMain.handle("watch:clips", () => listTodayClips())
   ipcMain.handle("watch:clip", (_event, id) => clipForAnalysis(id))
   ipcMain.handle("watch:collect", async (event, input) => {

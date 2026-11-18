@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>发布商品</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="listing.css" />
+  </head>
+  <body class="listing">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="kind-sell"></span>
+        <h1>发布商品</h1>
+        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+          <span class="page-tip-text">按抖店创建商品来排。主图、正方形口播和详情图从产品图带过来。店铺还没绑定，先把标题、价格和发货留在这里。</span>
+        </button>
+      </div>
+    </div>
+
+    <p id="listing-note" class="listing-note">店铺还没绑定。主图、正方形视频和详情图已经带过来了。填好之后先留在这里，等设置里填好抖店，就可以直接发布。</p>
+
+    <section class="listing-block">
+      <header>
+        <h2>商品标题</h2>
+      </header>
+      <label class="listing-field">
+        <input id="listing-name" maxlength="30" placeholder="最多 30 个字" autocomplete="off" aria-label="商品标题" />
+      </label>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>类目和品牌</h2>
+        <p>绑定店铺之后，类目和品牌从店铺资质里选。现在先记下名字。</p>
+      </header>
+      <div class="listing-pair">
+        <label class="listing-field">
+          <span>类目</span>
+          <input id="listing-category" maxlength="40" placeholder="比如 鲜花绿植 / 种球" autocomplete="off" />
+        </label>
+        <label class="listing-field">
+          <span>品牌</span>
+          <input id="listing-brand" maxlength="40" placeholder="没有就写无品牌" autocomplete="off" />
+        </label>
+      </div>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>主图</h2>
+        <p>第一格固定放主视频。后面的图按住拖动，松手后按这个顺序固定，排在最前的那张图是封面。</p>
+      </header>
+      <div id="listing-mains" class="listing-media"></div>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>详情图</h2>
+        <p>按住图片拖动可以改顺序，松手后就固定下来。</p>
+      </header>
+      <div id="listing-details" class="listing-media"></div>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>价格和库存</h2>
+        <p>先按一个规格发布。售价写成元，库存写成整数。</p>
+      </header>
+      <div class="listing-pair listing-triple">
+        <label class="listing-field">
+          <span>售价（元）</span>
+          <input id="listing-price" inputmode="decimal" maxlength="8" placeholder="0.00" autocomplete="off" />
+        </label>
+        <label class="listing-field">
+          <span>库存</span>
+          <input id="listing-stock" inputmode="numeric" maxlength="6" placeholder="0" autocomplete="off" />
+        </label>
+        <label class="listing-field">
+          <span>商家编码</span>
+          <input id="listing-code" maxlength="32" placeholder="可以先空着" autocomplete="off" />
+        </label>
+      </div>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>发货</h2>
+        <p>现货。承诺发货时间和减库存方式，按抖店发布时的选项来。</p>
+      </header>
+      <div class="listing-line">
+        <span>承诺发货</span>
+        <div id="listing-delivery" class="listing-choices"></div>
+      </div>
+      <div class="listing-line">
+        <span>减库存</span>
+        <div id="listing-reduce" class="listing-choices"></div>
+      </div>
+    </section>
+
+    <section class="listing-block">
+      <header>
+        <h2>售后和上架</h2>
+      </header>
+      <div class="listing-line">
+        <span>7 天无理由</span>
+        <div id="listing-returns" class="listing-choices"></div>
+      </div>
+      <div class="listing-line">
+        <span>提交方式</span>
+        <div id="listing-commit" class="listing-choices"></div>
+      </div>
+      <p class="listing-quiet">运费模板要等店铺绑上之后，从店铺已有的模板里选。</p>
+    </section>
+
+    <div class="listing-actions">
+      <button id="listing-back" class="ghost" data-icon="back" type="button">返回产品图</button>
+      <button id="listing-go" data-icon="kind-sell" type="button">发布商品</button>
+    </div>
+
+    <div id="listing-drop" class="listing-drop" hidden>
+      <div class="listing-drop-card" role="dialog" aria-modal="true" aria-labelledby="listing-drop-title">
+        <h2 id="listing-drop-title">不带这张图</h2>
+        <p id="listing-drop-copy"></p>
+        <div class="listing-drop-actions">
+          <button id="listing-drop-keep" class="ghost" type="button">先留着</button>
+          <button id="listing-drop-go" class="danger" type="button">这次不带这张</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="listing.js"></script>
+  </body>
+</html>

@@ -14,76 +14,277 @@
         <span class="page-title-icon" data-icon="image"></span>
         <h1>产品图</h1>
         <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-          <span class="page-tip-text">用产品素材，配上场景和视频里的画面，做成抖店能上传的主图和详情图。这一步先放规格和素材位，还不出图。类目不同，以上架时后台的提示为准。</span>
+          <span class="page-tip-text">上传拍好的产品图，或只写产品名。点 AI 生成后做出主图和详情图。口播视频在确认时另选。详情图都会带花体字，产品名只随机落在一两张上，其余按产品特征写文案。</span>
         </button>
       </div>
     </div>
 
-    <section class="poster-specs">
-      <article class="poster-panel poster-bg-main">
-        <h2>主图</h2>
-        <ul>
-          <li>1:1 主图建议 800×800 以上。常见最低 600×600，格式 JPG、JPEG、PNG，最多大约 9 张，单张常见不超过 3MB。</li>
-          <li>3:4 主图建议 750×1000。服饰和运动类会优先用竖图，不要把方图裁掉一块来凑。</li>
-          <li>白底图单独做：1:1、800×800 以上、纯白、商品居中，不要文字、水印和边框。</li>
-        </ul>
-      </article>
-      <article class="poster-panel poster-bg-detail">
-        <h2>详情图</h2>
-        <ul>
-          <li>宽按 750 来排。开放平台口径是单张不超过 2000×2000、5MB 以内，最多大约 50 张。</li>
-          <li>竖图主图不要大段文字和水印。品牌标如果要放，只放左上角一小块。</li>
-          <li>详情按屏排版配字：卖点、场景、细节、参数分开，不要一张图塞满。</li>
-        </ul>
-      </article>
+    <form id="poster-form" class="poster-composer">
+      <section class="poster-zone poster-zone-name">
+        <header>
+          <h2 data-icon="pencil"><span>产品名称</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">生成和保存项目都用这个名字。</span></button></h2>
+        </header>
+        <input id="poster-name" name="name" maxlength="40" placeholder="比如蜡封朱顶红" autocomplete="off" aria-label="产品名称" />
+      </section>
+      <section class="poster-zone">
+        <header>
+          <h2 data-icon="file"><span>补充资料</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">手写卖点、尺寸、养护，或上传规格表和截图。</span></button></h2>
+        </header>
+        <textarea id="poster-brief" name="brief" maxlength="800" rows="4" placeholder="写在这里的内容，生成时会先看一遍，再写进图片。"></textarea>
+        <div id="poster-files" class="poster-files"></div>
+        <div class="poster-brief-row">
+          <button id="poster-data" class="ghost" data-icon="upload" type="button">上传资料</button>
+        </div>
+      </section>
+      <section class="poster-zone poster-zone-photos">
+        <header>
+          <h2 data-icon="image"><span>产品图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">有实拍就放这里。没有的话，按名称来生成。</span></button></h2>
+        </header>
+        <div id="poster-sources" class="poster-sources"></div>
+        <button id="poster-upload" class="ghost" data-icon="upload" type="button">上传产品图</button>
+      </section>
+      <div class="poster-actions">
+        <p id="poster-hint" class="poster-hint"></p>
+        <div id="poster-version-wrap" class="poster-version" hidden>
+          <button id="poster-version-toggle" class="poster-version-toggle ghost" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="poster-version-menu">
+            <span class="poster-version-mark">生成记录</span>
+            <span id="poster-version-current" class="poster-version-current"></span>
+            <span class="poster-version-chevron" data-icon="chevron" aria-hidden="true"></span>
+          </button>
+          <ul id="poster-version-menu" class="poster-version-menu" role="listbox" hidden></ul>
+        </div>
+        <button id="poster-go" data-icon="spark" type="button"><span class="wait-label">AI 生成</span></button>
+      </div>
+      <p id="poster-status" class="poster-status" hidden></p>
+    </form>
+
+    <div id="poster-meter" class="poster-meter" hidden>
+      <div class="poster-meter-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="生成进度">
+        <span class="poster-meter-fill"></span>
+        <span class="poster-meter-beam" aria-hidden="true"></span>
+      </div>
+      <span class="poster-meter-percent">0%</span>
+    </div>
+
+    <section class="poster-block">
+      <header>
+        <h2 data-icon="kind-sell"><span>主图展示</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">5 张正方形：白底、正面、角度、场景、卖点。可以直接当店铺主图。</span></button></h2>
+      </header>
+      <div id="poster-mains" class="poster-grid"></div>
     </section>
 
-    <section class="poster-materials">
-      <article class="poster-well poster-bg-goods">
-        <header>
-          <h2>产品素材</h2>
-          <p>设计时每张图都从这些素材来。这一项一定会有。</p>
-        </header>
-        <div class="list-empty">
-          <span class="list-empty-mark" data-icon="image"></span>
-          <p>素材还没放进来。放进来之后，主图和详情图都按这些图来设计。</p>
-        </div>
-      </article>
-      <article class="poster-well poster-bg-place">
-        <header>
-          <h2>场景</h2>
-          <p>有场景就放进画面。没有的话，只按产品素材来设计。</p>
-        </header>
-        <div class="list-empty">
-          <span class="list-empty-mark" data-icon="image"></span>
-          <p>场景可以后补。没有场景时，这一栏先空着。</p>
-        </div>
-      </article>
-      <article class="poster-well poster-bg-film">
-        <header>
-          <h2>视频</h2>
-          <p>从视频里抽画面，和产品素材放在一起用。</p>
-        </header>
-        <div class="list-empty">
-          <span class="list-empty-mark" data-icon="film"></span>
-          <p>还没有视频。抽出来的帧会跟素材一起留给后面设计。</p>
-        </div>
-      </article>
+    <section class="poster-block">
+      <header>
+        <h2 data-icon="film"><span>主商品图视频</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">生成时可以勾选。原片回来后，在这里校对并合成字幕；合成完的成片会直接显示在这一块。一键保存时主图、详情图和视频一起放进项目文件夹。</span></button></h2>
+      </header>
+      <div id="poster-film" class="poster-film"></div>
     </section>
 
-    <section class="poster-layout">
-      <h2>详情图要排版，还要配字</h2>
-      <p>详情不是把照片接成长条。每一屏按这个顺序排，字跟在对应的画面旁边。</p>
-      <ol>
-        <li class="poster-bg-hero"><strong>首屏</strong><span>产品放中间，旁边一句卖点。</span></li>
-        <li class="poster-bg-place"><strong>场景</strong><span>有场景就放使用的地方，没有就跳过。</span></li>
-        <li class="poster-bg-close"><strong>细节</strong><span>材质、结构和局部，配一句说明。</span></li>
-        <li class="poster-bg-spec"><strong>参数</strong><span>规格、尺寸和须知，字要能读清。</span></li>
-      </ol>
+    <section class="poster-block">
+      <header>
+        <h2 data-icon="list"><span>详情图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">12 张竖图：首屏卖点、多角度、细节、尺寸、使用场景、养护、包装配件、参数，再加上细节截取、根系、上盆过程，以及最后一张多场景摆放合集。产品名只随机写在一两张上。</span></button></h2>
+      </header>
+      <div id="poster-details" class="poster-grid poster-grid-detail"></div>
     </section>
+
+    <section id="poster-save" class="poster-save" hidden>
+      <p id="poster-save-copy"></p>
+      <div class="poster-save-actions">
+        <button id="poster-save-open" class="ghost" data-icon="folder" type="button" hidden>打开文件夹</button>
+        <button id="poster-shop-open" class="ghost" data-icon="eye" type="button">预览店铺</button>
+        <button id="poster-script-go" class="ghost" data-icon="film" type="button">去创作短视频</button>
+        <button id="poster-save-go" data-icon="save" type="button">一键保存</button>
+        <button id="poster-publish" data-icon="kind-sell" type="button">发布商品</button>
+      </div>
+    </section>
+
+    <div id="poster-confirm" class="poster-confirm" hidden>
+      <form class="poster-confirm-card">
+        <header class="poster-confirm-head">
+          <h2 id="poster-confirm-title">生成店铺图</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p id="poster-confirm-copy"></p>
+          <label class="poster-video-choice">
+            <input id="poster-with-video" type="checkbox" />
+            <span>同时生成口播视频</span>
+          </label>
+          <div id="poster-locks" class="poster-locks" hidden>
+            <p class="poster-locks-tip">生成前可固定长相。产品本身从已上传参考图里框选不要变的部分；花盆和其他规格请单独上传。</p>
+            <div class="poster-lock-block">
+              <div class="poster-lock-head">
+                <p class="poster-lock-label">产品本身 <span>最多 2 块</span></p>
+                <button id="poster-lock-product-crop" class="ghost" type="button">从参考图框选</button>
+              </div>
+              <div id="poster-lock-product" class="poster-video-ref-list"></div>
+            </div>
+            <div class="poster-lock-block">
+              <div class="poster-lock-head">
+                <p class="poster-lock-label">花盆 / 规格 <span>最多 2 张，单独上传</span></p>
+                <button id="poster-lock-pot-upload" class="ghost" type="button">上传规格图</button>
+              </div>
+              <div id="poster-lock-pot" class="poster-video-ref-list"></div>
+            </div>
+          </div>
+          <div id="poster-video-refs" class="poster-video-refs" hidden>
+            <p class="poster-video-refs-tip">从主图里选 2～4 张当视频参考，不用产品原图。</p>
+            <div id="poster-video-ref-list" class="poster-video-ref-list"></div>
+          </div>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-confirm-cancel" class="ghost" type="button">取消</button>
+          <button id="poster-confirm-go" type="button">确认生成</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-lock-crop" class="poster-confirm poster-lock-crop-layer" hidden>
+      <form id="poster-lock-crop-form" class="poster-confirm-card poster-lock-crop-card">
+        <header class="poster-confirm-head">
+          <h2 id="poster-lock-crop-title">框选要固定的部分</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p class="poster-locks-tip">先点一张已上传的产品参考图，再拖框选出不要大变的部分。</p>
+          <div id="poster-lock-crop-sources" class="poster-video-ref-list"></div>
+          <div class="poster-lock-crop-stage">
+            <canvas id="poster-lock-crop-canvas"></canvas>
+          </div>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-lock-crop-cancel" class="ghost" type="button">取消</button>
+          <button id="poster-lock-crop-go" type="button">用这块</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-view" class="poster-view" hidden>
+      <div class="poster-view-sheet">
+        <header class="poster-view-head">
+          <p id="poster-view-caption"></p>
+          <button id="poster-view-close" class="ghost" data-icon="close" type="button">关闭</button>
+        </header>
+        <div class="poster-view-stage">
+          <button id="poster-view-prev" class="poster-view-step" data-icon="back" type="button" aria-label="上一张" hidden></button>
+          <img id="poster-view-image" alt="" />
+          <button id="poster-view-next" class="poster-view-step" data-icon="forward" type="button" aria-label="下一张" hidden></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="poster-shop" class="poster-shop" hidden>
+      <button id="poster-shop-close" class="ghost" data-icon="close" type="button">关闭预览</button>
+      <div class="poster-shop-phone">
+        <div class="shop-status" aria-hidden="true">
+          <span class="shop-time">9:41</span>
+          <span class="shop-island"></span>
+          <span class="shop-signal"></span>
+        </div>
+        <div id="poster-shop-screen" class="shop-screen"></div>
+        <div class="shop-bar">
+          <button type="button" data-icon="home" data-shop-act="进店">进店</button>
+          <button type="button" data-icon="mic" data-shop-act="客服">客服</button>
+          <button type="button" data-icon="kind-sell" data-shop-act="加购">加购</button>
+          <button type="button" class="shop-buy-now" data-shop-act="购买">立即购买</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="poster-drop" class="poster-confirm" hidden>
+      <form class="poster-confirm-card">
+        <header class="poster-confirm-head">
+          <h2>删掉这张产品图</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p>删掉之后，这张上传的产品图就不用来生成了。已经做好的主图和详情图还留着。</p>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-drop-keep" class="ghost" type="button">先留着</button>
+          <button id="poster-drop-go" class="danger" type="button">删掉这张产品图</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-rewrite" class="poster-confirm" hidden>
+      <form id="poster-rewrite-form" class="poster-confirm-card poster-rewrite-card">
+        <header class="poster-confirm-head">
+          <h2 id="poster-rewrite-title">改这张图</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p id="poster-rewrite-copy">只框一处时，按提示词改这一块；框两处时，用正确参考去改另一块。也可以不框，直接改整张。</p>
+          <div class="poster-rewrite-modes" role="group" aria-label="框选模式">
+            <button id="poster-rewrite-mode-target" class="poster-rewrite-mode is-chosen" type="button">要改的地方</button>
+            <button id="poster-rewrite-mode-ref" class="poster-rewrite-mode" type="button">正确参考</button>
+          </div>
+          <div class="poster-lock-crop-stage poster-rewrite-stage">
+            <canvas id="poster-rewrite-canvas"></canvas>
+          </div>
+          <div class="poster-rewrite-crop-actions">
+            <button id="poster-rewrite-crop-clear" class="ghost" type="button">清掉框选</button>
+            <p id="poster-rewrite-crop-tip" class="poster-rewrite-crop-tip">可框一处后用提示词改它；也可再框正确参考做对照。不框则改整张。</p>
+          </div>
+          <textarea id="poster-rewrite-note" rows="4" maxlength="400" aria-label="修改要求" placeholder="例如：把框里的盆换成圆一点"></textarea>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-rewrite-cancel" class="ghost" type="button">取消</button>
+          <button id="poster-rewrite-go" type="button">确认生成</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-edit-history" class="poster-confirm" hidden>
+      <form class="poster-confirm-card poster-rewrite-card">
+        <header class="poster-confirm-head">
+          <h2 id="poster-edit-history-title">改动记录</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p id="poster-edit-history-copy">点一条可以回到那次改动前的图。还原前会先把当前图记下来。</p>
+          <div id="poster-edit-history-list" class="poster-edit-history-list"></div>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-edit-history-close" class="ghost" type="button">关闭</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-add-detail" class="poster-confirm" hidden>
+      <form id="poster-add-detail-form" class="poster-confirm-card poster-rewrite-card">
+        <header class="poster-confirm-head">
+          <h2>加一张详情图</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p>从主图或产品原图里选一张当参考，再写这一页要画什么。确认后会在详情列表末尾加一张。</p>
+          <div id="poster-add-detail-refs" class="poster-add-detail-refs"></div>
+          <label class="poster-add-detail-note">
+            <span>这一页要画什么</span>
+            <textarea id="poster-add-detail-text" rows="4" maxlength="400" placeholder="例如：展示花盆底部排水孔，特写清楚"></textarea>
+          </label>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-add-detail-cancel" class="ghost" type="button">取消</button>
+          <button id="poster-add-detail-go" type="button">确认生成</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-edit-drop" class="poster-confirm" hidden>
+      <form class="poster-confirm-card">
+        <header class="poster-confirm-head">
+          <h2>删掉这条改动记录</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p id="poster-edit-drop-copy">删掉后就不能再回到这一版了。当前正在用的图还留着。</p>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-edit-drop-keep" class="ghost" type="button">先留着</button>
+          <button id="poster-edit-drop-go" class="danger" type="button">删掉这条记录</button>
+        </div>
+      </form>
+    </div>
 
     <script src="../shell/routes.js"></script>
     <script src="../shell/icons.js"></script>
     <script src="../shell/history.js"></script>
+    <script src="../shell/wait-frame.js"></script>
+    <script src="posters.js"></script>
   </body>
 </html>

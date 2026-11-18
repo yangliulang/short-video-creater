@@ -81,7 +81,58 @@ function filled(value) {
   return String(value || "").trim().length > 0
 }
 
-function projectStage(dir, record) {
+function imageCount(dir) {
+  if (!dir || !fs.existsSync(dir)) return 0
+  return fs.readdirSync(dir).filter((name) => /\.(png|jpe?g|webp)$/i.test(name)).length
+}
+
+function posterStage(dir, record, tasks) {
+  let board = {}
+  try { board = JSON.parse(fs.readFileSync(path.join(dir, "poster-board.json"), "utf8")) } catch { board = {} }
+  let pack = null
+  try { pack = JSON.parse(fs.readFileSync(path.join(dir, "poster-pack.json"), "utf8")) } catch { pack = null }
+  const base = path.resolve(dir)
+  const place = pack && pack.folder ? path.resolve(dir, pack.folder) : ""
+  const root = place && (place === base || place.startsWith(base + path.sep)) ? place : ""
+  const mains = Math.max(
+    Array.isArray(board.mains) ? board.mains.length : 0,
+    Number(pack && pack.mains) || 0,
+    root ? imageCount(path.join(root, "主图")) : 0,
+  )
+  const details = Math.max(
+    Array.isArray(board.details) ? board.details.length : 0,
+    Number(pack && pack.details) || 0,
+    root ? imageCount(path.join(root, "详情图")) : 0,
+  )
+  const jobId = String(record.id || path.basename(dir))
+  const mine = (tasks || []).filter((task) => {
+    const id = String(task && task.jobId || "")
+    const key = String(task && (task.groupKey || task.source || task.jobId) || "")
+    return id === jobId || key === jobId || key.includes(`/${jobId}/`)
+  })
+  const films = path.join(dir, "films")
+  const hasFile = fs.existsSync(films) && fs.readdirSync(films).some((name) => name.toLowerCase().endsWith(".mp4"))
+  const finished = new Set(["succeeded", "failed", "expired", "cancelled"])
+  const videoDone = hasFile || mine.some((task) => task.status === "succeeded" || (task.video && fs.existsSync(task.video)))
+  const videoRunning = !videoDone && mine.some((task) => task.status && !finished.has(task.status))
+  const steps = [
+    { label: "生成主图", done: mains > 0 },
+    { label: "生成带货视频", done: videoDone, current: videoRunning },
+    { label: "详情图", done: details > 0 },
+    { label: "保存到项目", done: !!pack },
+  ]
+  const pending = steps.find((step) => !step.done)
+  return {
+    current: pending ? pending.label : "已保存",
+    steps: steps.map((step) => ({
+      label: step.label,
+      state: step.done ? "done" : (step.current ? "current" : "wait"),
+    })),
+  }
+}
+
+function projectStage(dir, record, tasks) {
+  if (record && record.poster) return posterStage(dir, record, tasks)
   const scriptPath = path.join(dir, "script.json")
   let draft = {}
   if (fs.existsSync(scriptPath)) {
@@ -135,6 +186,60 @@ function coverFilm(dir, record, tasks) {
   return ranked[0] || ""
 }
 
+function postersRoot() {
+  return path.join(path.dirname(jobsRoot()), "posters")
+}
+
+function existingImage(file) {
+  try {
+    if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return path.resolve(file)
+  } catch { /* 这张用不了就换下一张 */ }
+  return ""
+}
+
+function coverPoster(dir, record) {
+  const pack = (() => {
+    try { return JSON.parse(fs.readFileSync(path.join(dir, "poster-pack.json"), "utf8")) } catch { return null }
+  })()
+  if (pack && pack.folder) {
+    const folder = path.resolve(dir, pack.folder)
+    const base = path.resolve(dir)
+    if (folder === base || folder.startsWith(base + path.sep)) {
+      for (const name of ["主图", "产品图", "详情图"]) {
+        const place = path.join(folder, name)
+        if (!fs.existsSync(place)) continue
+        const shot = fs.readdirSync(place)
+          .filter((item) => /\.(png|jpe?g|webp)$/i.test(item))
+          .sort()[0]
+        const file = shot && existingImage(path.join(place, shot))
+        if (file) return file
+      }
+    }
+  }
+  let board = {}
+  try { board = JSON.parse(fs.readFileSync(path.join(dir, "poster-board.json"), "utf8")) } catch { board = {} }
+  const root = postersRoot()
+  const preferred = ["front", "scene", "white", "angle", "point", "hero"]
+  const slots = []
+  for (const id of preferred) {
+    const hit = (board.mains || []).find((item) => item && item.id === id)
+      || (board.details || []).find((item) => item && item.id === id)
+    if (hit) slots.push(hit)
+  }
+  for (const item of [...(board.mains || []), ...(board.details || [])]) {
+    if (item && !slots.some((slot) => slot.path === item.path)) slots.push(item)
+  }
+  for (const item of slots) {
+    const file = existingImage(path.join(root, String(item && item.path || "")))
+    if (file) return file
+  }
+  for (const rel of board.sources || []) {
+    const file = existingImage(path.join(root, String(rel || "")))
+    if (file) return file
+  }
+  return ""
+}
+
 function listJobs() {
   const tasks = readTasks()
   const items = []
@@ -146,7 +251,10 @@ function listJobs() {
       const edited = fs.existsSync(scriptPath)
       const updated = edited ? Math.max(resultStat.mtimeMs, fs.statSync(scriptPath).mtimeMs) : resultStat.mtimeMs
       const frame = (record.frames || []).find((item) => item && item.path && fs.existsSync(item.path))
-      const cover = frame ? "" : coverFilm(dir, record, tasks)
+      const posterCover = !frame && record.poster ? coverPoster(dir, record) : ""
+      const cover = frame || posterCover ? "" : coverFilm(dir, record, tasks)
+      const coverPath = frame ? frame.path : (posterCover || cover)
+      if (coverPath) allowSource(coverPath)
       let lines = Array.isArray(record.lines) ? record.lines.length : 0
       const transcriptPath = path.join(dir, "transcript.json")
       if (record.blank) {
@@ -167,11 +275,14 @@ function listJobs() {
         title: projectTitle(record),
         duration: record.probe && record.probe.duration,
         blank: !!record.blank,
+        poster: !!record.poster,
         lines,
-        stage: projectStage(dir, record),
-        frame: frame
-          ? `pianxi://frame/?path=${encodeURIComponent(frame.path)}`
-          : (cover ? `pianxi://frame/?path=${encodeURIComponent(cover)}#t=0.1` : ""),
+        stage: projectStage(dir, record, tasks),
+        frame: coverPath
+          ? (/\.mp4$/i.test(coverPath)
+            ? `pianxi://frame/?path=${encodeURIComponent(coverPath)}#t=0.1`
+            : `pianxi://frame/?path=${encodeURIComponent(coverPath)}`)
+          : "",
         edited,
         updated,
       })

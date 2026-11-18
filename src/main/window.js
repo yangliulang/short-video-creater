@@ -9,9 +9,12 @@ function createWindow() {
     height: 800,
     minWidth: 1280,
     minHeight: 800,
-    title: "六郎爆款",
+    title: "杨六郎Agent",
     icon: path.join(__dirname, "..", "..", "build", "icon.png"),
-    backgroundColor: COLORS[theme],
+    show: false,
+    backgroundColor: COLORS[theme] || COLORS.night,
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 16, y: 18 },
     webPreferences: {
       preload: path.join(__dirname, "..", "preload.js"),
       contextIsolation: true,
@@ -19,7 +22,17 @@ function createWindow() {
       webviewTag: true,
     },
   })
-  win.loadFile(path.join(__dirname, "..", "renderer", "pages", "login.html"))
+  const login = path.join(__dirname, "..", "renderer", "pages", "login.html")
+  let handedOff = false
+  const openLogin = () => {
+    if (handedOff || win.isDestroyed()) return
+    handedOff = true
+    if (!win.isVisible()) win.show()
+    win.loadFile(login)
+  }
+  win.once("ready-to-show", () => setTimeout(openLogin, 40))
+  setTimeout(openLogin, 1500)
+  win.loadFile(path.join(__dirname, "..", "renderer", "pages", "boot.html"))
 }
 
 module.exports = { createWindow }

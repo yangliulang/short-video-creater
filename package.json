@@ -2,10 +2,10 @@
   "name": "pianxi",
   "version": "0.1.0",
   "private": true,
-  "description": "六郎爆款：用本机 Hypit 分析一条片子",
+  "description": "杨六郎Agent：用本机 Hypit 分析一条片子",
   "main": "src/main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/brand-electron-host.js && electron .",
     "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg"
   },
   "devDependencies": {
@@ -14,7 +14,7 @@
   },
   "build": {
     "appId": "local.pianxi.app",
-    "productName": "六郎爆款",
+    "productName": "杨六郎Agent",
     "directories": {
       "output": "dist"
     },

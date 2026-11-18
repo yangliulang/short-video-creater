@@ -23,6 +23,22 @@
     </header>
     <div class="script-layout">
       <aside>
+        <section id="product-section">
+          <div class="section-head">
+            <img class="section-art" src="../shell/kit/panel-product.png" alt="" />
+            <button class="fold-toggle" type="button" aria-expanded="true">
+              <h2 data-icon="package">产品素材</h2>
+              <span class="fold-chevron" data-icon="chevron" aria-hidden="true"></span>
+            </button>
+            <button id="add-product" class="ghost" data-icon="plus" type="button">添加</button>
+          </div>
+          <div class="fold-body">
+            <div class="fold-inner">
+              <p class="note">整段片子共用。上传参考图可以一次选多张，也可以直接拖进来。或者让 AI 按名称和样子来画。</p>
+              <div id="products"></div>
+            </div>
+          </div>
+        </section>
         <section>
           <div class="section-head">
             <img class="section-art" src="../shell/kit/panel-person.png" alt="" />
@@ -52,22 +68,6 @@
             <div class="fold-inner">
               <p class="note">整段片子共用的地方。某一段要换地方，写在那一段的画面里。</p>
               <div id="scenes"></div>
-            </div>
-          </div>
-        </section>
-        <section id="product-section">
-          <div class="section-head">
-            <img class="section-art" src="../shell/kit/panel-product.png" alt="" />
-            <button class="fold-toggle" type="button" aria-expanded="true">
-              <h2 data-icon="package">产品素材</h2>
-              <span class="fold-chevron" data-icon="chevron" aria-hidden="true"></span>
-            </button>
-            <button id="add-product" class="ghost" data-icon="plus" type="button">添加</button>
-          </div>
-          <div class="fold-body">
-            <div class="fold-inner">
-              <p class="note">整段片子共用。上传参考图可以一次选多张，也可以直接拖进来。或者让 AI 按名称和样子来画。</p>
-              <div id="products"></div>
             </div>
           </div>
         </section>
@@ -117,11 +117,13 @@
       </main>
     </div>
     <div id="frame-overlay" hidden>
+      <button id="frame-prev" class="frame-step" data-icon="back" type="button" aria-label="上一张" hidden></button>
       <div class="frame-sheet">
         <button id="frame-close" data-icon="close" type="button">关闭</button>
         <p id="frame-caption"></p>
         <img id="frame-original" alt="参考图原图" />
       </div>
+      <button id="frame-next" class="frame-step" data-icon="forward" type="button" aria-label="下一张" hidden></button>
     </div>
     <div id="whole-film" class="whole-film" hidden>
       <form id="whole-film-form" class="whole-film-card">
@@ -140,6 +142,7 @@
         </div>
         <div class="whole-film-actions">
           <button id="whole-film-polish" class="ghost" data-icon="spark" type="button">优化提示词</button>
+          <button id="whole-film-tasks" class="ghost" data-icon="list" type="button">跳转到生成项目</button>
           <button id="whole-film-go" data-icon="film" type="button"><span class="wait-label">生成视频</span></button>
         </div>
       </form>

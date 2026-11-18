@@ -49,6 +49,7 @@ function render(items) {
     return
   }
   emptyNode.classList.remove("is-entering")
+  if (typeof syncPageHead === "function") syncPageHead()
   rows.forEach((item, index) => {
     const card = document.createElement("article")
     card.className = item.ok ? "log-card" : "log-card is-fail"

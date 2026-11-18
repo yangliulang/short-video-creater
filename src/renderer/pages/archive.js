@@ -1,27 +1,36 @@
-const projectsNode = document.querySelector("#projects")
-const emptyNode = document.querySelector("#archive-empty")
+const filmsNode = document.querySelector("#projects-films")
+const postersNode = document.querySelector("#projects-posters")
+const filmsEmpty = document.querySelector("#films-empty")
+const postersEmpty = document.querySelector("#posters-empty")
 const countNode = document.querySelector("#archive-count")
 const timeInput = document.querySelector("#filter-time")
 const titleInput = document.querySelector("#filter-title")
 const stageInput = document.querySelector("#filter-stage")
+const projectBoard = document.querySelector(".project-board")
+const projectLinks = createBoardLinks({
+  board: projectBoard,
+  wires: projectBoard && projectBoard.querySelector(".board-link-wires"),
+  actions: projectBoard && projectBoard.querySelector(".board-link-actions"),
+  toast: showToast,
+})
 
 let projects = []
 let titleQuery = ""
 
-function showEmpty(message, icon) {
-  const mark = emptyNode.querySelector(".records-empty-mark")
+function setEmpty(node, message, icon) {
+  const mark = node.querySelector(".list-empty-mark")
   if (mark.dataset.icon !== icon) {
     mark.dataset.icon = icon
     mark.classList.remove("with-icon")
     mark.querySelector(".icon")?.remove()
     mountIcons(mark)
   }
-  emptyNode.querySelector("p").textContent = message
-  emptyNode.hidden = false
+  node.querySelector("p").textContent = message
+  node.hidden = false
 }
 
 function reportError(message) {
-  if (!projectsNode.childElementCount) showEmpty(message, "info")
+  if (!filmsNode.childElementCount && !postersNode.childElementCount) setEmpty(filmsEmpty, message, "info")
   else showToast(message)
 }
 
@@ -38,15 +47,28 @@ function matches(project) {
   return true
 }
 
-function render() {
-  const shown = projects.filter(matches)
-  projectsNode.replaceChildren()
+function paintColumn(node, empty, shown, owned, noun, icon) {
+  node.replaceChildren()
+  if (shown.length) {
+    empty.hidden = true
+    for (const project of shown) node.append(renderProject(project, reportError))
+    return
+  }
   const filtered = timeInput.value || titleQuery || stageInput.value
-  countNode.hidden = shown.length === 0
-  countNode.textContent = shown.length ? `共 ${shown.length} 条` : ""
-  if (!shown.length) showEmpty(projects.length && filtered ? "没有符合的项目。" : "还没有项目。", projects.length && filtered ? "search" : "film")
-  else emptyNode.hidden = true
-  for (const project of shown) projectsNode.append(renderProject(project, reportError))
+  setEmpty(empty, owned && filtered ? `没有符合的${noun}。` : `还没有${noun}。`, owned && filtered ? "search" : icon)
+}
+
+function render() {
+  const films = projects.filter((project) => !project.poster)
+  const posters = projects.filter((project) => project.poster)
+  const filmsShown = films.filter(matches)
+  const postersShown = posters.filter(matches)
+  paintColumn(filmsNode, filmsEmpty, filmsShown, films.length, "短视频项目", "film")
+  paintColumn(postersNode, postersEmpty, postersShown, posters.length, "商品图片项目", "image")
+  const total = filmsShown.length + postersShown.length
+  countNode.hidden = total === 0
+  countNode.textContent = total ? `短视频 ${filmsShown.length} 条 · 商品图片 ${postersShown.length} 条` : ""
+  projectLinks.refresh()
 }
 
 function loadProjects() {

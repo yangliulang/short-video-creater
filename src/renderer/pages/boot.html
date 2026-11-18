@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>杨六郎Agent</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #070a12;
+        color: #c1c5d6;
+        font-family: Inter, "PingFang SC", "SF Pro Text", "Microsoft YaHei", sans-serif;
+      }
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .boot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 18px;
+      }
+      .boot svg {
+        width: 84px;
+        height: 84px;
+        animation: boot-wait 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      p {
+        margin: 0;
+        font-size: 14px;
+        letter-spacing: 0.12em;
+      }
+      @keyframes boot-wait {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.55; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot svg { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="boot">
+      <svg viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="12" fill="#f3b94f"/>
+        <path d="M16 12.2 L27.2 20 L16 27.8 Z" fill="#1a1408"/>
+      </svg>
+      <p>正在打开</p>
+    </div>
+  </body>
+</html>

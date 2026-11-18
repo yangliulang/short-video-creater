@@ -19,9 +19,37 @@ peek.addEventListener("click", () => {
   pass.focus()
 })
 
+const placeholders = { user: "账号", pass: "密码" }
+
+function restoreField(input, placeholder) {
+  input.placeholder = placeholder
+  input.closest(".gate-field").classList.remove("is-shaking")
+}
+
+function markField(input, hint) {
+  input.value = ""
+  input.placeholder = hint
+  const field = input.closest(".gate-field")
+  field.classList.remove("is-shaking")
+  void field.offsetWidth
+  field.classList.add("is-shaking")
+}
+
+user.addEventListener("input", () => restoreField(user, placeholders.user))
+pass.addEventListener("input", () => restoreField(pass, placeholders.pass))
+
 form.addEventListener("submit", (event) => {
   event.preventDefault()
   const name = user.value.trim()
+  const secret = pass.value
+  const account = window.liulangAccount.read()
+  const nameBad = !name || name !== account.username
+  const passBad = secret !== account.password
+  if (nameBad) markField(user, name ? "用户名不对" : "先填写用户名")
+  else restoreField(user, placeholders.user)
+  if (passBad) markField(pass, secret ? "密码不对" : "先填写密码")
+  else restoreField(pass, placeholders.pass)
+  if (nameBad || passBad) return
   try {
     sessionStorage.setItem("liulang-gate", "in")
     if (remember.checked && name) localStorage.setItem("liulang-login-name", name)

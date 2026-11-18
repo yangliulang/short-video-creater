@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <script src="../shell/theme.js"></script>
     <script src="../shell/auth.js"></script>
-    <title>六郎爆款</title>
+    <title>杨六郎Agent</title>
     <link rel="stylesheet" href="../shell/styles.css" />
   </head>
   <body class="home records">
@@ -45,7 +45,7 @@
         <span class="home-new-mark" aria-hidden="true"><img src="../shell/kit/mark-poster.jpg" alt="" /></span>
         <div class="home-new-copy">
           <strong>产品图</strong>
-          <span>把产品素材设计成抖店能上传的主图和详情图。场景和视频可以后补，素材会先放在这里。</span>
+          <span>上传拍好的产品图，或只写产品名。生成能直接上架的主图、口播视频和详情图。</span>
         </div>
         <div class="home-new-actions">
           <button id="open-posters" type="button">打开产品图</button>
@@ -59,11 +59,32 @@
         <h2>项目</h2>
         <button id="open-archive" class="ghost" data-icon="folder" type="button">查看全部</button>
       </div>
-      <div id="projects"></div>
-      <div id="history-empty" class="records-empty" hidden>
-        <span class="records-empty-mark" data-icon="film"></span>
-        <p>还没有项目。
-新建之后会留在这里，并标出它走到哪一步。</p>
+      <div class="project-board">
+        <svg class="board-link-wires" aria-hidden="true"></svg>
+        <section class="project-column" data-side="film">
+          <header>
+            <h2 data-icon="film"><span>短视频</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">已有的短视频创作项目。悬停卡片右边的加号，拖到商品图片上，可以把两边关联起来。</span></button></h2>
+          </header>
+          <div id="projects-films" class="project-list"></div>
+          <div id="films-empty" class="list-empty" hidden>
+            <span class="list-empty-mark" data-icon="film"></span>
+            <p>还没有短视频项目。</p>
+          </div>
+        </section>
+        <section class="project-column" data-side="poster">
+          <header>
+            <h2 data-icon="image"><span>商品图片</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">创建出来的商品图片项目。悬停卡片左边的加号，拖到短视频上，可以把两边关联起来。</span></button></h2>
+          </header>
+          <div id="projects-posters" class="project-list"></div>
+          <div id="posters-empty" class="list-empty" hidden>
+            <span class="list-empty-mark" data-icon="image"></span>
+            <p>还没有商品图片项目。</p>
+          </div>
+        </section>
+        <div class="board-link-actions" hidden>
+          <button class="board-link-merge" type="button" data-icon="folder"><span>合并到一个文件夹</span></button>
+          <button class="board-link-cut" type="button" data-icon="close"><span>裁断</span></button>
+        </div>
       </div>
     </section>
 
@@ -84,6 +105,7 @@
     <script src="../shell/name-dialog.js"></script>
     <script src="../shell/icons.js"></script>
     <script src="../shell/history.js"></script>
+    <script src="../shell/board-links.js"></script>
     <script src="../shell/project-card.js"></script>
     <script src="home.js"></script>
   </body>

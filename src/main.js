@@ -1,5 +1,8 @@
 const path = require("path")
-const { app, protocol, BrowserWindow, session, nativeImage, shell } = require("electron")
+const { app, protocol, BrowserWindow, session, nativeImage, shell, Menu } = require("electron")
+
+const APP_TITLE = "杨六郎Agent"
+const APP_ICON = path.join(__dirname, "..", "build", "icon.png")
 
 function pageProtocol(url) {
   try { return new URL(url).protocol } catch { return "" }
@@ -52,14 +55,68 @@ protocol.registerSchemesAsPrivileged([
 
 app.setName("pianxi")
 
+app.setAboutPanelOptions({
+  applicationName: APP_TITLE,
+  applicationVersion: app.getVersion(),
+  version: app.getVersion(),
+  iconPath: APP_ICON,
+})
+
+function appIcon() {
+  const icon = nativeImage.createFromPath(APP_ICON)
+  return icon.isEmpty() ? null : icon
+}
+
 function applyDockIcon() {
   if (process.platform !== "darwin" || !app.dock) return
-  const icon = nativeImage.createFromPath(path.join(__dirname, "..", "build", "icon.png"))
-  if (!icon.isEmpty()) app.dock.setIcon(icon)
+  const icon = appIcon()
+  if (icon) app.dock.setIcon(icon)
+}
+
+function installAppMenu() {
+  if (process.platform !== "darwin") return
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: APP_TITLE,
+      submenu: [
+        { role: "about", label: `关于${APP_TITLE}` },
+        { type: "separator" },
+        { role: "services", submenu: [] },
+        { type: "separator" },
+        { role: "hide", label: `隐藏${APP_TITLE}` },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit", label: `退出${APP_TITLE}` },
+      ],
+    },
+    {
+      label: "编辑",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { type: "separator" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+    {
+      label: "窗口",
+      submenu: [
+        { role: "minimize" },
+        { role: "zoom" },
+        { type: "separator" },
+        { role: "front" },
+      ],
+    },
+  ]))
 }
 
 app.whenReady().then(() => {
   applyDockIcon()
+  installAppMenu()
   blockOutsideLinks(session.defaultSession)
   registerProtocol()
   registerIpc()

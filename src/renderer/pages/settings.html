@@ -32,6 +32,10 @@
         <strong data-icon="folder">Hypit 路径</strong>
         <span id="hypit-state">本机分析用</span>
       </button>
+      <button class="settings-row" data-panel="account" type="button">
+        <strong data-icon="lock">账号管理</strong>
+        <span id="account-state">杨六郎</span>
+      </button>
     </section>
 
     <section id="settings-key" class="settings-panel" hidden>
@@ -62,6 +66,24 @@
       </label>
       <button id="save-hypit" data-icon="save" type="button">保存</button>
       <span id="hypit-saved" class="settings-saved"></span>
+    </section>
+
+    <section id="settings-account" class="settings-panel" hidden>
+      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <label>
+        <span class="field-title">用户名</span>
+        <input id="account-user" type="text" autocomplete="username" spellcheck="false" />
+      </label>
+      <label>
+        <span class="field-title">新密码</span>
+        <input id="account-pass" type="password" autocomplete="new-password" spellcheck="false" placeholder="不改就留空" />
+      </label>
+      <label>
+        <span class="field-title">再输入一次新密码</span>
+        <input id="account-pass-again" type="password" autocomplete="new-password" spellcheck="false" placeholder="不改就留空" />
+      </label>
+      <button id="save-account" data-icon="save" type="button">保存</button>
+      <span id="account-saved" class="settings-saved"></span>
     </section>
 
     <section id="settings-cast" class="settings-panel" hidden>

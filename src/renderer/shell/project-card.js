@@ -24,6 +24,16 @@ function sameDay(ms, offset) {
 }
 
 async function openEditor(project, reportError) {
+  if (project.poster) {
+    try {
+      await window.pianxi.openPoster(project.id)
+    } catch (error) {
+      if (reportError) reportError(error.message || "这个商品图没有打开。")
+      return
+    }
+    location.assign(pageHref("posters"))
+    return
+  }
   if (project.blank && !String(project.name || "").trim()) {
     const name = await askProjectName()
     if (!name) return
@@ -161,9 +171,100 @@ async function removeProject(project, button, reportError) {
   }
 }
 
+function titleEditor(project, title, reportError) {
+  const row = document.createElement("span")
+  row.className = "project-name"
+  const pencil = document.createElement("button")
+  pencil.type = "button"
+  pencil.className = "project-name-edit"
+  pencil.dataset.icon = "pencil"
+  pencil.setAttribute("aria-label", "改名字")
+  const input = document.createElement("input")
+  input.className = "project-name-input"
+  input.maxLength = 80
+  input.hidden = true
+  input.setAttribute("aria-label", "项目名称")
+  row.append(title, pencil, input)
+  mountIcons(pencil)
+
+  let editing = false
+  let saving = false
+  function begin() {
+    if (editing || saving) return
+    editing = true
+    input.value = title.textContent
+    input.hidden = false
+    row.classList.add("is-editing")
+    input.focus()
+    input.select()
+  }
+  function closeField() {
+    editing = false
+    row.classList.remove("is-editing")
+    input.hidden = true
+  }
+  async function commit() {
+    if (!editing || saving) return
+    const next = input.value.trim().slice(0, 80)
+    const previous = title.textContent
+    closeField()
+    if (!next) {
+      title.textContent = previous
+      if (reportError) reportError("名字不能空着。")
+      return
+    }
+    if (next === previous) return
+    title.textContent = next
+    saving = true
+    try {
+      const saved = await window.pianxi.renameJob(project.id, next)
+      const name = saved || next
+      title.textContent = name
+      project.title = name
+      project.name = name
+    } catch (error) {
+      title.textContent = previous
+      if (reportError) reportError(error.message || "名字没有记下。")
+    } finally {
+      saving = false
+    }
+  }
+  function cancel() {
+    closeField()
+    input.value = title.textContent
+    input.blur()
+  }
+  title.addEventListener("click", begin)
+  pencil.addEventListener("click", (event) => {
+    event.preventDefault()
+    begin()
+  })
+  input.addEventListener("blur", () => { commit() })
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      input.blur()
+    } else if (event.key === "Escape") {
+      event.preventDefault()
+      cancel()
+    }
+  })
+  return row
+}
+
 function renderProject(project, reportError) {
   const card = document.createElement("article")
-  card.className = "project"
+  card.className = "project board-link-card"
+  card.dataset.linkSide = project.poster ? "poster" : "film"
+  card.dataset.linkKey = project.id || ""
+  const port = document.createElement("button")
+  port.type = "button"
+  port.className = "board-link-port"
+  port.setAttribute("aria-label", "拖到另一边关联")
+  const portMark = document.createElement("span")
+  portMark.dataset.icon = "plus"
+  port.append(portMark)
+  card.append(port)
   const open = document.createElement("div")
   open.className = "project-open"
   if (project.frame) {
@@ -183,9 +284,9 @@ function renderProject(project, reportError) {
     const icon = document.createElement("span")
     icon.dataset.icon = "film"
     blank.append(icon)
-    if (project.blank) {
+    if (project.poster || project.blank) {
       const label = document.createElement("em")
-      label.textContent = "从零"
+      label.textContent = project.poster ? "店铺图" : "从零"
       blank.append(label)
     }
     mountIcons(blank)
@@ -197,7 +298,8 @@ function renderProject(project, reportError) {
   title.textContent = project.title
   const meta = document.createElement("em")
   const pieces = []
-  if (project.blank) pieces.push(project.lines ? `${project.lines} 段口播` : "还没有口播")
+  if (project.poster) pieces.push("店铺图")
+  else if (project.blank) pieces.push(project.lines ? `${project.lines} 段口播` : "还没有口播")
   else {
     pieces.push(clock(project.duration))
     if (project.lines) pieces.push(`${project.lines} 段口播`)
@@ -205,7 +307,8 @@ function renderProject(project, reportError) {
   meta.textContent = pieces.join(" · ")
   const state = document.createElement("small")
   const current = project.stage && project.stage.current
-  state.textContent = `${when(project.updated)} · ${current === "已完成" ? "视频已经生成" : `进行到：${current || "分析成片"}`}`
+  const progress = current === "已完成" ? "视频已经生成" : current === "已保存" ? "店铺图已经保存" : `进行到：${current || "分析成片"}`
+  state.textContent = `${when(project.updated)} · ${progress}`
   const steps = document.createElement("ol")
   steps.className = "project-steps"
   for (const step of (project.stage && project.stage.steps) || []) {
@@ -219,7 +322,7 @@ function renderProject(project, reportError) {
     item.append(node, label)
     steps.append(item)
   }
-  text.append(title, meta, state, steps)
+  text.append(titleEditor(project, title, reportError), meta, state, steps)
   open.append(text)
 
   const actions = document.createElement("div")
@@ -235,7 +338,7 @@ function renderProject(project, reportError) {
   edit.type = "button"
   edit.className = "project-edit"
   edit.dataset.icon = "pencil"
-  edit.textContent = "进入编辑"
+  edit.textContent = project.poster ? "编辑" : "进入编辑"
   mountIcons(edit)
   edit.addEventListener("click", () => openEditor(project, reportError))
   const remove = document.createElement("button")
@@ -246,7 +349,24 @@ function renderProject(project, reportError) {
   mountIcons(remove)
   remove.addEventListener("click", () => removeProject(project, remove, reportError))
   if (!project.blank) actions.append(analysis)
+  if (project.poster) {
+    const folder = document.createElement("button")
+    folder.type = "button"
+    folder.className = "project-edit"
+    folder.dataset.icon = "folder"
+    folder.textContent = "打开文件夹"
+    mountIcons(folder)
+    folder.addEventListener("click", () => {
+      window.pianxi.revealPoster(project.id).then((error) => {
+        if (error && reportError) reportError(String(error))
+      }).catch((error) => {
+        if (reportError) reportError(error.message || "文件夹没有打开。")
+      })
+    })
+    actions.append(folder)
+  }
   actions.append(edit, remove)
   card.append(open, actions)
+  if (typeof mountIcons === "function") mountIcons(port)
   return card
 }

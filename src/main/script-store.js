@@ -14,6 +14,15 @@ function readDraft(dir) {
   }
 }
 
+function castTier(value) {
+  return value === "1K" || value === "1.5K" || value === "2K" ? value : "2K"
+}
+
+function castCount(value) {
+  const count = Number(value)
+  return count === 2 || count === 3 || count === 4 ? count : 1
+}
+
 function presentGallery(dir, item) {
   const images = []
   const seen = new Set()
@@ -38,7 +47,9 @@ function presentProducts(dir, list) {
       name: String(item && item.name || ""),
       note: String(item && item.note || ""),
       gender: "",
-      ratio: item && item.ratio === "16:9" ? "16:9" : "9:16",
+      ratio: item && (item.ratio === "16:9" || item.ratio === "1:1") ? item.ratio : "9:16",
+      tier: castTier(item && item.tier),
+      count: castCount(item && item.count),
       image: gallery.image,
       images: gallery.images,
     }
@@ -53,7 +64,9 @@ function presentCast(dir, list) {
       name: String(item.name || ""),
       note: String(item.note || ""),
       gender: item.gender === "男" || item.gender === "女" ? item.gender : "",
-      ratio: item.ratio === "16:9" ? "16:9" : "9:16",
+      ratio: item.ratio === "16:9" || item.ratio === "1:1" ? item.ratio : "9:16",
+      tier: castTier(item.tier),
+      count: castCount(item.count),
       image: gallery.image,
       images: gallery.images,
     }
@@ -231,7 +244,9 @@ function packScript(dir, incoming) {
       name: cleanText(item && item.name, 80),
       note: cleanText(item && item.note, 800),
       gender: item && (item.gender === "男" || item.gender === "女") ? item.gender : "",
-      ratio: item && item.ratio === "16:9" ? "16:9" : "",
+      ratio: item && (item.ratio === "16:9" || item.ratio === "1:1") ? item.ratio : "",
+      tier: castTier(item && item.tier),
+      count: castCount(item && item.count),
       image: gallery.image,
       images: gallery.images,
     }
@@ -245,7 +260,16 @@ function packScript(dir, incoming) {
       const name = cleanText(item && item.name, 80)
       const note = cleanText(item && item.note, 800)
       if (!gallery.image && !gallery.images.length && !name && !note) return null
-      return { id, name, note, ratio: item && item.ratio === "16:9" ? "16:9" : "", image: gallery.image, images: gallery.images }
+      return {
+        id,
+        name,
+        note,
+        ratio: item && (item.ratio === "16:9" || item.ratio === "1:1") ? item.ratio : "",
+        tier: castTier(item && item.tier),
+        count: castCount(item && item.count),
+        image: gallery.image,
+        images: gallery.images,
+      }
     }).filter(Boolean),
     segments: (Array.isArray(source.segments) ? source.segments : []).slice(0, 80).map((item, index) => ({
       id: segmentKey(item, index),

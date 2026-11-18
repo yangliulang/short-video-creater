@@ -44,16 +44,59 @@ function writeTasks(tasks) {
   writeStore(tasks, readStore().dismissed)
 }
 
-function dropFilmTask(id) {
-  const store = readStore()
-  const item = store.tasks.find((task) => task.id === id)
-  if (!item) return store.tasks
-  const dismissed = store.dismissed.slice()
+function dismissTask(item, dismissed) {
   dismissed.unshift(item.id)
   if (item.video) dismissed.unshift(path.resolve(item.video))
   if (item.jobId) dismissed.unshift(path.resolve(jobsRoot(), item.jobId, "films", `${item.id}.mp4`))
-  writeStore(store.tasks.filter((task) => task.id !== id), dismissed)
+}
+
+function dropFilmTask(id) {
+  return dropFilmTasks([id])
+}
+
+function dropFilmTasks(ids) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((item) => String(item || "")).filter(Boolean))
+  if (!wanted.size) return readTasks()
+  const store = readStore()
+  const dismissed = store.dismissed.slice()
+  const kept = []
+  for (const item of store.tasks) {
+    if (!wanted.has(item.id)) {
+      kept.push(item)
+      continue
+    }
+    dismissTask(item, dismissed)
+  }
+  writeStore(kept, dismissed)
   return readTasks()
+}
+
+function taskBelongsToJob(item, jobId) {
+  return item.jobId === jobId || item.groupKey === jobId || String(item.groupKey || "").includes(`/${jobId}/`)
+}
+
+function dismissPosterTask(jobId) {
+  const id = String(jobId || "")
+  if (!id) return readTasks()
+  const store = readStore()
+  const dismissed = store.dismissed.slice()
+  dismissed.unshift(`poster-task:${id}`)
+  const kept = []
+  for (const item of store.tasks) {
+    if (!taskBelongsToJob(item, id)) {
+      kept.push(item)
+      continue
+    }
+    dismissTask(item, dismissed)
+  }
+  writeStore(kept, dismissed)
+  return readTasks()
+}
+
+function hiddenPosterTasks() {
+  return readStore().dismissed
+    .map((item) => item.startsWith("poster-task:") ? item.slice("poster-task:".length) : "")
+    .filter(Boolean)
 }
 
 function beginFilmTask(input) {
@@ -152,6 +195,7 @@ function jobRecords() {
     if (!fs.existsSync(films)) continue
     let record = {}
     try { record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")) } catch { record = {} }
+    if (record.poster) continue
     records.push({
       dir,
       films,
@@ -187,9 +231,15 @@ function publishFilm(file, folderLabel, fileLabel) {
   fs.mkdirSync(dir, { recursive: true })
   const dest = path.join(dir, filmFileName(fileLabel, source))
   if (path.resolve(dest) === source) return dir
-  if (!fs.existsSync(dest)) {
-    try { fs.linkSync(source, dest) } catch { fs.copyFileSync(source, dest) }
+  if (fs.existsSync(dest)) {
+    try {
+      const left = fs.statSync(source)
+      const right = fs.statSync(dest)
+      if (left.dev === right.dev && left.ino === right.ino) return dir
+    } catch { /* 对不上就换成新的这一版 */ }
+    fs.rmSync(dest, { force: true })
   }
+  try { fs.linkSync(source, dest) } catch { fs.copyFileSync(source, dest) }
   return dir
 }
 
@@ -291,4 +341,4 @@ function adoptFinishedFilms() {
   return readTasks()
 }
 
-module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, dropFilmTask, publishFinishedFilm, openGroupFilms }
+module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, publishFinishedFilm, openGroupFilms }

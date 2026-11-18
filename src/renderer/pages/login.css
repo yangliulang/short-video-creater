@@ -58,18 +58,19 @@ body.login::before { display: none; }
 .gate-brand {
   position: fixed;
   z-index: 5;
-  top: 22px;
-  left: 28px;
+  top: 16px;
+  left: 78px;
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 0;
+  -webkit-app-region: drag;
 }
 
 .gate-brand strong {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
 }
 
 .gate-story h1 {
@@ -265,6 +266,18 @@ body.login::before { display: none; }
 
 .gate-field input::placeholder { color: #6d7688; }
 
+.gate-field.is-shaking {
+  animation: gate-shake 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gate-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
 #gate-peek {
   width: 28px;
   height: 28px;
@@ -308,6 +321,8 @@ body.login::before { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .gate-field.is-shaking { animation: none; }
+
   .gate-art svg,
   .film-holes,
   .play-mark,

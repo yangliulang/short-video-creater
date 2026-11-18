@@ -14,15 +14,72 @@
         <span class="page-title-icon" data-icon="list"></span>
         <h1>任务</h1>
         <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-          <span class="page-tip-text">同一个原片生成的成片放在一组里。点左边的原片可以查看这条片子。展开后，无字幕和有字幕的成片在右侧，点一下也能看。</span>
+          <span class="page-tip-text">左边是短视频创作的生成任务，右边是商品图创作。短视频回来之后会先停下来校对字幕，确认后才合成。</span>
         </button>
       </div>
     </div>
-    <div id="task-empty" class="list-empty">
-      <span class="list-empty-mark" data-icon="list"></span>
-      <p>还没有生成任务。在口播编辑里确认生成之后，会列在这里。</p>
+    <div class="task-board">
+      <svg id="task-link-wires" class="task-link-wires" aria-hidden="true"></svg>
+      <section class="task-column" data-side="film">
+        <header>
+          <h2 data-icon="film"><span>短视频创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">口播和成片任务。悬停卡片右边的加号，拖到商品图上，可以把两边关联起来。</span></button></h2>
+        </header>
+        <div id="task-list" class="task-list" hidden></div>
+        <div id="task-empty" class="list-empty">
+          <span class="list-empty-mark" data-icon="film"></span>
+          <p>还没有短视频任务。在口播编辑里确认生成之后，会列在这里。</p>
+        </div>
+      </section>
+      <section class="task-column" data-side="poster">
+        <header>
+          <h2 data-icon="image"><span>商品图创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">店铺图和带货视频任务。悬停卡片左边的加号，拖到短视频上，可以把两边关联起来。</span></button></h2>
+        </header>
+        <div id="poster-task-list" class="task-list" hidden></div>
+        <div id="poster-task-empty" class="list-empty">
+          <span class="list-empty-mark" data-icon="image"></span>
+          <p>还没有商品图任务。在产品图里生成之后，会列在这里。</p>
+        </div>
+      </section>
+      <div id="task-link-actions" class="task-link-actions" hidden>
+        <button id="task-link-merge" class="task-link-merge" type="button" data-icon="folder"><span>合并到一个文件夹</span></button>
+        <button id="task-link-cut" class="task-link-cut" type="button" data-icon="close"><span>裁断</span></button>
+      </div>
     </div>
-    <div id="task-list" hidden></div>
+    <div id="sub-review" hidden>
+      <div class="sub-review-card" role="dialog" aria-modal="true" aria-labelledby="sub-review-title">
+        <header class="sub-review-head">
+          <h2 id="sub-review-title" data-icon="pencil">合成字幕</h2>
+          <button id="sub-review-close" class="ghost" type="button">关闭</button>
+        </header>
+        <div class="sub-review-body">
+        <div id="sub-review-read" class="sub-review-read">
+          <div class="sub-review-stage">
+            <video id="sub-review-video" playsinline muted></video>
+            <p id="sub-review-sample" class="sub-review-caption"></p>
+          </div>
+          <div class="sub-review-lines">
+            <div id="sub-review-fields"></div>
+            <div id="sub-review-empty" class="list-empty" hidden>
+              <span class="list-empty-mark" data-icon="pencil"></span>
+              <p>这条片子没有找到要校对的字幕。</p>
+            </div>
+          </div>
+        </div>
+        <div id="sub-review-options" class="sub-review-options">
+          <h3>字幕预设</h3>
+          <div id="sub-review-looks" class="sub-review-looks"></div>
+        </div>
+        </div>
+        <div class="sub-review-foot">
+          <p id="sub-review-note">选一套预设。鼠标停在预设上，可以改颜色、描边和阴影。有阴影时可以拉远近，画面会跟着变。确认后才合成。</p>
+          <div class="sub-review-actions">
+            <button id="sub-review-stay" class="ghost" type="button">先留着</button>
+            <button id="sub-review-strip" class="ghost" type="button">去掉标点</button>
+            <button id="sub-review-burn" type="button">确认合成</button>
+          </div>
+        </div>
+      </div>
+    </div>
     <div id="task-player" hidden>
       <button id="task-player-close" data-icon="close" type="button">关闭</button>
       <div id="task-player-card">

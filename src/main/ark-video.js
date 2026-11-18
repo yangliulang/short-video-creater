@@ -3,7 +3,7 @@ const path = require("path")
 const { readSettings } = require("./settings-store")
 const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
 const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm } = require("./film-tasks")
-const { burnSubtitles, makePlayable } = require("./burn-subs")
+const { burnSubtitles, speechLines, makePlayable, resolveLook } = require("./burn-subs")
 const { allowSource } = require("./protocol")
 const { trackRemote } = require("./remote-log")
 
@@ -242,7 +242,9 @@ function jobMeta(dir) {
 function mediaUrl(file) {
   const resolved = path.resolve(String(file || ""))
   if (!file || !fs.existsSync(resolved)) return ""
-  return `pianxi://frame/?path=${encodeURIComponent(resolved)}`
+  let stamp = 0
+  try { stamp = Math.round(fs.statSync(resolved).mtimeMs) } catch { stamp = 0 }
+  return `pianxi://frame/?path=${encodeURIComponent(resolved)}&v=${stamp}`
 }
 
 function openingStill(task) {
@@ -263,6 +265,7 @@ function previewOf(prompt) {
 }
 
 function presentTask(task) {
+  const look = resolveLook(task)
   return {
     id: task.id,
     name: task.name,
@@ -278,6 +281,18 @@ function presentTask(task) {
     sourceStill: openingStill(task),
     plainUrl: mediaUrl(task.plain),
     videoUrl: mediaUrl(task.video),
+    lines: Array.isArray(task.lines) && task.lines.length
+      ? task.lines.map((line) => String(line || ""))
+      : ((task.status === "review" || task.video) ? speechLines(task.prompt) : []),
+    look: look.look,
+    preset: look.preset,
+    font: look.font.id,
+    color: look.color.id,
+    stroke: look.stroke.id,
+    shadow: Boolean(look.shadow),
+    depth: look.depth,
+    size: look.size.id,
+    jobId: String(task.jobId || ""),
     groupKey: String(task.source || task.jobId || task.id),
     phase: task.phase || (task.status === "succeeded" ? "shown" : "model"),
   }
@@ -313,21 +328,16 @@ async function storeFinishedFilm(task, videoUrl) {
   try {
     const fresh = filmTask(task.id)
     if (!fresh || fresh.video) return fresh
+    if (fresh.status === "review" && fresh.plain && fs.existsSync(fresh.plain)) return fresh
     const dir = resolveJob(fresh.jobId)
     if (!dir) throw new Error("找不到这次分析")
     let plain = fresh.plain && fs.existsSync(fresh.plain) ? fresh.plain : ""
     if (!plain) plain = await downloadPlain(dir, fresh.id, videoUrl)
-    updateFilmTask(fresh.id, { plain, status: "subtitling", phase: "subs", label: "正在合成字幕" })
-    const films = path.join(dir, "films")
-    fs.mkdirSync(films, { recursive: true })
-    const dest = path.join(films, `${fresh.id}.mp4`)
-    burnSubtitles({ source: plain, dest, prompt: fresh.prompt })
-    publishFinishedFilm(dest, fresh)
     return updateFilmTask(fresh.id, {
-      status: "succeeded",
-      phase: "done",
-      label: "生成好了",
-      video: dest,
+      plain,
+      status: "review",
+      phase: "review",
+      label: "等你校对字幕",
     })
   } catch (error) {
     const current = filmTask(task.id)
@@ -358,14 +368,90 @@ function remoteFailure(task) {
   return "没有生成"
 }
 
+async function confirmSubtitles(id, input, onStatus) {
+  const task = filmTask(id)
+  if (!task || !task.plain || !fs.existsSync(task.plain)) throw new Error("原片还没有准备好。")
+  if (savingFilms.has(task.id)) throw new Error("这条字幕正在合成。")
+  const lines = (Array.isArray(input && input.lines) ? input.lines : [])
+    .map((line) => String(line || "").trim())
+    .filter(Boolean)
+    .slice(0, 40)
+  if (!lines.length) throw new Error("先留下要印上去的字。")
+  const look = resolveLook(input)
+  const dir = resolveJob(task.jobId)
+  if (!dir) throw new Error("找不到这次分析")
+  savingFilms.add(task.id)
+  updateFilmTask(task.id, {
+    lines,
+    look: look.look,
+    preset: look.preset,
+    font: look.font.id,
+    color: look.color.id,
+    stroke: look.stroke.id,
+    shadow: Boolean(look.shadow),
+    depth: look.depth,
+    size: look.size.id,
+    status: "subtitling",
+    phase: "subs",
+    label: "正在合成字幕",
+  })
+  const report = (status) => {
+    if (typeof onStatus === "function") onStatus({ id: task.id, ...status })
+  }
+  try {
+    let record = {}
+    try { record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")) } catch { record = {} }
+    const poster = Boolean(record.poster)
+    const dest = poster
+      ? require("./poster-board").posterMainVideoPath(dir)
+      : path.join(dir, "films", `${task.id}.mp4`)
+    fs.mkdirSync(path.dirname(dest), { recursive: true })
+    report({ ratio: 0.04, label: "正在准备原片" })
+    await burnSubtitles({
+      source: task.plain,
+      dest,
+      lines,
+      look: look.look,
+      preset: look.preset,
+      font: look.font.id,
+      color: look.color.id,
+      stroke: look.stroke.id,
+      shadow: Boolean(look.shadow),
+      depth: look.depth,
+      size: look.size.id,
+      onProgress: report,
+    })
+    if (poster) require("./poster-board").dropPosterFilmCopy(dir, task.video)
+    else publishFinishedFilm(dest, task)
+    return presentTask(updateFilmTask(task.id, {
+      status: "succeeded",
+      phase: "done",
+      label: "生成好了",
+      video: dest,
+    }))
+  } catch (error) {
+    updateFilmTask(task.id, {
+      status: "review",
+      phase: "review",
+      label: error && error.message ? error.message : "字幕没有印上。可以再试一次。",
+    })
+    throw error
+  } finally {
+    savingFilms.delete(task.id)
+  }
+}
+
 async function refreshFilmTasks() {
   adoptFinishedFilms()
   const key = readSettings().arkKey.trim()
   if (key) {
     for (const task of readTasks()) {
       if (!task.remoteId || task.video) continue
-      if (task.status === "subtitling" && task.plain && fs.existsSync(task.plain)) {
-        try { await storeFinishedFilm(task, "") } catch { /* 字幕这一轮没印上，列表仍显示这一步 */ }
+      if (task.status === "review") continue
+      if (task.status === "subtitling") {
+        if (!savingFilms.has(task.id)) {
+          updateFilmTask(task.id, { status: "review", phase: "review", label: "等你校对字幕" })
+        }
         continue
       }
       if (["failed", "expired", "cancelled"].includes(task.status)) continue
@@ -476,6 +562,18 @@ async function generateFilm(id, input, onStatus) {
       }
     })
     const savedTask = await storeFinishedFilm(filmTask(localId), done && done.content && done.content.video_url)
+    if (savedTask && savedTask.status === "review") {
+      const quote = quoteFilm(ratio, seconds, resolution)
+      patch({
+        status: 200,
+        detail: "原片已保存，等你校对字幕",
+        yuan: quote.yuan,
+        basis: "按时长",
+        billNote: `${seconds} 秒 · ${resolution}`,
+        file: savedTask.plain,
+      })
+      return { id: localId, review: true }
+    }
     if (!savedTask || !savedTask.video) throw new Error("视频生成了，但没有存下来。可以再试一次。")
     const quote = quoteFilm(ratio, seconds, resolution)
     patch({
@@ -490,11 +588,11 @@ async function generateFilm(id, input, onStatus) {
     })
   } catch (error) {
     const current = filmTask(localId)
-    if (current && !current.video && current.status !== "succeeded" && current.status !== "failed") {
+    if (current && !current.video && current.status !== "succeeded" && current.status !== "failed" && current.status !== "review") {
       updateFilmTask(localId, { status: "failed", phase: "model", label: error && error.message ? error.message : "没有生成" })
     }
     throw error
   }
 }
 
-module.exports = { generateFilm, estimateFilm, refreshFilmTasks }
+module.exports = { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles }

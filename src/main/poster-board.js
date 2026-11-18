@@ -1,0 +1,1979 @@
+const fs = require("fs")
+const os = require("os")
+const path = require("path")
+const { execFileSync } = require("child_process")
+const { app } = require("electron")
+const { presentImage, fileInside, jobsRoot, frameUrl, resolveJob } = require("./files")
+const { allowSource } = require("./protocol")
+const { generateStill } = require("./ark-images")
+const { createBlankJob, saveScript } = require("./script-store")
+const { renameJob } = require("./job-store")
+const { generateFilm, refreshFilmTasks } = require("./ark-video")
+const { readTasks, updateFilmTask } = require("./film-tasks")
+const { speechLines } = require("./burn-subs")
+const { readSettings } = require("./settings-store")
+const { trackRemote } = require("./remote-log")
+const { textCharge } = require("./bill")
+
+const PROMPT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
+const PROMPT_MODEL = "doubao-seed-2-0-pro-260215"
+const MAIN_SIZE = "1440x1440"
+const DETAIL_SIZE = "1152x2048"
+
+const MAINS = [
+  { id: "white", title: "白底主图", angle: "正面平视", line: "正方形商品主图。纯白背景，商品居中、完整、清楚。", place: "这张保持白底，不要加场景和人物。" },
+  { id: "front", title: "正面", angle: "正面微微俯视", line: "正方形商品主图。看清正面的完整造型。", place: "参考图只是单张产品，给它配一个家里适合使用的角落，自然光。" },
+  { id: "angle", title: "角度", angle: "45 度侧面", line: "正方形商品主图。从这个侧面看清结构和轮廓。", place: "参考图只是单张产品，给它配一个户外或窗边的合适场景。" },
+  { id: "scene", title: "场景", angle: "使用时的中景", line: "正方形商品主图。产品在被使用，仍然是画面中心。", place: "加上一个和这件产品相称的人做摆拍，人物正在使用或展示它，不要挡住产品。" },
+  { id: "point", title: "卖点", angle: "略低的特写", line: "正方形商品主图。突出最主要的一个卖点。", place: "加上一双手做摆拍，让人看清产品怎么拿、怎么用。" },
+]
+
+const DETAILS = [
+  { id: "hero", title: "首屏卖点", angle: "正面居中", line: "竖版详情首屏。产品是主角，像抖店详情第一屏。", place: "参考图只是单张产品，放进一个干净、适合它的陈列场景。" },
+  { id: "angles", title: "多角度", angle: "正面和侧面各一", line: "竖版详情。同一件产品的正面、侧面放在一张图里。", place: "背景保持干净，把角度写清楚，不要再堆一个复杂场景。" },
+  { id: "close", title: "细节", angle: "局部特写", line: "竖版详情。放大材质或关键局部。", place: "特写周围可以带一点使用时的环境，不要把产品拍丢。" },
+  { id: "size", title: "尺寸", angle: "正面带参照", line: "竖版详情。表现产品的大小和比例。", place: "旁边放一个能对比大小的人或日常物品，方便看尺寸。" },
+  { id: "place", title: "使用场景", angle: "环境中的全身或全貌", line: "竖版详情。让人看懂它用在什么地方。", place: "按这件产品随机选一个合适的生活场景放进去，不要用纯白底。" },
+  { id: "care", title: "养护", angle: "使用中的近景", line: "竖版详情。表现怎么使用、怎么照料。", place: "加上一个相称的人，摆出正在使用或整理它的姿势。" },
+  { id: "pack", title: "包装配件", angle: "俯拍", line: "竖版详情。展示包装和能从照片里看出来的配件。看不出来就只画包装，不要编造赠品。", place: "放在桌面上俯拍，像开箱摆拍。" },
+  { id: "spec", title: "参数", angle: "正面偏一侧", line: "竖版详情。一边是产品，一边是能确定的特点。不确定的参数不要写死。", place: "背景干净，把版面留给花体字说明。" },
+  { id: "crop", title: "细节截取", angle: "随机裁切局部", line: "竖版详情。从产品上随机截取一两处最有辨识度的局部放大来看，像从原图裁出来的细节。", place: "只留局部特写，不要整株或整件入画，背景干净。" },
+  { id: "roots", title: "根系", angle: "根部或球根特写", line: "竖版详情。根据产品图推断并画出它的根系、球根或根部结构，让人看清底下长什么样。", place: "如果是球根或盆栽植物就画球根和根系；如果不是植物，就画底部结构或内部骨架，不要编造不存在的器官。" },
+  { id: "pot", title: "上盆过程", angle: "分步近景", line: "竖版详情。表现怎么放进花盆或怎么安置到位，可以分一两步。", place: "如果是盆栽植物就画上盆、覆土、摆正；如果不是植物，就画安装、摆放或装进容器的过程。" },
+  { id: "scenes", title: "场景合集", angle: "多场景拼贴", line: "竖版详情。把这件产品摆放在客厅、窗边、书桌、阳台、玄关等不同位置的样子，收进同一张图里，做成一张整体的场景合集。", place: "像海报拼贴或分格合集：每个格子里是同一件产品放在不同生活位置，版式统一、好看，产品始终能认出是同一件，不要散成互不相关的拼图。" },
+]
+
+function posterRoot() {
+  const dir = path.join(app.getPath("userData"), "posters")
+  fs.mkdirSync(path.join(dir, "refs"), { recursive: true })
+  return dir
+}
+
+function emptyBoard() {
+  return {
+    name: "",
+    brief: "",
+    files: [],
+    sources: [],
+    mains: [],
+    details: [],
+    speech: "",
+    videoJobId: "",
+    videoTaskId: "",
+    projectId: "",
+    savedAt: "",
+    versions: [],
+    versionId: "",
+    edits: {},
+    run: null,
+    lock: null,
+  }
+}
+
+function editKey(group, id) {
+  const key = group === "details" ? "details" : "mains"
+  return `${key}:${String(id || "").trim()}`
+}
+
+function normalizeEdits(map) {
+  if (!map || typeof map !== "object") return {}
+  const next = {}
+  for (const [key, list] of Object.entries(map)) {
+    if (!/^(mains|details):[^\s]+$/.test(String(key || ""))) continue
+    next[key] = (Array.isArray(list) ? list : []).map((item, index) => {
+      if (!item || typeof item !== "object") return null
+      const pathValue = String(item.path || "").trim()
+      if (!pathValue) return null
+      return {
+        id: String(item.id || "").trim() || `e-${index + 1}`,
+        at: String(item.at || ""),
+        note: String(item.note || "").slice(0, 200),
+        title: String(item.title || "").slice(0, 40),
+        path: pathValue,
+      }
+    }).filter(Boolean).slice(-8)
+  }
+  return next
+}
+
+function presentEdits(board) {
+  const dir = posterRoot()
+  const out = {}
+  for (const [key, list] of Object.entries(normalizeEdits(board && board.edits))) {
+    const shown = list.map((item) => {
+      const image = shownImage(dir, item.path)
+      if (!image) return null
+      return {
+        id: item.id,
+        at: item.at,
+        note: item.note,
+        title: item.title,
+        path: image.path,
+        url: image.url,
+      }
+    }).filter(Boolean)
+    if (shown.length) out[key] = shown
+  }
+  return out
+}
+
+function pushSlotEdit(board, group, id, entry) {
+  const key = editKey(group, id)
+  board.edits = normalizeEdits(board.edits)
+  const list = board.edits[key] || []
+  list.push({
+    id: `e-${Date.now().toString(36)}`,
+    at: new Date().toISOString(),
+    note: String(entry && entry.note || "").slice(0, 200),
+    title: String(entry && entry.title || "").slice(0, 40),
+    path: String(entry && entry.path || "").trim(),
+  })
+  board.edits[key] = list.filter((item) => item.path).slice(-8)
+  return board
+}
+
+function normalizePathList(list, limit) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => String(item || "").trim())
+    .filter(Boolean)
+    .slice(0, Math.max(1, Number(limit) || 2))
+}
+
+function normalizeLock(lock) {
+  if (!lock || typeof lock !== "object") return null
+  const product = normalizePathList(lock.product, 2)
+  const pot = normalizePathList(lock.pot, 2)
+  if (!product.length && !pot.length) return null
+  return { product, pot }
+}
+
+function presentLock(lock) {
+  const next = normalizeLock(lock)
+  if (!next) return null
+  const dir = posterRoot()
+  return {
+    product: next.product.map((rel) => shownImage(dir, rel)).filter(Boolean),
+    pot: next.pot.map((rel) => shownImage(dir, rel)).filter(Boolean),
+  }
+}
+
+function lockKind(value) {
+  return value === "pot" ? "pot" : "product"
+}
+
+function ensureLock(board) {
+  board.lock = normalizeLock(board.lock) || { product: [], pot: [] }
+  if (!Array.isArray(board.lock.product)) board.lock.product = []
+  if (!Array.isArray(board.lock.pot)) board.lock.pot = []
+  return board.lock
+}
+
+function importLockImages(kind, filePaths) {
+  const board = readBoard()
+  const slot = lockKind(kind)
+  const lock = ensureLock(board)
+  const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"])
+  const list = Array.isArray(filePaths) ? filePaths : []
+  let added = 0
+  list.forEach((file, index) => {
+    if (lock[slot].length >= 2) return
+    const source = path.resolve(String(file || ""))
+    const ext = path.extname(source).toLowerCase()
+    if (!allowed.has(ext)) return
+    if (!fs.existsSync(source) || !fs.statSync(source).isFile()) return
+    allowSource(source)
+    const dest = path.join(posterRoot(), "refs", `lock-${slot}-${Date.now().toString(36)}-${index}${ext}`)
+    fs.copyFileSync(source, dest)
+    allowSource(dest)
+    const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+    if (!image) return
+    lock[slot].push(image.path)
+    added += 1
+  })
+  if (!added && list.length) throw new Error(slot === "pot" ? "只能放入花盆或规格图片。" : "只能放入产品锁定图。")
+  board.lock = normalizeLock(lock)
+  return presentBoard(writeBoard(board))
+}
+
+function saveLockCrop(kind, payload) {
+  const board = readBoard()
+  const slot = lockKind(kind)
+  const lock = ensureLock(board)
+  if (lock[slot].length >= 2) throw new Error(slot === "pot" ? "花盆规格最多 2 张。" : "产品锁定最多 2 张。")
+  const dataUrl = String(payload && payload.dataUrl || "")
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i)
+  if (!match) throw new Error("裁切结果没有存下来。可以再框一次。")
+  const ext = match[1].toLowerCase() === "jpg" || match[1].toLowerCase() === "jpeg" ? ".jpg" : `.${match[1].toLowerCase()}`
+  const bytes = Buffer.from(match[2], "base64")
+  if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error("裁切结果太大了。缩小框选范围再试。")
+  const dest = path.join(posterRoot(), "refs", `lock-${slot}-crop-${Date.now().toString(36)}${ext}`)
+  fs.writeFileSync(dest, bytes)
+  allowSource(dest)
+  const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+  if (!image) throw new Error("裁切结果没有存下来。可以再框一次。")
+  lock[slot].push(image.path)
+  board.lock = normalizeLock(lock)
+  return presentBoard(writeBoard(board))
+}
+
+function dropLockImage(kind, rel) {
+  const board = readBoard()
+  const slot = lockKind(kind)
+  const lock = ensureLock(board)
+  const target = String(rel || "")
+  lock[slot] = lock[slot].filter((item) => item !== target)
+  const file = fileInside(posterRoot(), target)
+  if (file && String(path.basename(file)).startsWith("lock-")) {
+    try { fs.unlinkSync(file) } catch { /* 列表里先拿掉 */ }
+  }
+  board.lock = normalizeLock(lock)
+  return presentBoard(writeBoard(board))
+}
+
+function normalizeRun(run) {
+  if (!run || typeof run !== "object") return null
+  return {
+    active: Boolean(run.active),
+    withVideo: Boolean(run.withVideo),
+    personIds: (Array.isArray(run.personIds) ? run.personIds : []).map((item) => String(item || "")).filter(Boolean).slice(0, 40),
+    nameIds: (Array.isArray(run.nameIds) ? run.nameIds : []).map((item) => String(item || "")).filter(Boolean).slice(0, 40),
+    at: String(run.at || ""),
+  }
+}
+
+function presentRun(run) {
+  const next = normalizeRun(run)
+  if (!next) return null
+  return next
+}
+
+function slotReady(board, key, id) {
+  const hit = (board[key] || []).find((item) => item && item.id === id)
+  return Boolean(hit && fileInside(posterRoot(), hit.path))
+}
+
+function readySlot(board, key, id) {
+  const hit = (board[key] || []).find((item) => item && item.id === id)
+  if (!hit || !fileInside(posterRoot(), hit.path)) return null
+  return presentSlot(posterRoot(), hit)
+}
+
+function slotCopy(item) {
+  if (!item || typeof item !== "object") return null
+  const pathValue = String(item.path || "").trim()
+  if (!pathValue) return null
+  return {
+    id: String(item.id || "").slice(0, 40),
+    title: String(item.title || "").slice(0, 40),
+    path: pathValue,
+  }
+}
+
+function normalizeVersions(list) {
+  if (!Array.isArray(list)) return []
+  return list.map((item, index) => {
+    if (!item || typeof item !== "object") return null
+    const id = String(item.id || "").trim() || `v-${index + 1}`
+    const mains = (Array.isArray(item.mains) ? item.mains : []).map(slotCopy).filter(Boolean)
+    const details = (Array.isArray(item.details) ? item.details : []).map(slotCopy).filter(Boolean)
+    return {
+      id,
+      at: String(item.at || ""),
+      label: String(item.label || `版本 ${index + 1}`).slice(0, 40),
+      mains,
+      details,
+      speech: String(item.speech || "").slice(0, 400),
+      videoJobId: String(item.videoJobId || ""),
+      videoTaskId: String(item.videoTaskId || ""),
+    }
+  }).filter(Boolean).slice(0, 20)
+}
+
+function migrateVersions(board) {
+  board.versions = normalizeVersions(board.versions)
+  if (board.versions.length) {
+    if (!board.versions.some((item) => item.id === board.versionId)) {
+      board.versionId = board.versions[board.versions.length - 1].id
+    }
+    return board
+  }
+  if (!(board.mains || []).length && !(board.details || []).length) {
+    board.versionId = ""
+    return board
+  }
+  const id = `v-${Date.now().toString(36)}`
+  board.versions = [{
+    id,
+    at: new Date().toISOString(),
+    label: "版本 1",
+    mains: (board.mains || []).map(slotCopy).filter(Boolean),
+    details: (board.details || []).map(slotCopy).filter(Boolean),
+    speech: String(board.speech || "").slice(0, 400),
+    videoJobId: String(board.videoJobId || ""),
+    videoTaskId: String(board.videoTaskId || ""),
+  }]
+  board.versionId = id
+  return board
+}
+
+function readBoard() {
+  const file = path.join(posterRoot(), "board.json")
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, "utf8"))
+    return migrateVersions({ ...emptyBoard(), ...(saved && typeof saved === "object" ? saved : {}) })
+  } catch {
+    return emptyBoard()
+  }
+}
+
+function writeBoard(board) {
+  const next = migrateVersions({ ...emptyBoard(), ...board })
+  next.files = (Array.isArray(next.files) ? next.files : [])
+    .filter((item) => item && typeof item.path === "string" && item.path)
+    .slice(0, 8)
+    .map((item) => ({ path: item.path, name: String(item.name || "").slice(0, 80) }))
+  delete next.facts
+  next.sources = (Array.isArray(next.sources) ? next.sources : []).filter((item) => typeof item === "string").slice(0, 12)
+  next.mains = (Array.isArray(next.mains) ? next.mains : []).map(slotCopy).filter(Boolean)
+  next.details = (Array.isArray(next.details) ? next.details : []).map(slotCopy).filter(Boolean)
+  next.versions = normalizeVersions(next.versions)
+  if (next.versions.length && !next.versions.some((item) => item.id === next.versionId)) {
+    next.versionId = next.versions[next.versions.length - 1].id
+  }
+  if (!next.versions.length) next.versionId = ""
+  next.run = normalizeRun(next.run)
+  next.lock = normalizeLock(next.lock)
+  next.edits = normalizeEdits(next.edits)
+  fs.writeFileSync(path.join(posterRoot(), "board.json"), JSON.stringify(next, null, 2))
+  snapshotBoard(next)
+  return next
+}
+
+function presentVersions(board) {
+  return normalizeVersions(board && board.versions).map((item) => ({
+    id: item.id,
+    label: item.label,
+    at: item.at,
+    mains: item.mains.length,
+    details: item.details.length,
+    hasSpeech: Boolean(item.speech),
+    hasVideo: Boolean(item.videoTaskId),
+  }))
+}
+
+function recordPosterVersion(board) {
+  const mains = (board.mains || []).map(slotCopy).filter(Boolean)
+  const details = (board.details || []).map(slotCopy).filter(Boolean)
+  if (!mains.length && !details.length) return board
+  board.versions = normalizeVersions(board.versions)
+  const id = `v-${Date.now().toString(36)}`
+  const label = `版本 ${board.versions.length + 1}`
+  board.versions.push({
+    id,
+    at: new Date().toISOString(),
+    label,
+    mains,
+    details,
+    speech: String(board.speech || "").slice(0, 400),
+    videoJobId: String(board.videoJobId || ""),
+    videoTaskId: String(board.videoTaskId || ""),
+  })
+  board.versionId = id
+  return board
+}
+
+function patchCurrentVersion(board) {
+  board.versions = normalizeVersions(board.versions)
+  const current = board.versions.find((item) => item.id === board.versionId)
+    || board.versions[board.versions.length - 1]
+  if (!current) {
+    if ((board.mains || []).length || (board.details || []).length) recordPosterVersion(board)
+    return board
+  }
+  current.speech = String(board.speech || "").slice(0, 400)
+  current.videoJobId = String(board.videoJobId || "")
+  current.videoTaskId = String(board.videoTaskId || "")
+  board.versionId = current.id
+  return board
+}
+
+function applyVersion(board, version) {
+  if (!version) return board
+  board.mains = (version.mains || []).map(slotCopy).filter(Boolean)
+  board.details = (version.details || []).map(slotCopy).filter(Boolean)
+  board.speech = String(version.speech || "")
+  board.videoJobId = String(version.videoJobId || "")
+  board.videoTaskId = String(version.videoTaskId || "")
+  board.versionId = version.id
+  return board
+}
+
+function selectPosterVersion(id) {
+  const board = readBoard()
+  const version = normalizeVersions(board.versions).find((item) => item.id === String(id || ""))
+  if (!version) throw new Error("找不到这一版。")
+  applyVersion(board, version)
+  return presentBoard(writeBoard(board))
+}
+
+function snapshotBoard(board) {
+  const dir = board && board.projectId && resolveJob(board.projectId)
+  if (!dir) return
+  const copy = { ...board }
+  delete copy.facts
+  fs.writeFileSync(path.join(dir, "poster-board.json"), JSON.stringify(copy, null, 2))
+}
+
+function jobTitle(dir) {
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8"))
+    return String(record.name || "").trim().slice(0, 40)
+  } catch {
+    return ""
+  }
+}
+
+function adoptFile(source, prefix) {
+  const ext = path.extname(source).toLowerCase()
+  if (![".png", ".jpg", ".jpeg", ".webp"].includes(ext)) return ""
+  const dest = path.join(posterRoot(), "refs", `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}${ext}`)
+  fs.copyFileSync(source, dest)
+  return path.relative(posterRoot(), dest)
+}
+
+function titledFiles(dir) {
+  if (!dir || !fs.existsSync(dir)) return []
+  return fs.readdirSync(dir)
+    .filter((name) => /\.(png|jpe?g|webp)$/i.test(name))
+    .sort()
+    .map((name) => ({
+      file: path.join(dir, name),
+      title: name.replace(/^\d+-/, "").replace(/\.[^.]+$/, ""),
+    }))
+}
+
+function boardFromPack(dir, id) {
+  const pack = readPack(dir) || {}
+  const place = pack.folder ? path.resolve(dir, pack.folder) : dir
+  const base = path.resolve(dir)
+  const root = (place === base || place.startsWith(base + path.sep)) && fs.existsSync(place) ? place : dir
+  const board = emptyBoard()
+  board.projectId = id
+  board.name = String(pack.name || jobTitle(dir) || "").slice(0, 40)
+  board.savedAt = String(pack.at || "")
+  const speechFile = path.join(root, "口播.txt")
+  if (fs.existsSync(speechFile)) board.speech = fs.readFileSync(speechFile, "utf8").trim().slice(0, 400)
+  titledFiles(path.join(root, "主图")).forEach((item) => {
+    const spec = MAINS.find((slot) => slot.title === item.title)
+    const rel = adoptFile(item.file, "mains")
+    if (!rel) return
+    board.mains.push({ id: spec ? spec.id : item.title, title: spec ? spec.title : item.title, path: rel })
+  })
+  titledFiles(path.join(root, "详情图")).forEach((item) => {
+    const spec = DETAILS.find((slot) => slot.title === item.title)
+    const rel = adoptFile(item.file, "details")
+    if (!rel) return
+    board.details.push({ id: spec ? spec.id : item.title, title: spec ? spec.title : item.title, path: rel })
+  })
+  titledFiles(path.join(root, "产品图")).forEach((item) => {
+    const rel = adoptFile(item.file, "src")
+    if (rel) board.sources.push(rel)
+  })
+  return board
+}
+
+function beginPoster() {
+  snapshotBoard(readBoard())
+  return presentBoard(writeBoard(emptyBoard()))
+}
+
+function openPosterProject(id) {
+  const dir = resolveJob(String(id || ""))
+  if (!dir) throw new Error("找不到这个商品图项目。")
+  let record = {}
+  try { record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")) } catch { record = {} }
+  if (!record.poster) throw new Error("这不是商品图项目。")
+  const title = jobTitle(dir)
+  const current = readBoard()
+  if (current.projectId === id) {
+    if (title) current.name = title
+    return presentBoard(writeBoard(current))
+  }
+  const snapFile = path.join(dir, "poster-board.json")
+  if (fs.existsSync(snapFile)) {
+    const saved = JSON.parse(fs.readFileSync(snapFile, "utf8"))
+    saved.projectId = id
+    if (title) saved.name = title
+    const presented = presentBoard(writeBoard(saved))
+    if (presented.mains.length || presented.details.length || presented.sources.length) return presented
+  }
+  const packed = boardFromPack(dir, id)
+  if (title) packed.name = title
+  return presentBoard(writeBoard(packed))
+}
+
+function shownImage(dir, rel) {
+  const image = presentImage(dir, rel)
+  if (!image) return null
+  const file = fileInside(dir, image.path)
+  if (file) allowSource(file)
+  return image
+}
+
+function presentSlot(dir, slot) {
+  const image = shownImage(dir, slot && slot.path)
+  if (!image) return null
+  return { id: slot.id, title: slot.title || "", path: image.path, url: image.url }
+}
+
+function presentBoard(board) {
+  const dir = posterRoot()
+  const fromDisk = !board
+  let current = migrateVersions(board || readBoard())
+  if (fromDisk && current.versions.length) {
+    let raw = {}
+    try { raw = JSON.parse(fs.readFileSync(path.join(dir, "board.json"), "utf8")) } catch { raw = {} }
+    if (!Array.isArray(raw.versions) || !raw.versions.length) current = writeBoard(current)
+  }
+  return {
+    name: String(current.name || ""),
+    brief: String(current.brief || ""),
+    files: (current.files || []).map((item) => {
+      const rel = item && item.path
+      if (!fileInside(dir, rel)) return null
+      return { path: rel, name: String(item.name || path.basename(rel)).slice(0, 80) }
+    }).filter(Boolean),
+    sources: (current.sources || []).map((rel) => shownImage(dir, rel)).filter(Boolean),
+    mains: (current.mains || []).map((slot) => presentSlot(dir, slot)).filter(Boolean),
+    details: (current.details || []).map((slot) => presentSlot(dir, slot)).filter(Boolean),
+    speech: String(current.speech || ""),
+    videoJobId: String(current.videoJobId || ""),
+    videoTaskId: String(current.videoTaskId || ""),
+    projectId: resolveJob(current.projectId) ? String(current.projectId) : "",
+    savedAt: String(current.savedAt || ""),
+    versionId: String(current.versionId || ""),
+    versions: presentVersions(current),
+    edits: presentEdits(current),
+    run: presentRun(current.run),
+    lock: presentLock(current.lock),
+    mainPlan: MAINS.map((item) => item.title),
+    detailPlan: DETAILS.map((item) => item.title),
+  }
+}
+
+function savePoster(patch) {
+  const board = readBoard()
+  if (patch && Object.prototype.hasOwnProperty.call(patch, "name")) {
+    board.name = String(patch.name || "").trim().slice(0, 40)
+  }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, "brief")) {
+    board.brief = String(patch.brief || "").trim().slice(0, 800)
+  }
+  return presentBoard(writeBoard(board))
+}
+
+function importPosters(filePaths) {
+  const board = readBoard()
+  const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"])
+  const list = Array.isArray(filePaths) ? filePaths : []
+  list.forEach((file, index) => {
+    if (board.sources.length >= 12) return
+    const source = path.resolve(String(file || ""))
+    const ext = path.extname(source).toLowerCase()
+    if (!allowed.has(ext)) return
+    if (!fs.existsSync(source) || !fs.statSync(source).isFile()) return
+    allowSource(source)
+    const dest = path.join(posterRoot(), "refs", `src-${Date.now().toString(36)}-${index}${ext}`)
+    fs.copyFileSync(source, dest)
+    allowSource(dest)
+    const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+    if (image) board.sources.push(image.path)
+  })
+  if (!board.sources.length && list.length) throw new Error("只能放入图片。")
+  return presentBoard(writeBoard(board))
+}
+
+function dropPoster(rel) {
+  const board = readBoard()
+  const target = String(rel || "")
+  board.sources = board.sources.filter((item) => item !== target)
+  const file = fileInside(posterRoot(), target)
+  if (file) {
+    try { fs.unlinkSync(file) } catch { /* 列表里先拿掉 */ }
+  }
+  return presentBoard(writeBoard(board))
+}
+
+function dropPosterSlot(group, id) {
+  const key = group === "details" ? "details" : "mains"
+  const slotId = String(id || "").trim()
+  if (!slotId) throw new Error("先选中一张图。")
+  if (generateLock || rewriteLock) throw new Error("正在生成，等这一轮结束后再删。")
+  const board = readBoard()
+  const list = Array.isArray(board[key]) ? board[key] : []
+  if (!list.some((item) => item && item.id === slotId)) throw new Error("这张图已经不在了。")
+  board[key] = list.filter((item) => !(item && item.id === slotId))
+  board.edits = normalizeEdits(board.edits)
+  delete board.edits[editKey(key, slotId)]
+  syncCurrentVersionSlots(board)
+  return presentBoard(writeBoard(board))
+}
+
+const DATA_EXT = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".xlsx", ".docx", ".pdf", ".png", ".jpg", ".jpeg", ".webp"])
+
+function importPosterFiles(filePaths) {
+  const board = readBoard()
+  const list = Array.isArray(filePaths) ? filePaths : []
+  let added = 0
+  list.forEach((file) => {
+    if (board.files.length >= 8) return
+    const source = path.resolve(String(file || ""))
+    const ext = path.extname(source).toLowerCase()
+    if (!DATA_EXT.has(ext)) return
+    if (!fs.existsSync(source) || !fs.statSync(source).isFile()) return
+    if (fs.statSync(source).size > 20 * 1024 * 1024) return
+    const dest = path.join(posterRoot(), "refs", `data-${Date.now().toString(36)}-${added}${ext}`)
+    fs.copyFileSync(source, dest)
+    board.files.push({ path: path.relative(posterRoot(), dest), name: path.basename(source).slice(0, 80) })
+    added += 1
+  })
+  if (!added && list.length) throw new Error("这些资料放不进来。可以传文字、表格、文档、PDF 或截图。")
+  return presentBoard(writeBoard(board))
+}
+
+function dropPosterFile(rel) {
+  const board = readBoard()
+  const target = String(rel || "")
+  board.files = board.files.filter((item) => item.path !== target)
+  const file = fileInside(posterRoot(), target)
+  if (file) {
+    try { fs.unlinkSync(file) } catch { /* 列表里先拿掉 */ }
+  }
+  return presentBoard(writeBoard(board))
+}
+
+function unzipEntry(file, entry) {
+  try {
+    return execFileSync("unzip", ["-p", file, entry], { timeout: 8000, maxBuffer: 2 * 1024 * 1024 }).toString("utf8")
+  } catch {
+    return ""
+  }
+}
+
+function plainXml(xml) {
+  return String(xml || "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function xlsxText(file) {
+  const shared = []
+  const strings = unzipEntry(file, "xl/sharedStrings.xml")
+  for (const block of strings.match(/<si[\s\S]*?<\/si>/g) || []) {
+    const parts = [...block.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((item) => item[1])
+    shared.push(plainXml(parts.join("")))
+  }
+  const sheets = []
+  for (const name of ["sheet1.xml", "sheet2.xml", "sheet3.xml"]) {
+    const xml = unzipEntry(file, `xl/worksheets/${name}`)
+    if (!xml) continue
+    const rows = []
+    for (const row of xml.match(/<row[\s\S]*?<\/row>/g) || []) {
+      const cells = []
+      for (const cell of row.match(/<c[\s\S]*?<\/c>/g) || []) {
+        const value = (cell.match(/<v>([\s\S]*?)<\/v>/) || [])[1] || ""
+        cells.push(/\st="s"/.test(cell) ? (shared[Number(value)] || "") : plainXml(value))
+      }
+      if (cells.some(Boolean)) rows.push(cells.join("\t"))
+    }
+    if (rows.length) sheets.push(rows.join("\n"))
+  }
+  return sheets.join("\n")
+}
+
+function dataUrl(file) {
+  const bytes = fs.readFileSync(file)
+  if (!bytes.length || bytes.length > 8 * 1024 * 1024) return ""
+  const mime = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" }[path.extname(file).slice(1).toLowerCase()]
+  if (!mime) return ""
+  return `data:${mime};base64,${bytes.toString("base64")}`
+}
+
+function pdfImage(file) {
+  const dest = path.join(os.tmpdir(), `pianxi-pdf-${Date.now().toString(36)}.png`)
+  try {
+    execFileSync("sips", ["-s", "format", "png", file, "--out", dest], { timeout: 15000 })
+    const url = fs.existsSync(dest) ? dataUrl(dest) : ""
+    try { fs.unlinkSync(dest) } catch { /* 预览用完即删 */ }
+    return url
+  } catch {
+    try { fs.unlinkSync(dest) } catch { /* 没有预览 */ }
+    return ""
+  }
+}
+
+function materialOf(item) {
+  const file = fileInside(posterRoot(), item && item.path)
+  if (!file) return null
+  const name = String(item.name || path.basename(file))
+  const ext = path.extname(file).toLowerCase()
+  if ([".txt", ".md", ".csv", ".tsv", ".json"].includes(ext)) {
+    return { name, text: fs.readFileSync(file, "utf8").slice(0, 6000) }
+  }
+  if (ext === ".xlsx") return { name, text: xlsxText(file).slice(0, 6000) }
+  if (ext === ".docx") return { name, text: plainXml(unzipEntry(file, "word/document.xml")).slice(0, 6000) }
+  if (ext === ".pdf") {
+    const image = pdfImage(file)
+    return image ? { name, image } : { name, text: "" }
+  }
+  if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
+    const image = dataUrl(file)
+    return image ? { name, image } : null
+  }
+  return null
+}
+
+async function analyzeMaterials(board) {
+  const brief = String(board.brief || "").trim()
+  const files = Array.isArray(board.files) ? board.files : []
+  const notes = []
+  const images = []
+  if (brief) notes.push(`手写补充：${brief}`)
+  for (const item of files) {
+    const material = materialOf(item)
+    if (!material) continue
+    if (material.text) notes.push(`文件「${material.name}」：${material.text}`)
+    else if (material.image && images.length < 4) images.push({ name: material.name, url: material.image })
+    else if (!material.text && !material.image) notes.push(`文件「${material.name}」没有读出内容。`)
+  }
+  const text = notes.join("\n\n").slice(0, 12000)
+  const readable = notes.some((line) => line.startsWith("手写补充：") || (line.startsWith("文件「") && !line.endsWith("没有读出内容。")))
+  if (!readable && !images.length) throw new Error("这些资料没有读出来。换一份文字、表格、文档或截图再试。")
+  const key = readSettings().arkKey.trim()
+  if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来生成。")
+  const instruction = [
+    "你在整理一件商品的上架资料，供后面画主图和详情图使用。",
+    "只根据给出的手写补充、文件文字和图片。",
+    "整理成短句，保留这些方面里确实出现过的内容：卖点、尺寸、材质、颜色、适用、养护、包装、参数。",
+    "没有写到的方面写「未提供」。数字、尺寸、功效和认证只保留原文，不要换算，不要补充。",
+    "输出一段中文，800 字以内。",
+  ].join("\n")
+  const content = [{ type: "text", text: text || "没有手写文字，请只看后面的资料图片。" }]
+  images.forEach((item, index) => {
+    content.push({ type: "text", text: `第 ${index + 1} 张资料图是「${item.name}」。` })
+    content.push({ type: "image_url", image_url: { url: item.url } })
+  })
+  return trackRemote({
+    name: "分析产品资料",
+    model: PROMPT_MODEL,
+    url: PROMPT_URL,
+    sent: { prompt: instruction, kind: "产品资料", quality: "", images: images.map((item) => ({ label: item.name, detail: "资料", url: "" })) },
+  }, async (patch) => {
+    let response
+    try {
+      response = await fetch(PROMPT_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: PROMPT_MODEL,
+          thinking: { type: "disabled" },
+          max_tokens: 900,
+          messages: [
+            { role: "system", content: instruction },
+            { role: "user", content },
+          ],
+        }),
+        signal: AbortSignal.timeout(90000),
+      })
+    } catch (error) {
+      if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        throw new Error("资料分析超时了。可以再试一次。")
+      }
+      throw new Error("没有连上文字模型。检查一下网络后再试。")
+    }
+    patch({ status: response.status })
+    const body = await response.text()
+    if (!response.ok) throw new Error("资料没有分析完。可以再试一次。")
+    let payload
+    try { payload = JSON.parse(body) } catch { throw new Error("资料没有分析完。可以再试一次。") }
+    const message = payload && payload.choices && payload.choices[0] && payload.choices[0].message
+    const facts = String(message && message.content || "").replace(/```/g, "").trim().slice(0, 800)
+    if (facts.length < 4) throw new Error("资料没有分析完。可以再试一次。")
+    patch(textCharge(payload && payload.usage) || {})
+    patch({ detail: "资料已整理" })
+    return facts
+  })
+}
+
+function shuffleIds(specs) {
+  const list = (specs || []).map((item) => item.id).filter(Boolean)
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const hold = list[i]
+    list[i] = list[j]
+    list[j] = hold
+  }
+  return list
+}
+
+function pickIds(specs, minCount, maxCount) {
+  const list = shuffleIds(specs)
+  if (!list.length) return new Set()
+  const low = Math.max(1, Math.min(Number(minCount) || 1, list.length))
+  const high = Math.max(low, Math.min(Number(maxCount) || low, list.length))
+  const count = low + Math.floor(Math.random() * (high - low + 1))
+  return new Set(list.slice(0, count))
+}
+
+function pickNameSlots(specs) {
+  return pickIds(specs, 1, Math.min(2, (specs || []).length || 1))
+}
+
+function pickPersonSlots(specs) {
+  const eligible = (specs || []).filter((item) => item && item.id && item.id !== "white")
+  if (eligible.length <= 3) return pickIds(eligible, Math.min(2, eligible.length), Math.min(3, eligible.length))
+  return pickIds(eligible, 4, Math.min(6, eligible.length))
+}
+
+function resolveLockFiles(board) {
+  const lock = normalizeLock(board && board.lock) || { product: [], pot: [] }
+  const dir = posterRoot()
+  const product = lock.product.map((rel) => fileInside(dir, rel)).filter(Boolean)
+  const pot = lock.pot.map((rel) => fileInside(dir, rel)).filter(Boolean)
+  return { product, pot }
+}
+
+function lockPromptLines(map) {
+  const lines = []
+  const product = (map && map.product) || []
+  const pot = (map && map.pot) || []
+  if (!product.length && !pot.length) return lines
+  lines.push("下面按图序锁定本轮不能大变的元素，优先级高于普通发挥。")
+  product.forEach((item, index) => {
+    lines.push(`图${item.index}是产品本身的长相参考${product.length > 1 ? `（第${index + 1}张）` : ""}：品种、叶片形态、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`)
+  })
+  pot.forEach((item, index) => {
+    lines.push(`图${item.index}是花盆形状参考${pot.length > 1 ? `（第${index + 1}张）` : ""}：盆的外形、口沿、高矮比例和材质感必须跟它一致，整轮所有图里的花盆都不要换另一种。`)
+  })
+  if (map && map.angle) {
+    lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准，花盆形状也以锁定图为准。`)
+  }
+  lines.push("锁定的产品长相和花盆形状整轮保持统一，不要每张图各画一套。")
+  return lines
+}
+
+function posterPrompt(board, spec, hasPhoto, options) {
+  const name = board.name || "这件产品"
+  const brief = String(board.facts || board.brief || "").trim()
+  const lockMap = options && options.lockMap
+  const locked = Boolean(lockMap && ((lockMap.product || []).length || (lockMap.pot || []).length))
+  const photo = locked
+    ? "参考图里已经标好了锁定的产品和花盆；本张按锁定要求来画，不要另起一套长相。"
+    : (hasPhoto
+      ? "参考图是单张产品图，没有场景。款式、颜色和造型保持能认出是同一件，不要换成别的产品。"
+      : "没有实拍图，按产品名称来画这一件。")
+  const polish = hasPhoto || locked
+    ? [
+      locked
+        ? "以锁定参考图为本：产品长相和花盆形状必须统一；场景、角度和花体字按本张要求来。"
+        : "以这张参考图为本：款式、品种、颜色和大致造型必须还能认出是同一件，不要换成别的产品。",
+      "原片常常不够枝繁叶茂、蓬松感和长势也不够。请在参考图之上加强整体长势：叶子更密、更蓬松，植株相对饱满、规整，有枝繁叶茂的感觉；可以适度自由发挥，但不要夸张到换了一种长相。",
+      "各角度的叶片朝向、疏密和轮廓要彼此协调，不要出现某个角度叶子明显歪掉、空掉或和其他角度对不上的问题，整体看起来顺、饱满、整齐。",
+      "每一张都按该参考图的曝光再整体提亮一点，光线更通透，不要灰蒙蒙。",
+      "叶片上、盆面上的脏点、灰尘、水渍、泥土印或破损斑都要去掉；发黄发蔫的叶子修到健康清楚。",
+      "先把产品本身修饱满、提亮、去脏，再配场景和文字，不要把原片里的瘦弱、脏乱、灰暗直接搬上成品。",
+    ].join("")
+    : "画面要干净、提亮、饱满、规整。如果是绿植，叶子要健康蓬松、长势好、有枝繁叶茂的感觉，各角度叶子不要乱；盆面也要干净。"
+  const lockLines = lockPromptLines(lockMap)
+  if (spec.plain) {
+    return [`产品：${name}。`, `这张图的角度：${spec.angle}。`, spec.line, spec.place, ...lockLines, photo, polish].filter(Boolean).join("\n")
+  }
+  const detail = brief
+    ? `这些是核对过的资料。和这张图有关的卖点、尺寸和数据可以写进花体字，标成未提供的不要写上画面。没有出现的数字不要编：${brief}`
+    : "没有给出高度、尺寸和具体数字时，花体字不要编数字，尺寸就写「尺寸以实物为准」。"
+  const detailPage = Boolean(options && options.detailPage)
+  const nameOn = !detailPage || Boolean(options && options.nameOn)
+  const withPerson = Boolean(options && options.withPerson)
+  const words = detailPage
+    ? (nameOn
+      ? `这张可以写上产品名称「${name}」。用花体字当主标题，字要少、要好看。`
+      : `这张不要写产品名称「${name}」。根据上面的产品特征，用花体字自由排布一两句卖点、材质、用法或场景文案，版式可以活泼一点。`)
+    : "用有设计感的花体字做标题，描述这件商品。字要少、要好看，像海报标题。"
+  const person = withPerson
+    ? "这张必须带上相关人物，并且产品和环境细节都要交代清楚。人物要和当前产品自然相处，例如在观赏这株花卉、带着欣赏的神情看它，或者正在给它浇水、照料；不要挡住产品主体，也不要抢戏。"
+    : "这张不要加人。就算上面写了人物或摆拍，这张也不要画人，把产品和细节拍清楚即可。"
+  return [
+    `产品：${name}。`,
+    `这张图的角度：${spec.angle}。`,
+    spec.line,
+    spec.place,
+    ...lockLines,
+    photo,
+    polish,
+    person,
+    "画面上一定要有花体字。不要密密麻麻，不要水印和乱码。",
+    words,
+    detail,
+    "不要编造疗效和认证。",
+  ].filter(Boolean).join("\n")
+}
+
+function buildLockMap(board, angleFile) {
+  const files = resolveLockFiles(board)
+  const product = []
+  const pot = []
+  const refs = []
+  const push = (abs, bucket) => {
+    if (!abs || refs.includes(abs)) return
+    refs.push(abs)
+    bucket.push({ index: refs.length, file: abs })
+  }
+  files.product.forEach((file) => push(file, product))
+  files.pot.forEach((file) => push(file, pot))
+  let angle = null
+  if (angleFile && !refs.includes(angleFile)) {
+    refs.push(angleFile)
+    angle = { index: refs.length, file: angleFile }
+  }
+  return { product, pot, angle, refs }
+}
+
+async function paintSlot(board, key, spec, referenceFile, size, logName, options) {
+  const dest = path.join(posterRoot(), "refs", `${key}-${spec.id}-${Date.now().toString(36)}.png`)
+  const lockMap = buildLockMap(board, referenceFile || "")
+  const hasPhoto = Boolean(lockMap.refs.length || referenceFile)
+  await generateStill({
+    prompt: posterPrompt(board, spec, hasPhoto, { ...(options || {}), lockMap }),
+    referenceFile: lockMap.refs.length ? "" : referenceFile,
+    referenceFiles: lockMap.refs,
+    dest,
+    size,
+    name: logName,
+    kind: spec.title,
+    detail: "图已保存",
+    emptyError: "先写上产品名称。",
+  })
+  const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+  if (!image) throw new Error("图生成了，但没有存下来。可以再试一次。")
+  if (key === "sources") {
+    board.sources = [image.path]
+    writeBoard(board)
+    return { id: spec.id, title: spec.title, path: image.path, url: image.url }
+  }
+  const slot = { id: spec.id, title: spec.title, path: image.path }
+  const list = board[key]
+  const index = list.findIndex((item) => item.id === spec.id)
+  if (index >= 0) list[index] = slot
+  else list.push(slot)
+  writeBoard(board)
+  return presentSlot(posterRoot(), slot)
+}
+
+function findSlotSpec(group, id) {
+  const list = group === "details" ? DETAILS : MAINS
+  return list.find((item) => item.id === id) || null
+}
+
+function rewritePrompt(board, spec, note, options) {
+  const name = board.name || "这件产品"
+  const change = String(note || "").trim()
+  const hasRef = Boolean(options && options.hasRef)
+  const hasTarget = Boolean(options && options.hasTarget)
+  const lines = [
+    "这是一次局部改图，不是重新按模板另画一张。",
+    `产品：${name}。当前这张是「${spec.title}」。`,
+    "第一张参考图就是当前这张成品。请严格按下面的用户要求改一版，用来替换现在这张。",
+  ]
+  if (hasRef && hasTarget) {
+    lines.push(
+      "第二张参考图是用户框出的「正确参考」：这块的样子、材质、形状是要对齐的标准。",
+      "第三张参考图是用户框出的「要改区域」：这块目前不对，请把第三张这块改成跟第二张正确参考一致的样子，并自然接到整张成品里。",
+      "只改第三张对应的那一块；其余构图、场景、文字尽量保持接近第一张。",
+    )
+  } else if (hasTarget || hasRef) {
+    // 只框了一处：这一处就是要按提示词改的地方，不是整张重画。
+    lines.push(
+      "第二张参考图是用户框出的「要改区域」。请严格按【用户要求】只改这一块，把这块改到符合要求。",
+      "框选以外的构图、场景、产品和花体字尽量保持接近第一张，不要整张另起炉灶。",
+    )
+  }
+  lines.push(
+    `【用户要求】${change}`,
+    "【执行】把上面【用户要求】当作最高优先级；只改要求里点到的地方。",
+    "没提到的构图、场景、裁切方式和花体字尽量保持接近原图。",
+    "产品款式、颜色和主体必须还能认出是同一件，不要换成别的产品。",
+    "画面上仍要有好看的花体字，不要密密麻麻，不要水印和乱码。",
+    "不要编造疗效和认证。",
+  )
+  return lines.join("\n")
+}
+
+function saveRewriteCrop(dataUrl) {
+  const raw = String(dataUrl || "").trim()
+  const match = raw.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i)
+  if (!match) throw new Error("框选参考没有准备好。")
+  const ext = match[1].toLowerCase() === "png" ? ".png" : match[1].toLowerCase() === "webp" ? ".webp" : ".jpg"
+  const bytes = Buffer.from(match[2], "base64")
+  if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error("框选参考太大了。再框小一点。")
+  const dest = path.join(posterRoot(), "refs", `rewrite-crop-${Date.now().toString(36)}${ext}`)
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.writeFileSync(dest, bytes)
+  allowSource(dest)
+  return dest
+}
+
+function syncCurrentVersionSlots(board) {
+  board.versions = normalizeVersions(board.versions)
+  const current = board.versions.find((item) => item.id === board.versionId)
+    || board.versions[board.versions.length - 1]
+  if (!current) return board
+  current.mains = (board.mains || []).map(slotCopy).filter(Boolean)
+  current.details = (board.details || []).map(slotCopy).filter(Boolean)
+  current.speech = String(board.speech || "").slice(0, 400)
+  current.videoJobId = String(board.videoJobId || "")
+  current.videoTaskId = String(board.videoTaskId || "")
+  return board
+}
+
+let rewriteLock = null
+
+async function rewritePosterSlot(group, id, note, onStatus, options) {
+  const key = group === "details" ? "details" : "mains"
+  const slotId = String(id || "").trim()
+  const change = String(note || "").trim()
+  let refCropDataUrl = String((options && (options.refCropDataUrl || options.cropDataUrl)) || "")
+  let targetCropDataUrl = String((options && options.targetCropDataUrl) || "")
+  // 只框了一处时，这一处一律按「要改区域」处理，用提示词改它。
+  if (refCropDataUrl && !targetCropDataUrl) {
+    targetCropDataUrl = refCropDataUrl
+    refCropDataUrl = ""
+  }
+  if (!slotId) throw new Error("先选中一张图。")
+  if (!change) throw new Error("先写一下要怎么改这张图。")
+  if (generateLock || rewriteLock) throw new Error("正在生成，等这一轮结束后再改。")
+  const board = readBoard()
+  const hit = (board[key] || []).find((item) => item && item.id === slotId)
+  if (!hit || !fileInside(posterRoot(), hit.path)) throw new Error("这张图还没有，先生成出来再改。")
+  const spec = findSlotSpec(key, slotId) || {
+    id: slotId,
+    title: hit.title || (key === "details" ? "详情图" : "主图"),
+    angle: "按原图",
+    line: key === "details" ? "竖版详情图。" : "正方形商品主图。",
+  }
+  const reference = fileInside(posterRoot(), hit.path)
+  const refCropFile = refCropDataUrl ? saveRewriteCrop(refCropDataUrl) : ""
+  const targetCropFile = targetCropDataUrl ? saveRewriteCrop(targetCropDataUrl) : ""
+  const refs = [reference]
+  if (refCropFile) refs.push(refCropFile)
+  if (targetCropFile) refs.push(targetCropFile)
+  const size = key === "details" ? DETAIL_SIZE : MAIN_SIZE
+  const tell = (status) => { if (typeof onStatus === "function") onStatus(status) }
+  rewriteLock = (async () => {
+    tell({ label: `正在按你的要求改「${spec.title}」。`, done: 0, total: 1 })
+    // 先把当前成品记进改动记录，方便回退。
+    pushSlotEdit(board, key, slotId, { path: hit.path, note: change, title: spec.title })
+    writeBoard(board)
+    const dest = path.join(posterRoot(), "refs", `${key}-${spec.id}-edit-${Date.now().toString(36)}.png`)
+    await generateStill({
+      prompt: rewritePrompt(board, spec, change, {
+        hasRef: Boolean(refCropFile),
+        hasTarget: Boolean(targetCropFile),
+      }),
+      referenceFiles: refs,
+      dest,
+      size,
+      name: key === "details" ? "改详情图" : "改主图",
+      kind: spec.title,
+      detail: "改好的图已保存",
+      emptyError: "先写一下要怎么改这张图。",
+    })
+    const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+    if (!image) throw new Error("图生成了，但没有存下来。可以再试一次。")
+    const slot = { id: spec.id, title: spec.title, path: image.path }
+    const fresh = readBoard()
+    const list = fresh[key]
+    const index = list.findIndex((item) => item.id === spec.id)
+    if (index >= 0) list[index] = slot
+    else list.push(slot)
+    syncCurrentVersionSlots(fresh)
+    if (fresh.projectId) ensurePosterProject(fresh)
+    else writeBoard(fresh)
+    tell({ label: `「${spec.title}」已经换好了。`, done: 1, total: 1, ready: { group: key, item: presentSlot(posterRoot(), slot) } })
+    return presentBoard(readBoard())
+  })().finally(() => {
+    rewriteLock = null
+  })
+  return rewriteLock
+}
+
+function restorePosterEdit(group, id, editId) {
+  const key = group === "details" ? "details" : "mains"
+  const slotId = String(id || "").trim()
+  const want = String(editId || "").trim()
+  if (!slotId || !want) throw new Error("先选一条改动记录。")
+  if (generateLock || rewriteLock) throw new Error("正在生成，等这一轮结束后再还原。")
+  const board = readBoard()
+  const list = board[key] || []
+  const hit = list.find((item) => item && item.id === slotId)
+  if (!hit) throw new Error("这张图还没有。")
+  const edits = normalizeEdits(board.edits)[editKey(key, slotId)] || []
+  const entry = edits.find((item) => item.id === want)
+  if (!entry || !fileInside(posterRoot(), entry.path)) throw new Error("这条改动记录已经找不到了。")
+  // 还原前先把当前图记下来，避免一还原就丢。
+  if (hit.path && hit.path !== entry.path) {
+    pushSlotEdit(board, key, slotId, {
+      path: hit.path,
+      note: "还原前的当前图",
+      title: hit.title || entry.title,
+    })
+  }
+  const index = list.findIndex((item) => item.id === slotId)
+  list[index] = { id: slotId, title: hit.title || entry.title || "", path: entry.path }
+  board[key] = list
+  syncCurrentVersionSlots(board)
+  return presentBoard(writeBoard(board))
+}
+
+function dropPosterEdit(group, id, editId) {
+  const key = group === "details" ? "details" : "mains"
+  const slotId = String(id || "").trim()
+  const want = String(editId || "").trim()
+  if (!slotId || !want) throw new Error("先选一条改动记录。")
+  const board = readBoard()
+  const mapKey = editKey(key, slotId)
+  board.edits = normalizeEdits(board.edits)
+  const list = board.edits[mapKey] || []
+  board.edits[mapKey] = list.filter((item) => item.id !== want)
+  if (!board.edits[mapKey].length) delete board.edits[mapKey]
+  return presentBoard(writeBoard(board))
+}
+
+function extraDetailPrompt(board, note) {
+  const name = board.name || "这件产品"
+  const change = String(note || "").trim()
+  return [
+    "这是一张新的竖版详情图，按用户要求加一页，不是整轮重做。",
+    `产品：${name}。`,
+    "竖版详情，比例大约 9:16。产品是主角，完整、清楚。",
+    "参考图是用户选中的主图或产品原图。产品的款式、颜色和造型必须跟参考图一致，不要换成别的商品。",
+    `【用户要求】${change}`,
+    "【执行】把上面【用户要求】当作最高优先级来设计这一页详情。",
+    "画面上可有好看的花体字，不要密密麻麻，不要水印和乱码。",
+    "不要编造疗效和认证。",
+  ].join("\n")
+}
+
+async function addPosterDetail(note, referencePath, onStatus) {
+  const change = String(note || "").trim()
+  const refRel = String(referencePath || "").trim()
+  if (!change) throw new Error("先写一下这一页详情要画什么。")
+  if (!refRel) throw new Error("先选一张参考图。")
+  if (generateLock || rewriteLock) throw new Error("正在生成，等这一轮结束后再加。")
+  const board = readBoard()
+  if ((board.details || []).length >= 24) throw new Error("详情图已经够多了。先删几张再加。")
+  const fromMain = (board.mains || []).some((item) => item && item.path === refRel)
+  const fromSource = (board.sources || []).includes(refRel)
+  if (!fromMain && !fromSource) throw new Error("参考图要从主图或产品原图里选。")
+  const reference = fileInside(posterRoot(), refRel)
+  if (!reference) throw new Error("这张参考图还没有准备好。")
+  const tell = (status) => { if (typeof onStatus === "function") onStatus(status) }
+  const id = `extra-${Date.now().toString(36)}`
+  const title = change.replace(/\s+/g, " ").slice(0, 12) || "加页详情"
+  rewriteLock = (async () => {
+    tell({ label: `正在加详情图「${title}」。`, done: 0, total: 1 })
+    const dest = path.join(posterRoot(), "refs", `details-${id}.png`)
+    await generateStill({
+      prompt: extraDetailPrompt(board, change),
+      referenceFile: reference,
+      dest,
+      size: DETAIL_SIZE,
+      name: "加详情图",
+      kind: title,
+      detail: "图已保存",
+      emptyError: "先写一下这一页详情要画什么。",
+    })
+    const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+    if (!image) throw new Error("图生成了，但没有存下来。可以再试一次。")
+    const fresh = readBoard()
+    const slot = { id, title, path: image.path }
+    fresh.details = [...(fresh.details || []), slot]
+    syncCurrentVersionSlots(fresh)
+    if (fresh.projectId) ensurePosterProject(fresh)
+    else writeBoard(fresh)
+    tell({ label: `详情图「${title}」好了。`, done: 1, total: 1, ready: { group: "details", item: presentSlot(posterRoot(), slot) } })
+    return presentBoard(readBoard())
+  })().finally(() => {
+    rewriteLock = null
+  })
+  return rewriteLock
+}
+
+function referenceFile(board, index) {
+  const list = board.sources || []
+  if (!list.length) return ""
+  const rel = list[(Number(index) || 0) % list.length]
+  return rel ? fileInside(posterRoot(), rel) : ""
+}
+
+async function writeSpeech(board) {
+  const key = readSettings().arkKey.trim()
+  if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来生成。")
+  const name = board.name || "这件产品"
+  const source = String(board.facts || board.brief || "").trim()
+  const brief = source ? `资料：${source}。` : ""
+  const instruction = [
+    "你在写一条 15 秒的产品口播。只输出口播稿，不要解释，不要加标题。",
+    `产品：${name}。${brief}`,
+    "大约 60 个字，按每秒 4 个字。对着镜头做带货介绍，讲清这一个产品。",
+    "不要编造疗效、认证和没有给出的精确数字。口语，像真人在说。",
+  ].join("\n")
+  return trackRemote({
+    name: "产品口播稿",
+    model: PROMPT_MODEL,
+    url: PROMPT_URL,
+    sent: { prompt: instruction, kind: "产品口播", quality: "", images: [] },
+  }, async (patch) => {
+    let response
+    try {
+      response = await fetch(PROMPT_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: PROMPT_MODEL,
+          thinking: { type: "disabled" },
+          max_tokens: 400,
+          messages: [
+            { role: "system", content: instruction },
+            { role: "user", content: name },
+          ],
+        }),
+        signal: AbortSignal.timeout(90000),
+      })
+    } catch (error) {
+      if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+        throw new Error("口播稿超时了。可以再试一次。")
+      }
+      throw new Error("没有连上文字模型。检查一下网络后再试。")
+    }
+    patch({ status: response.status })
+    const body = await response.text()
+    if (!response.ok) throw new Error("口播稿没有写好。可以再试一次。")
+    let payload
+    try { payload = JSON.parse(body) } catch { throw new Error("口播稿没有写好。可以再试一次。") }
+    const content = payload && payload.choices && payload.choices[0] && payload.choices[0].message && payload.choices[0].message.content
+    const speech = String(content || "").replace(/^```[\s\S]*?\n/, "").replace(/```$/, "").trim()
+    if (speech.length < 8) throw new Error("口播稿没有写好。可以再试一次。")
+    patch(textCharge(payload && payload.usage) || {})
+    patch({ detail: "口播稿已写好" })
+    return speech
+  })
+}
+
+function filmPrompt(board, speech, shots) {
+  const name = board.name || "这件产品"
+  const lines = [
+    "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚。按当前情节配上相应的背景音乐，烘托说话的氛围，音乐不要盖过人声。",
+    "不要把花括号里的口播台词印成字幕，也不要另外编一句口播字幕。口播只用人声说出来。",
+    "如果参考图上本来就有卖点、标题、参数这类产品文案，镜头切到或演到这张参考图对应的画面时，要把图上的这些文案做进画面里：内容跟参考图一致，一个字都不要改。文案不要一下子全蹦出来，要跟着视频播放，像正被一笔一笔写出来、慢慢写完那样出现，最后停在参考图上的完整文字。换镜头时，下一张参考图上的文案也用同样的慢写方式重新写出来。这和口播字幕不是一回事。参考图上没有字的，就不要硬加字。",
+    "整段时长 15 秒。画面是正方形 1:1，产品和人都要完整落在方画幅里。这是一条带货口播，对着镜头介绍这一个产品。",
+    `台词：{${speech}}`,
+    `画面与故事：人拿着「${name}」对着镜头做产品介绍。产品的款式、颜色和造型跟参考图一致，不要换成别的商品。可以在这些参考图的场景和角度之间切换，产品始终是画面中心。切到某一张参考图时，若那张图上有产品文案，就在当前画面用慢慢写出的方式，把同样的文案写到完整。`,
+  ]
+  ;(shots || []).forEach((shot, index) => {
+    const where = shot.group === "details" ? "详情图" : "主图"
+    lines.push(`@图像${index + 1} 是${where}「${shot.title || "产品图"}」。它是商品照片，不是人物的脸。按这张图本身的产品来，不要换成别的产品。若图上有产品文案，镜头用到这张图时，让这些文案在画面里慢慢写出来，直到写成参考图上的完整文字。`)
+  })
+  return lines.join("\n")
+}
+
+function videoShots(board, mainIds) {
+  const wanted = (Array.isArray(mainIds) ? mainIds : [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean)
+  const fromIds = []
+  for (const id of wanted) {
+    const item = (board.mains || []).find((slot) => slot && slot.id === id && fileInside(posterRoot(), slot.path))
+    if (!item || fromIds.some((shot) => shot.path === item.path)) continue
+    fromIds.push({ path: item.path, title: item.title || "", group: "mains" })
+    if (fromIds.length >= 4) break
+  }
+  if (fromIds.length) return fromIds
+  const preferred = ["white", "front", "scene", "point", "angle"]
+  const chosen = []
+  for (const id of preferred) {
+    const item = (board.mains || []).find((slot) => slot && slot.id === id && fileInside(posterRoot(), slot.path))
+    if (!item || chosen.some((shot) => shot.path === item.path)) continue
+    chosen.push({ path: item.path, title: item.title || "", group: "mains" })
+    if (chosen.length >= 4) break
+  }
+  if (chosen.length) return chosen
+  for (const item of board.mains || []) {
+    if (!item || !fileInside(posterRoot(), item.path)) continue
+    if (chosen.some((shot) => shot.path === item.path)) continue
+    chosen.push({ path: item.path, title: item.title || "", group: "mains" })
+    if (chosen.length >= 4) break
+  }
+  return chosen
+}
+
+function posterTitle(board) {
+  return String(board && board.name || "").trim().slice(0, 40) || "产品图"
+}
+
+function safeFolder(name) {
+  const cleaned = String(name || "").replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40)
+  if (!cleaned || cleaned === "." || cleaned === "..") return "产品图"
+  return cleaned
+}
+
+function posterCoverFile(board) {
+  const preferred = ["front", "scene", "white", "angle", "point", "hero"]
+  const slots = []
+  for (const id of preferred) {
+    const hit = (board.mains || []).find((item) => item && item.id === id)
+      || (board.details || []).find((item) => item && item.id === id)
+    if (hit) slots.push(hit)
+  }
+  for (const item of [...(board.mains || []), ...(board.details || [])]) {
+    if (item && !slots.some((slot) => slot.path === item.path)) slots.push(item)
+  }
+  for (const item of slots) {
+    const file = fileInside(posterRoot(), item && item.path)
+    if (file) return file
+  }
+  for (const rel of board.sources || []) {
+    const file = fileInside(posterRoot(), rel)
+    if (file) return file
+  }
+  return ""
+}
+
+function ensurePosterProject(board) {
+  const title = posterTitle(board)
+  let dir = board.projectId && resolveJob(board.projectId)
+  if (!dir) {
+    const job = createBlankJob(title)
+    dir = path.join(jobsRoot(), job.id)
+    board.projectId = job.id
+    board.savedAt = ""
+  } else {
+    try { renameJob(board.projectId, title) } catch { /* 名字留着旧的也行 */ }
+  }
+  const file = path.join(dir, "result.json")
+  const record = JSON.parse(fs.readFileSync(file, "utf8"))
+  record.poster = true
+  record.name = title
+  const cover = placePosterCover(dir, board)
+  if (cover) record.frames = [{ at: 0, path: cover }]
+  fs.writeFileSync(file, JSON.stringify(record, null, 2))
+  writeBoard(board)
+  return dir
+}
+
+function placePosterCover(dir, board) {
+  const source = posterCoverFile(board)
+  if (!source) return ""
+  allowSource(source)
+  const frames = path.join(dir, "frames")
+  fs.mkdirSync(frames, { recursive: true })
+  const dest = path.join(frames, "cover.png")
+  try {
+    fs.copyFileSync(source, dest)
+    allowSource(dest)
+    return dest
+  } catch {
+    return source
+  }
+}
+
+function readPack(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, "poster-pack.json"), "utf8")) } catch { return null }
+}
+
+function packLocation(dir, name) {
+  const folder = safeFolder(name)
+  const root = path.resolve(dir, folder)
+  const base = path.resolve(dir)
+  if (root !== base && !root.startsWith(base + path.sep)) throw new Error("这个名字没法当成文件夹。")
+  return { folder, root }
+}
+
+function copyShots(dir, items) {
+  fs.mkdirSync(dir, { recursive: true })
+  const copied = []
+  ;(items || []).forEach((item, index) => {
+    const rel = typeof item === "string" ? item : item && item.path
+    const file = fileInside(posterRoot(), rel)
+    if (!file) return
+    const ext = path.extname(file) || ".png"
+    const title = safeFolder(typeof item === "string" ? "产品图" : (item.title || "图片"))
+    const dest = path.join(dir, `${String(index + 1).padStart(2, "0")}-${title}${ext}`)
+    fs.copyFileSync(file, dest)
+    copied.push(dest)
+  })
+  return copied
+}
+
+function sameFile(left, right) {
+  try {
+    const a = fs.statSync(left)
+    const b = fs.statSync(right)
+    return a.dev === b.dev && a.ino === b.ino
+  } catch {
+    return false
+  }
+}
+
+function linkOrCopy(source, dest) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  if (path.resolve(source) === path.resolve(dest)) return dest
+  if (fs.existsSync(dest)) {
+    if (sameFile(source, dest)) return dest
+    fs.rmSync(dest, { force: true })
+  }
+  try { fs.linkSync(source, dest) } catch { fs.copyFileSync(source, dest) }
+  return dest
+}
+
+function posterFolderName(dir) {
+  const pack = readPack(dir)
+  if (pack && pack.folder) return safeFolder(pack.folder)
+  try {
+    const record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8"))
+    if (record && record.name) return safeFolder(record.name)
+  } catch { /* 还没有记下名字 */ }
+  return "产品图"
+}
+
+function posterMainVideoPath(dir) {
+  return path.join(dir, posterFolderName(dir), "主视频.mp4")
+}
+
+function dropPosterFilmCopy(dir, file) {
+  const filmsDir = path.resolve(dir, "films")
+  const video = path.resolve(String(file || ""))
+  if (video !== filmsDir && !video.startsWith(filmsDir + path.sep)) return
+  if (!fs.existsSync(posterMainVideoPath(dir))) return
+  fs.rmSync(video, { force: true })
+  try {
+    if (fs.existsSync(filmsDir) && !fs.readdirSync(filmsDir).length) fs.rmdirSync(filmsDir)
+  } catch { /* 里面还有别的片子就留着 */ }
+}
+
+function placePosterMainVideo(dir, source) {
+  if (!dir || !source || !fs.existsSync(source)) return ""
+  let stat
+  try { stat = fs.statSync(source) } catch { return "" }
+  if (!stat.isFile()) return ""
+  const dest = linkOrCopy(source, posterMainVideoPath(dir))
+  dropPosterFilmCopy(dir, source)
+  return dest
+}
+
+function heldPosterVideo(board, dir, doomed) {
+  const task = board && board.videoTaskId ? readTasks().find((item) => item.id === board.videoTaskId) : null
+  const candidates = []
+  if (task && task.video) candidates.push(task.video)
+  if (task && task.plain) candidates.push(task.plain)
+  candidates.push(posterMainVideoPath(dir))
+  const source = candidates.find((file) => {
+    try { return file && fs.existsSync(file) && fs.statSync(file).isFile() } catch { return false }
+  })
+  if (!source) return null
+  const abs = path.resolve(source)
+  const inside = (doomed || []).some((root) => {
+    const base = path.resolve(root)
+    return abs === base || abs.startsWith(base + path.sep)
+  })
+  if (!inside) return { file: abs, temporary: false }
+  const temp = path.join(os.tmpdir(), `pianxi-poster-video-${Date.now()}.mp4`)
+  fs.copyFileSync(abs, temp)
+  return { file: temp, temporary: true }
+}
+
+function createPosterScript() {
+  const board = readBoard()
+  const mains = Array.isArray(board.mains) ? board.mains : []
+  if (!mains.length) throw new Error("还没有主图。先生成主图，再去创作短视频。")
+  const title = posterTitle(board)
+  const job = createBlankJob(title)
+  const dir = resolveJob(job.id)
+  if (!dir) throw new Error("短视频项目没有建起来。可以再试一次。")
+  const refs = path.join(dir, "refs")
+  fs.mkdirSync(refs, { recursive: true })
+  const images = []
+  mains.forEach((slot, index) => {
+    const file = fileInside(posterRoot(), slot && slot.path)
+    if (!file) return
+    const ext = path.extname(file) || ".png"
+    const label = safeFolder((slot && (slot.title || slot.id)) || `主图${index + 1}`)
+    const dest = path.join(refs, `main-${String(index + 1).padStart(2, "0")}-${label}${ext}`)
+    fs.copyFileSync(file, dest)
+    allowSource(dest)
+    const image = presentImage(dir, path.relative(dir, dest).split(path.sep).join("/"))
+    if (image) images.push(image)
+  })
+  if (!images.length) throw new Error("主图没有带过去。可以再试一次。")
+  const coverSource = fileInside(dir, images[0].path)
+  if (coverSource) {
+    const frames = path.join(dir, "frames")
+    fs.mkdirSync(frames, { recursive: true })
+    const cover = path.join(frames, "cover.png")
+    fs.copyFileSync(coverSource, cover)
+    allowSource(cover)
+    const recordFile = path.join(dir, "result.json")
+    const record = JSON.parse(fs.readFileSync(recordFile, "utf8"))
+    record.name = title
+    record.frames = [{ at: 0, path: cover }]
+    fs.writeFileSync(recordFile, JSON.stringify(record, null, 2))
+  }
+  const productName = String(board.name || "").trim().slice(0, 80) || title
+  return saveScript(job.id, {
+    characters: [],
+    scenes: [],
+    products: [{
+      id: "product-poster-1",
+      name: productName,
+      note: String(board.brief || "").trim().slice(0, 800),
+      ratio: "1:1",
+      image: images[0].path,
+      images: images.map((item) => item.path),
+    }],
+    segments: [{ id: "seg-0-0", start: 0, end: null, script: "", story: "", visual: "", images: [] }],
+  }, { commit: true, title: "从产品图带入主图" })
+}
+
+function savePosterPack() {
+  const board = readBoard()
+  if (!(board.mains || []).length && !(board.details || []).length) {
+    throw new Error("还没有生成好的图。先点 AI 生成。")
+  }
+  const title = posterTitle(board)
+  if (!board.projectId || !resolveJob(board.projectId)) ensurePosterProject(board)
+  else renameJob(board.projectId, title)
+  const dir = resolveJob(board.projectId)
+  if (!dir) throw new Error("项目没有建起来。可以再保存一次。")
+  const previous = readPack(dir)
+  const place = packLocation(dir, title)
+  const doomed = []
+  if (previous && previous.folder) {
+    const old = path.resolve(dir, previous.folder)
+    const base = path.resolve(dir)
+    if (old.startsWith(base + path.sep)) doomed.push(old)
+  }
+  doomed.push(place.root)
+  const held = heldPosterVideo(board, dir, doomed)
+  for (const old of doomed) {
+    if (fs.existsSync(old)) fs.rmSync(old, { recursive: true, force: true })
+  }
+  const mains = copyShots(path.join(place.root, "主图"), board.mains)
+  const details = copyShots(path.join(place.root, "详情图"), board.details)
+  const sources = (board.sources || []).length ? copyShots(path.join(place.root, "产品图"), board.sources) : []
+  if (!mains.length && !details.length) throw new Error("这些图没有存下来。可以再试一次。")
+  if (String(board.speech || "").trim()) fs.writeFileSync(path.join(place.root, "口播.txt"), String(board.speech).trim(), "utf8")
+  let videoSaved = false
+  if (held && held.file) {
+    const dest = linkOrCopy(held.file, path.join(place.root, "主视频.mp4"))
+    videoSaved = Boolean(dest && fs.existsSync(dest))
+    if (board.videoTaskId && videoSaved) updateFilmTask(board.videoTaskId, { video: dest })
+    if (held.temporary) fs.rmSync(held.file, { force: true })
+  }
+  const recordFile = path.join(dir, "result.json")
+  const record = JSON.parse(fs.readFileSync(recordFile, "utf8"))
+  record.poster = true
+  record.name = title
+  record.frames = [{ at: 0, path: mains[0] || details[0] }]
+  fs.writeFileSync(recordFile, JSON.stringify(record, null, 2))
+  fs.writeFileSync(path.join(dir, "poster-pack.json"), JSON.stringify({
+    name: title,
+    folder: place.folder,
+    at: new Date().toISOString(),
+    mains: mains.length,
+    details: details.length,
+    sources: sources.length,
+    video: videoSaved,
+  }, null, 2))
+  board.savedAt = new Date().toISOString()
+  return presentBoard(writeBoard(board))
+}
+
+function posterPackDir(id) {
+  const dir = resolveJob(id || readBoard().projectId)
+  if (!dir) return ""
+  const base = path.resolve(dir)
+  const pack = readPack(dir)
+  if (pack && pack.folder) {
+    const folder = path.resolve(dir, pack.folder)
+    if ((folder === base || folder.startsWith(base + path.sep)) && fs.existsSync(folder)) return folder
+  }
+  const named = path.resolve(dir, posterFolderName(dir))
+  if (named.startsWith(base + path.sep) && fs.existsSync(path.join(named, "主视频.mp4"))) return named
+  return dir
+}
+
+async function submitFilm(board, mainIds) {
+  if (!board.projectId || !resolveJob(board.projectId)) ensurePosterProject(board)
+  const jobDir = path.join(jobsRoot(), board.projectId)
+  const folder = path.join(jobDir, "refs")
+  fs.mkdirSync(folder, { recursive: true })
+  const shots = videoShots(board, mainIds)
+  if (!shots.length) throw new Error("先选几张主图当视频参考。")
+  const refs = []
+  const stamp = Date.now().toString(36)
+  shots.forEach((shot, index) => {
+    const source = fileInside(posterRoot(), shot.path)
+    if (!source) return
+    const name = `poster-${stamp}-${index}${path.extname(source) || ".png"}`
+    fs.copyFileSync(source, path.join(folder, name))
+    refs.push({
+      type: "job",
+      path: `refs/${name}`,
+      label: shot.title || "主图",
+      detail: "主图",
+    })
+  })
+  if (!refs.length) throw new Error("选中的主图还没有准备好。")
+  const usable = shots.filter((shot) => fileInside(posterRoot(), shot.path))
+  // 重新提交前清掉旧任务，避免失败后进度一直挂着。
+  board.videoTaskId = ""
+  board.videoJobId = board.projectId
+  writeBoard(board)
+  let film
+  try {
+    film = await generateFilm(board.projectId, {
+      prompt: filmPrompt(board, board.speech, usable),
+      refs,
+      ratio: "1:1",
+      duration: 15,
+      resolution: "720p",
+      name: board.name || "产品图",
+      version: "带货口播 15秒",
+      wait: false,
+    })
+  } catch (error) {
+    board.videoTaskId = ""
+    writeBoard(board)
+    throw error
+  }
+  board.videoJobId = board.projectId
+  board.videoTaskId = film && film.id ? film.id : ""
+  writeBoard(board)
+}
+
+let generateLock = null
+const generateListeners = []
+
+async function generatePoster(onStatus, options) {
+  if (rewriteLock) throw new Error("正在改单张图，等改完再整轮生成。")
+  if (typeof onStatus === "function") generateListeners.push(onStatus)
+  if (generateLock) return generateLock
+  generateLock = runGeneratePoster(options)
+    .finally(() => {
+      generateLock = null
+      generateListeners.length = 0
+    })
+  return generateLock
+}
+
+function tellGenerate(status) {
+  for (const listener of generateListeners.slice()) {
+    try { listener(status) } catch { /* 某一页挂了不影响生成 */ }
+  }
+}
+
+function stopPosterRun(extra) {
+  try {
+    const board = readBoard()
+    const patch = extra && typeof extra === "object" ? extra : {}
+    if (board.run && board.run.active) board.run = normalizeRun({ ...board.run, active: false, withVideo: board.run.withVideo })
+    Object.assign(board, patch)
+    writeBoard(board)
+  } catch { /* 停不住也不挡报错 */ }
+}
+
+async function runGeneratePoster(options) {
+  try {
+    return await runGeneratePosterBody(options)
+  } catch (error) {
+    stopPosterRun()
+    throw error
+  }
+}
+
+async function runGeneratePosterBody(options) {
+  const board = readBoard()
+  const fresh = Boolean(options && options.fresh)
+  const resume = Boolean(options && options.resume) || Boolean(board.run && board.run.active)
+  const skipReady = resume && !fresh
+  const withVideo = Boolean(options && Object.prototype.hasOwnProperty.call(options, "video")
+    ? options.video
+    : (board.run && board.run.withVideo))
+  const videoRefs = (Array.isArray(options && options.videoRefs) ? options.videoRefs : [])
+    .map((id) => String(id || "").trim())
+    .filter(Boolean)
+    .slice(0, 4)
+  if (options && Object.prototype.hasOwnProperty.call(options, "lock")) {
+    const incoming = options.lock || {}
+    const pathsOf = (list) => (Array.isArray(list) ? list : [])
+      .map((item) => (item && typeof item === "object" ? item.path : item))
+      .map((item) => String(item || "").trim())
+      .filter(Boolean)
+    board.lock = normalizeLock({
+      product: pathsOf(incoming.product),
+      pot: pathsOf(incoming.pot),
+    })
+  }
+  if (!String(board.name || "").trim() && !(board.sources || []).length) {
+    throw new Error("先写上产品名称，或先上传一张产品图。")
+  }
+  const tell = (status) => tellGenerate(status)
+  const willRead = Boolean(String(board.brief || "").trim() || (board.files || []).length)
+  const picturesReady = MAINS.every((spec) => slotReady(board, "mains", spec.id))
+    && DETAILS.every((spec) => slotReady(board, "details", spec.id))
+  const videoOnly = withVideo && picturesReady && !fresh
+  const needSeed = !(board.sources || []).length
+  const needSpeech = withVideo && !String(board.speech || "").trim()
+  const filmId = String(board.videoTaskId || "").trim()
+  let filmDead = !filmId
+  if (filmId) {
+    try {
+      const task = readTasks().find((item) => item.id === filmId)
+      filmDead = !task || ["failed", "expired", "cancelled"].includes(task.status)
+    } catch { filmDead = true }
+  }
+  // videoOnly / 选了参考图 / 没有任务 / 上次失败：都要重新提交，才能再次生成。
+  const needFilm = withVideo && (videoOnly || fresh || videoRefs.length > 0 || filmDead)
+  const steps = videoOnly
+    ? (willRead ? 1 : 0) + Math.max(1, (needSpeech ? 1 : 0) + (needFilm ? 1 : 0))
+    : (willRead ? 1 : 0) + (needSeed ? 1 : 0) + MAINS.length + DETAILS.length + (withVideo ? ((needSpeech ? 1 : 0) + (needFilm ? 1 : 0)) : 0)
+  let done = 0
+  let photoIndex = 0
+  let painted = 0
+  const step = (label, ready) => {
+    done += 1
+    tell({ label, done, total: Math.max(steps, done), ready: ready || null })
+  }
+  const nextPhoto = () => referenceFile(board, photoIndex++)
+  ensurePosterProject(board)
+  let personSlots
+  let nameSlots
+  if (fresh || !board.run || !(board.run.personIds || []).length) {
+    personSlots = pickPersonSlots([...MAINS, ...DETAILS])
+    nameSlots = pickNameSlots(DETAILS)
+  } else {
+    personSlots = new Set(board.run.personIds || [])
+    nameSlots = new Set(board.run.nameIds || [])
+    if (!personSlots.size) personSlots = pickPersonSlots([...MAINS, ...DETAILS])
+    if (!nameSlots.size) nameSlots = pickNameSlots(DETAILS)
+  }
+  board.run = {
+    active: true,
+    withVideo,
+    personIds: [...personSlots],
+    nameIds: [...nameSlots],
+    at: (board.run && board.run.at) || new Date().toISOString(),
+  }
+  writeBoard(board)
+  if (willRead) {
+    tell({ label: "正在看补充资料。", done, total: steps })
+    board.facts = await analyzeMaterials(board)
+    step("补充资料看完了。")
+  }
+  if (videoOnly) {
+    if (needSpeech) {
+      tell({ label: "正在写口播稿。", done, total: steps })
+      board.speech = await writeSpeech(board)
+      writeBoard(board)
+      step("口播稿好了。")
+    }
+    if (needFilm) {
+      tell({ label: "正在按选中的主图提交带货视频。", done, total: steps })
+      await submitFilm(board, videoRefs)
+      step("口播视频已提交。")
+    } else if (!needSpeech) {
+      step("口播视频已在生成。")
+    }
+    patchCurrentVersion(board)
+    board.run = normalizeRun({ ...board.run, active: false })
+    return presentBoard(writeBoard(board))
+  }
+  if (!board.sources.length) {
+    tell({ label: "先按产品名称画一张产品图。", done, total: steps })
+    const made = await paintSlot(board, "sources", {
+      id: "seed",
+      title: "产品图",
+      angle: "正面平视",
+      line: "正方形产品照片。纯白背景，商品居中、完整、清楚。",
+      place: "这张不要场景，不要人物。",
+      plain: true,
+    }, "", MAIN_SIZE, "生成产品图")
+    board.sources = [made.path]
+    painted += 1
+    writeBoard(board)
+    step("产品图好了。", { group: "sources", item: made })
+  }
+  for (const spec of MAINS) {
+    if (skipReady && slotReady(board, "mains", spec.id)) {
+      const made = readySlot(board, "mains", spec.id)
+      step(`主图「${spec.title}」已有。`, made ? { group: "mains", item: made } : null)
+      continue
+    }
+    tell({ label: `正在做主图「${spec.title}」。`, done, total: steps })
+    const made = await paintSlot(board, "mains", spec, nextPhoto(), MAIN_SIZE, "生成主图", {
+      withPerson: personSlots.has(spec.id),
+    })
+    painted += 1
+    step(`主图「${spec.title}」好了。`, { group: "mains", item: made })
+  }
+  for (const spec of DETAILS) {
+    if (skipReady && slotReady(board, "details", spec.id)) {
+      const made = readySlot(board, "details", spec.id)
+      step(`详情图「${spec.title}」已有。`, made ? { group: "details", item: made } : null)
+      continue
+    }
+    tell({ label: `正在做详情图「${spec.title}」。`, done, total: steps })
+    const made = await paintSlot(board, "details", spec, nextPhoto(), DETAIL_SIZE, "生成详情图", {
+      detailPage: true,
+      nameOn: nameSlots.has(spec.id),
+      withPerson: personSlots.has(spec.id),
+    })
+    painted += 1
+    step(`详情图「${spec.title}」好了。`, { group: "details", item: made })
+  }
+  ensurePosterProject(board)
+  if (withVideo) {
+    if (!String(board.speech || "").trim()) {
+      tell({ label: "正在写口播稿。", done, total: steps })
+      board.speech = await writeSpeech(board)
+      writeBoard(board)
+      step("口播稿好了。")
+    }
+    if (needFilm) {
+      tell({ label: "正在按主图提交口播视频。", done, total: steps })
+      await submitFilm(board, videoRefs)
+      step("口播视频已提交。")
+    }
+  }
+  if (fresh || painted > 0 || !(board.versions || []).length) recordPosterVersion(board)
+  board.run = normalizeRun({ ...board.run, active: false, withVideo })
+  return presentBoard(writeBoard(board))
+}
+
+function settlePosterFilm(task, dir) {
+  if (!task) return task
+  // 原片只停在校对；只有印好字幕的成片，才放进项目主视频。
+  if (task.status === "succeeded" && task.video && fs.existsSync(task.video) && dir) {
+    const dest = placePosterMainVideo(dir, task.video)
+    if (dest && path.resolve(dest) !== path.resolve(task.video)) {
+      return updateFilmTask(task.id, { video: dest }) || task
+    }
+  }
+  return task
+}
+
+function mediaLink(file) {
+  if (!file) return ""
+  if (typeof file === "string" && file.startsWith("pianxi://")) return file
+  try {
+    if (fs.existsSync(file)) return frameUrl(file)
+  } catch { /* 路径坏了就当没有 */ }
+  return ""
+}
+
+function posterFilmLines(task, board) {
+  if (Array.isArray(task && task.lines) && task.lines.length) {
+    return task.lines.map((line) => String(line || "").trim()).filter(Boolean)
+  }
+  const fromPrompt = speechLines(task && task.prompt)
+  if (fromPrompt.length) return fromPrompt
+  const speech = String(board && board.speech || "").trim()
+  return speech ? [speech] : []
+}
+
+async function posterVideo() {
+  const board = readBoard()
+  if (!board.videoTaskId) return null
+  try { await refreshFilmTasks() } catch { /* 用本机记下的进度 */ }
+  let task = readTasks().find((item) => item.id === board.videoTaskId)
+  if (!task) {
+    return {
+      id: board.videoTaskId,
+      label: "正在生成",
+      status: "running",
+      videoUrl: "",
+      plainUrl: "",
+      lines: posterFilmLines(null, board),
+      look: "spoken",
+    }
+  }
+  const dir = resolveJob(board.projectId || task.jobId)
+  if (task.status === "failed" || task.status === "expired" || task.status === "cancelled") {
+    stopPosterRun()
+    return {
+      id: task.id,
+      label: task.label || "口播视频没有生成。可以换几张主图再试。",
+      status: task.status,
+      videoUrl: "",
+      plainUrl: "",
+      lines: posterFilmLines(task, board),
+      look: task.look || "spoken",
+    }
+  }
+  task = settlePosterFilm(task, dir) || task
+  task = readTasks().find((item) => item.id === board.videoTaskId) || task
+  const burned = Boolean(task.video && fs.existsSync(task.video) && (task.status === "succeeded" || task.phase === "done"))
+  if (burned && dir) {
+    const dest = placePosterMainVideo(dir, task.video)
+    if (dest && path.resolve(dest) !== path.resolve(task.video)) {
+      task = updateFilmTask(task.id, { video: dest }) || task
+    }
+  }
+  return {
+    id: task.id,
+    label: task.label || "",
+    status: task.status || "",
+    videoUrl: burned ? mediaLink(task.video) : "",
+    plainUrl: mediaLink(task.plain),
+    lines: posterFilmLines(task, board),
+    look: task.look || "spoken",
+  }
+}
+
+module.exports = {
+  presentBoard,
+  openPosterProject,
+  beginPoster,
+  savePoster,
+  importPosters,
+  importPosterFiles,
+  importLockImages,
+  saveLockCrop,
+  dropLockImage,
+  dropPoster,
+  dropPosterSlot,
+  dropPosterFile,
+  generatePoster,
+  rewritePosterSlot,
+  restorePosterEdit,
+  dropPosterEdit,
+  addPosterDetail,
+  savePosterPack,
+  createPosterScript,
+  selectPosterVersion,
+  posterPackDir,
+  posterVideo,
+  posterMainVideoPath,
+  placePosterMainVideo,
+  dropPosterFilmCopy,
+  readBoard,
+  writeBoard,
+}

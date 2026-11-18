@@ -1,16 +1,18 @@
 appId: local.pianxi.app
-productName: Pianxi
+productName: 杨六郎Agent
 directories:
   output: dist
 files:
   - src/**/*
   - package.json
+  - build/icon.png
 mac:
+  icon: build/icon.png
   identity: null
   category: public.app-category.video
   target:
     - dmg
   extendInfo:
-    CFBundleDisplayName: 片析
+    CFBundleDisplayName: 杨六郎Agent
 dmg:
-  title: 片析
+  title: 杨六郎Agent

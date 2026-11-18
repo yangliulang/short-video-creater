@@ -134,11 +134,14 @@ body.logs #log-clear[hidden] { display: none; }
 
 #log-detail {
   position: fixed;
-  inset: 0;
-  z-index: 32;
+  z-index: 12;
+  top: calc(var(--page-head-h, 64px) + var(--chrome-h));
+  right: 0;
+  bottom: 0;
+  left: var(--side-w);
   display: grid;
-  place-items: center;
-  padding: 72px 24px 32px;
+  place-items: start center;
+  padding: 18px 24px 24px;
   background: rgba(10, 8, 6, 0.72);
 }
 
@@ -147,7 +150,7 @@ body.logs #log-clear[hidden] { display: none; }
 #log-detail-card {
   position: relative;
   width: min(720px, 100%);
-  max-height: calc(100vh - 120px);
+  max-height: 100%;
   overflow: auto;
   display: grid;
   gap: 12px;

@@ -71,6 +71,7 @@ function placeLabel() {
   if (path.endsWith(pageHref("bills"))) return "账单"
   if (path.endsWith(pageHref("watch"))) return "实时监控"
   if (path.endsWith(pageHref("posters"))) return "产品图"
+  if (path.endsWith(pageHref("listing"))) return "发布商品"
   if (path.endsWith(pageHref("archive"))) return "项目"
   if (path.endsWith(pageHref("script"))) return "口播编辑"
   if (path.endsWith(pageHref("analysis"))) {
@@ -103,7 +104,7 @@ function mountChrome() {
       <header class="app-bar">
         <button class="brand" type="button" data-go="${pageHref("home")}">
           <span class="logo" data-logo></span>
-          <strong>六郎爆款</strong>
+          <strong>杨六郎Agent</strong>
         </button>
         <div class="app-bar-side">
           <nav class="app-nav" aria-label="软件">
@@ -149,9 +150,9 @@ function mountChrome() {
 
 function syncPageHead() {
   const head = document.querySelector(".page-head")
-  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about")
+  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters")
   if (!head || !stacked) return
-  document.documentElement.style.setProperty("--page-head-h", `${head.offsetHeight}px`)
+  document.documentElement.style.setProperty("--page-head-h", `${head.getBoundingClientRect().height}px`)
   if (syncPageHead.watching) return
   syncPageHead.watching = true
   new ResizeObserver(syncPageHead).observe(head)
@@ -183,11 +184,84 @@ async function leave(href) {
   location.assign(href)
 }
 
+function tipNote(tip) {
+  return tip._tipNote || tip.querySelector(".page-tip-text")
+}
+
+function releasePageTip(tip) {
+  const note = tip._tipNote
+  if (!note) return
+  note.classList.remove("is-floating")
+  note.removeAttribute("data-place")
+  note.style.left = ""
+  note.style.top = ""
+  note.style.width = ""
+  note.style.visibility = ""
+  note.style.removeProperty("--tip-arrow")
+  if (note.parentElement !== tip) tip.append(note)
+  tip._tipNote = null
+}
+
+function placePageTip(tip) {
+  const note = tipNote(tip)
+  if (!note) return
+  if (!tip._tipNote) {
+    const width = Math.ceil(note.getBoundingClientRect().width)
+    tip._tipNote = note
+    if (width) note.style.width = `${width}px`
+    document.body.append(note)
+    note.classList.add("is-floating")
+  }
+  const gap = 10
+  const margin = 8
+  const mark = tip.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  if (mark.bottom <= 0 || mark.top >= vh || mark.right <= 0 || mark.left >= vw) {
+    note.style.visibility = "hidden"
+    return
+  }
+  note.style.visibility = "visible"
+  const width = note.offsetWidth
+  const height = note.offsetHeight
+  const cx = mark.left + mark.width / 2
+  const cy = mark.top + mark.height / 2
+  const room = {
+    below: vh - mark.bottom - margin,
+    above: mark.top - margin,
+    right: vw - mark.right - margin,
+    left: mark.left - margin,
+  }
+  const order = ["below", "above", "right", "left"]
+  const need = (side) => (side === "below" || side === "above" ? height + gap : width + gap)
+  let side = order.find((name) => room[name] >= need(name))
+  if (!side) side = order.slice().sort((a, b) => room[b] - room[a])[0]
+  let left
+  let top
+  if (side === "below" || side === "above") {
+    left = Math.max(margin, Math.min(cx - width / 2, vw - width - margin))
+    top = side === "below" ? mark.bottom + gap : mark.top - height - gap
+    top = Math.max(margin, Math.min(top, vh - height - margin))
+  } else {
+    top = Math.max(margin, Math.min(cy - height / 2, vh - height - margin))
+    left = side === "right" ? mark.right + gap : mark.left - width - gap
+    left = Math.max(margin, Math.min(left, vw - width - margin))
+  }
+  note.style.left = `${Math.round(left)}px`
+  note.style.top = `${Math.round(top)}px`
+  note.dataset.place = side
+  const along = side === "below" || side === "above" ? cx - left : cy - top
+  const limit = side === "below" || side === "above" ? width : height
+  const arrow = Math.max(14, Math.min(along, limit - 14))
+  note.style.setProperty("--tip-arrow", `${Math.round(arrow)}px`)
+}
+
 function closePageTips(except) {
   for (const openTip of document.querySelectorAll(".page-tip.is-hot")) {
     if (openTip === except) continue
     openTip.classList.remove("is-hot")
     openTip.setAttribute("aria-expanded", "false")
+    releasePageTip(openTip)
   }
 }
 
@@ -198,7 +272,18 @@ document.addEventListener("pointerover", (event) => {
   if (!onMark) return
   tip.classList.add("is-hot")
   tip.setAttribute("aria-expanded", "true")
+  placePageTip(tip)
 })
+
+window.addEventListener("resize", () => {
+  const tip = document.querySelector(".page-tip.is-hot")
+  if (tip) placePageTip(tip)
+})
+
+document.addEventListener("scroll", () => {
+  const tip = document.querySelector(".page-tip.is-hot")
+  if (tip) placePageTip(tip)
+}, true)
 
 document.addEventListener("pointerout", (event) => {
   if (event.relatedTarget) return

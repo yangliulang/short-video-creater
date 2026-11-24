@@ -5,7 +5,7 @@ const { execFileSync } = require("child_process")
 const { app } = require("electron")
 const { presentImage, fileInside, jobsRoot, frameUrl, resolveJob } = require("./files")
 const { allowSource } = require("./protocol")
-const { generateStill } = require("./ark-images")
+const { generateStill, castTier, castPixels } = require("./ark-images")
 const { createBlankJob, saveScript } = require("./script-store")
 const { renameJob } = require("./job-store")
 const { generateFilm, refreshFilmTasks } = require("./ark-video")
@@ -17,8 +17,24 @@ const { textCharge } = require("./bill")
 
 const PROMPT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
 const PROMPT_MODEL = "doubao-seed-2-0-pro-260215"
-const MAIN_SIZE = "1440x1440"
-const DETAIL_SIZE = "1152x2048"
+const QUALITY_TIERS = ["1K", "1.5K", "2K"]
+
+function posterQuality(value) {
+  return castTier(value)
+}
+
+function posterUnits(value) {
+  const n = Math.round(Number(value) || 0)
+  return n >= 1 && n <= 4 ? n : 2
+}
+
+function posterMainSize(quality) {
+  return castPixels(posterQuality(quality), "1:1")
+}
+
+function posterDetailSize(quality) {
+  return castPixels(posterQuality(quality), "9:16")
+}
 
 const MAINS = [
   { id: "white", title: "白底主图", angle: "正面平视", line: "正方形商品主图。纯白背景，商品居中、完整、清楚。", place: "这张保持白底，不要加场景和人物。" },
@@ -60,6 +76,7 @@ function emptyBoard() {
     speech: "",
     videoJobId: "",
     videoTaskId: "",
+    scriptJobId: "",
     projectId: "",
     savedAt: "",
     versions: [],
@@ -67,7 +84,26 @@ function emptyBoard() {
     edits: {},
     run: null,
     lock: null,
+    seal: null,
+    quality: "2K",
+    units: 2,
   }
+}
+
+function normalizeSeal(seal) {
+  if (!seal || typeof seal !== "object") return null
+  const name = String(seal.name || "").trim().slice(0, 20)
+  const pathValue = String(seal.path || "").trim()
+  if (!name || !pathValue) return null
+  return { name, path: pathValue }
+}
+
+function presentSeal(seal) {
+  const next = normalizeSeal(seal)
+  if (!next) return null
+  const image = shownImage(posterRoot(), next.path)
+  if (!image) return null
+  return { name: next.name, path: image.path, url: image.url }
 }
 
 function editKey(group, id) {
@@ -235,6 +271,7 @@ function normalizeRun(run) {
   return {
     active: Boolean(run.active),
     withVideo: Boolean(run.withVideo),
+    quality: posterQuality(run.quality),
     personIds: (Array.isArray(run.personIds) ? run.personIds : []).map((item) => String(item || "")).filter(Boolean).slice(0, 40),
     nameIds: (Array.isArray(run.nameIds) ? run.nameIds : []).map((item) => String(item || "")).filter(Boolean).slice(0, 40),
     at: String(run.at || ""),
@@ -285,6 +322,7 @@ function normalizeVersions(list) {
       speech: String(item.speech || "").slice(0, 400),
       videoJobId: String(item.videoJobId || ""),
       videoTaskId: String(item.videoTaskId || ""),
+      scriptJobId: String(item.scriptJobId || ""),
     }
   }).filter(Boolean).slice(0, 20)
 }
@@ -311,6 +349,7 @@ function migrateVersions(board) {
     speech: String(board.speech || "").slice(0, 400),
     videoJobId: String(board.videoJobId || ""),
     videoTaskId: String(board.videoTaskId || ""),
+    scriptJobId: String(board.scriptJobId || ""),
   }]
   board.versionId = id
   return board
@@ -341,9 +380,13 @@ function writeBoard(board) {
     next.versionId = next.versions[next.versions.length - 1].id
   }
   if (!next.versions.length) next.versionId = ""
+  next.scriptJobId = resolveJob(next.scriptJobId) ? String(next.scriptJobId) : ""
   next.run = normalizeRun(next.run)
   next.lock = normalizeLock(next.lock)
+  next.seal = normalizeSeal(next.seal)
   next.edits = normalizeEdits(next.edits)
+  next.quality = posterQuality(next.quality)
+  next.units = posterUnits(next.units)
   fs.writeFileSync(path.join(posterRoot(), "board.json"), JSON.stringify(next, null, 2))
   snapshotBoard(next)
   return next
@@ -366,6 +409,8 @@ function recordPosterVersion(board) {
   const details = (board.details || []).map(slotCopy).filter(Boolean)
   if (!mains.length && !details.length) return board
   board.versions = normalizeVersions(board.versions)
+  const previous = board.versions.find((item) => item.id === board.versionId)
+  if (previous) previous.scriptJobId = String(board.scriptJobId || previous.scriptJobId || "")
   const id = `v-${Date.now().toString(36)}`
   const label = `版本 ${board.versions.length + 1}`
   board.versions.push({
@@ -377,7 +422,9 @@ function recordPosterVersion(board) {
     speech: String(board.speech || "").slice(0, 400),
     videoJobId: String(board.videoJobId || ""),
     videoTaskId: String(board.videoTaskId || ""),
+    scriptJobId: "",
   })
+  board.scriptJobId = ""
   board.versionId = id
   return board
 }
@@ -393,6 +440,7 @@ function patchCurrentVersion(board) {
   current.speech = String(board.speech || "").slice(0, 400)
   current.videoJobId = String(board.videoJobId || "")
   current.videoTaskId = String(board.videoTaskId || "")
+  current.scriptJobId = String(board.scriptJobId || "")
   board.versionId = current.id
   return board
 }
@@ -404,6 +452,7 @@ function applyVersion(board, version) {
   board.speech = String(version.speech || "")
   board.videoJobId = String(version.videoJobId || "")
   board.videoTaskId = String(version.videoTaskId || "")
+  board.scriptJobId = String(version.scriptJobId || "")
   board.versionId = version.id
   return board
 }
@@ -550,12 +599,17 @@ function presentBoard(board) {
     videoJobId: String(current.videoJobId || ""),
     videoTaskId: String(current.videoTaskId || ""),
     projectId: resolveJob(current.projectId) ? String(current.projectId) : "",
+    scriptJobId: resolveJob(current.scriptJobId) ? String(current.scriptJobId) : "",
     savedAt: String(current.savedAt || ""),
     versionId: String(current.versionId || ""),
     versions: presentVersions(current),
     edits: presentEdits(current),
     run: presentRun(current.run),
     lock: presentLock(current.lock),
+    seal: presentSeal(current.seal),
+    quality: posterQuality(current.quality || (current.run && current.run.quality)),
+    units: posterUnits(current.units),
+    qualities: QUALITY_TIERS.slice(),
     mainPlan: MAINS.map((item) => item.title),
     detailPlan: DETAILS.map((item) => item.title),
   }
@@ -849,22 +903,77 @@ function resolveLockFiles(board) {
   return { product, pot }
 }
 
-function lockPromptLines(map) {
+function unitsPromptLine(units, productCount) {
+  const n = posterUnits(units)
+  const refs = Math.max(0, Number(productCount) || 0)
+  if (n <= 1) {
+    return "本张画面只出现 1 盆（或 1 件）同款产品，做成单品构图，不要堆多盆。"
+  }
+  const layout = refs >= 2
+    ? `锁定参考里若有多张产品图，把它们一起用进这一张的排版设计，按 ${n} 盆做成一组组合画面。`
+    : `这 ${n} 盆必须是同款同长相，做成一组组合排版（可并排、前后层次、三角或对角），主体都要能看清。`
+  return `本张画面必须出现 ${n} 盆（或 ${n} 件）同款产品，不要只画 1 盆。${layout}`
+}
+
+const SEAL_PLACES = [
+  "随机把这张品牌卡自然放在桌面上，靠近产品一侧，像真实陈列摆件。",
+  "随机把这张品牌卡立在植物或产品旁边，轻靠花盆或桌角。",
+  "随机把这张品牌卡斜放在前景桌沿或台面上，略靠前但不要挡住产品主体。",
+  "随机把这张品牌卡靠在花盆边缘或底座旁，像随手摆放的店招卡。",
+]
+
+function sealPlaceLine() {
+  return SEAL_PLACES[Math.floor(Math.random() * SEAL_PLACES.length)]
+}
+
+function sealCardPrompt(name) {
+  const title = String(name || "").trim() || "品牌"
+  return [
+    `生成一张精美的实体品牌展示卡，卡片正面用好看的中文花体字写「${title}」。`,
+    "正方形构图，卡片居中，像桌面上的小立牌或名片式品牌卡。",
+    "材质有质感（纸质、轻薄亚克力或木纹底座均可），设计干净高级，配色清新，适合摆在绿植旁或桌面上做陈列。",
+    "浅色干净背景，不要人物，不要其他绿植或产品抢戏，不要水印和乱码。",
+    "文字清晰可辨，整张图就是这张卡的产品照。",
+  ].join("\n")
+}
+
+function sealPromptLines(map) {
+  if (!map || !map.seal) return []
+  const name = String(map.seal.name || "").trim() || "品牌"
+  return [
+    `图${map.seal.index}是品牌防盗展示卡「${name}」。`,
+    "必须把这张卡原样放进本张画面里做陈列，作为防盗标记。",
+    sealPlaceLine(),
+    "卡片上的文字和样式保持与参考图一致，不要改成别的牌子；卡片要能看清，但不要抢产品主体、不要挡住产品。",
+  ]
+}
+
+function lockPromptLines(map, units) {
   const lines = []
   const product = (map && map.product) || []
   const pot = (map && map.pot) || []
-  if (!product.length && !pot.length) return lines
-  lines.push("下面按图序锁定本轮不能大变的元素，优先级高于普通发挥。")
-  product.forEach((item, index) => {
-    lines.push(`图${item.index}是产品本身的长相参考${product.length > 1 ? `（第${index + 1}张）` : ""}：品种、叶片形态、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`)
-  })
-  pot.forEach((item, index) => {
-    lines.push(`图${item.index}是花盆形状参考${pot.length > 1 ? `（第${index + 1}张）` : ""}：盆的外形、口沿、高矮比例和材质感必须跟它一致，整轮所有图里的花盆都不要换另一种。`)
-  })
-  if (map && map.angle) {
-    lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准，花盆形状也以锁定图为准。`)
+  const n = posterUnits(units)
+  lines.push(unitsPromptLine(n, product.length))
+  if (!product.length && !pot.length && !(map && map.seal)) return lines
+  if (product.length || pot.length) {
+    lines.push("下面按图序锁定本轮不能大变的元素，优先级高于普通发挥。")
+    product.forEach((item, index) => {
+      lines.push(`图${item.index}是产品本身的长相参考${product.length > 1 ? `（第${index + 1}张）` : ""}：品种、叶片形态、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`)
+    })
+    pot.forEach((item, index) => {
+      lines.push(`图${item.index}是花盆形状参考${pot.length > 1 ? `（第${index + 1}张）` : ""}：盆的外形、口沿、高矮比例和材质感必须跟它一致，整轮所有图里的花盆都不要换另一种。`)
+    })
+    if (map && map.angle) {
+      lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准，花盆形状也以锁定图为准。`)
+    }
+    if (n > 1 && product.length) {
+      lines.push(`画面里的 ${n} 盆都按锁定产品长相来画，规格统一，不要每盆各画一套。`)
+    }
+    lines.push("锁定的产品长相和花盆形状整轮保持统一，不要每张图各画一套。")
+  } else if (map && map.angle) {
+    lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图。`)
   }
-  lines.push("锁定的产品长相和花盆形状整轮保持统一，不要每张图各画一套。")
+  lines.push(...sealPromptLines(map))
   return lines
 }
 
@@ -890,7 +999,10 @@ function posterPrompt(board, spec, hasPhoto, options) {
       "先把产品本身修饱满、提亮、去脏，再配场景和文字，不要把原片里的瘦弱、脏乱、灰暗直接搬上成品。",
     ].join("")
     : "画面要干净、提亮、饱满、规整。如果是绿植，叶子要健康蓬松、长势好、有枝繁叶茂的感觉，各角度叶子不要乱；盆面也要干净。"
-  const lockLines = lockPromptLines(lockMap)
+  const units = posterUnits(options && Object.prototype.hasOwnProperty.call(options, "units")
+    ? options.units
+    : (board && board.units))
+  const lockLines = lockPromptLines(lockMap, units)
   if (spec.plain) {
     return [`产品：${name}。`, `这张图的角度：${spec.angle}。`, spec.line, spec.place, ...lockLines, photo, polish].filter(Boolean).join("\n")
   }
@@ -924,7 +1036,7 @@ function posterPrompt(board, spec, hasPhoto, options) {
   ].filter(Boolean).join("\n")
 }
 
-function buildLockMap(board, angleFile) {
+function buildLockMap(board, angleFile, options) {
   const files = resolveLockFiles(board)
   const product = []
   const pot = []
@@ -941,15 +1053,52 @@ function buildLockMap(board, angleFile) {
     refs.push(angleFile)
     angle = { index: refs.length, file: angleFile }
   }
-  return { product, pot, angle, refs }
+  let seal = null
+  if (options && options.withSeal) {
+    const ready = normalizeSeal(board && board.seal)
+    const sealFile = ready ? fileInside(posterRoot(), ready.path) : ""
+    if (sealFile && !refs.includes(sealFile)) {
+      refs.push(sealFile)
+      seal = { index: refs.length, file: sealFile, name: ready.name }
+    } else if (sealFile) {
+      seal = { index: refs.indexOf(sealFile) + 1, file: sealFile, name: ready.name }
+    }
+  }
+  return { product, pot, angle, seal, refs }
+}
+
+async function ensureSealCard(board, name, size) {
+  const label = String(name || "").trim().slice(0, 20)
+  if (!label) throw new Error("先写上防盗卡名称。")
+  const existing = normalizeSeal(board.seal)
+  if (existing && existing.name === label && fileInside(posterRoot(), existing.path)) {
+    board.seal = existing
+    return board.seal
+  }
+  const dest = path.join(posterRoot(), "refs", `seal-${Date.now().toString(36)}.png`)
+  await generateStill({
+    prompt: sealCardPrompt(label),
+    dest,
+    size: size || posterMainSize("1K"),
+    name: "生成防盗卡",
+    kind: "防盗卡",
+    detail: "防盗卡已保存",
+    emptyError: "先写上防盗卡名称。",
+  })
+  const image = presentImage(posterRoot(), path.relative(posterRoot(), dest))
+  if (!image) throw new Error("防盗卡没有存下来。可以再试一次。")
+  board.seal = { name: label, path: image.path }
+  writeBoard(board)
+  return board.seal
 }
 
 async function paintSlot(board, key, spec, referenceFile, size, logName, options) {
   const dest = path.join(posterRoot(), "refs", `${key}-${spec.id}-${Date.now().toString(36)}.png`)
-  const lockMap = buildLockMap(board, referenceFile || "")
+  const withSeal = Boolean(options && options.withSeal) && !spec.plain && spec.id !== "white"
+  const lockMap = buildLockMap(board, referenceFile || "", { withSeal })
   const hasPhoto = Boolean(lockMap.refs.length || referenceFile)
   await generateStill({
-    prompt: posterPrompt(board, spec, hasPhoto, { ...(options || {}), lockMap }),
+    prompt: posterPrompt(board, spec, hasPhoto, { ...(options || {}), withSeal, lockMap }),
     referenceFile: lockMap.refs.length ? "" : referenceFile,
     referenceFiles: lockMap.refs,
     dest,
@@ -1038,6 +1187,7 @@ function syncCurrentVersionSlots(board) {
   current.speech = String(board.speech || "").slice(0, 400)
   current.videoJobId = String(board.videoJobId || "")
   current.videoTaskId = String(board.videoTaskId || "")
+  current.scriptJobId = String(board.scriptJobId || current.scriptJobId || "")
   return board
 }
 
@@ -1072,7 +1222,8 @@ async function rewritePosterSlot(group, id, note, onStatus, options) {
   const refs = [reference]
   if (refCropFile) refs.push(refCropFile)
   if (targetCropFile) refs.push(targetCropFile)
-  const size = key === "details" ? DETAIL_SIZE : MAIN_SIZE
+  const quality = posterQuality(board.quality || (board.run && board.run.quality))
+  const size = key === "details" ? posterDetailSize(quality) : posterMainSize(quality)
   const tell = (status) => { if (typeof onStatus === "function") onStatus(status) }
   rewriteLock = (async () => {
     tell({ label: `正在按你的要求改「${spec.title}」。`, done: 0, total: 1 })
@@ -1154,19 +1305,30 @@ function dropPosterEdit(group, id, editId) {
   return presentBoard(writeBoard(board))
 }
 
-function extraDetailPrompt(board, note) {
+function extraDetailPrompt(board, note, options) {
   const name = board.name || "这件产品"
   const change = String(note || "").trim()
-  return [
+  const seal = options && options.seal
+  const lines = [
     "这是一张新的竖版详情图，按用户要求加一页，不是整轮重做。",
     `产品：${name}。`,
     "竖版详情，比例大约 9:16。产品是主角，完整、清楚。",
     "参考图是用户选中的主图或产品原图。产品的款式、颜色和造型必须跟参考图一致，不要换成别的商品。",
+  ]
+  if (seal) {
+    lines.push(
+      `另有一张品牌防盗展示卡「${seal.name}」作为参考图。必须把这张卡原样放进画面里做陈列。`,
+      sealPlaceLine(),
+      "卡片上的文字和样式保持与参考图一致，不要改成别的牌子；卡片要能看清，但不要抢产品主体。",
+    )
+  }
+  lines.push(
     `【用户要求】${change}`,
     "【执行】把上面【用户要求】当作最高优先级来设计这一页详情。",
     "画面上可有好看的花体字，不要密密麻麻，不要水印和乱码。",
     "不要编造疗效和认证。",
-  ].join("\n")
+  )
+  return lines.join("\n")
 }
 
 async function addPosterDetail(note, referencePath, onStatus) {
@@ -1182,6 +1344,10 @@ async function addPosterDetail(note, referencePath, onStatus) {
   if (!fromMain && !fromSource) throw new Error("参考图要从主图或产品原图里选。")
   const reference = fileInside(posterRoot(), refRel)
   if (!reference) throw new Error("这张参考图还没有准备好。")
+  const seal = normalizeSeal(board.seal)
+  const sealFile = seal ? fileInside(posterRoot(), seal.path) : ""
+  const refs = [reference]
+  if (sealFile && sealFile !== reference) refs.push(sealFile)
   const tell = (status) => { if (typeof onStatus === "function") onStatus(status) }
   const id = `extra-${Date.now().toString(36)}`
   const title = change.replace(/\s+/g, " ").slice(0, 12) || "加页详情"
@@ -1189,10 +1355,11 @@ async function addPosterDetail(note, referencePath, onStatus) {
     tell({ label: `正在加详情图「${title}」。`, done: 0, total: 1 })
     const dest = path.join(posterRoot(), "refs", `details-${id}.png`)
     await generateStill({
-      prompt: extraDetailPrompt(board, change),
-      referenceFile: reference,
+      prompt: extraDetailPrompt(board, change, sealFile ? { seal } : null),
+      referenceFile: refs.length === 1 ? refs[0] : "",
+      referenceFiles: refs.length > 1 ? refs : [],
       dest,
-      size: DETAIL_SIZE,
+      size: posterDetailSize(board.quality),
       name: "加详情图",
       kind: title,
       detail: "图已保存",
@@ -1479,25 +1646,241 @@ function placePosterMainVideo(dir, source) {
   return dest
 }
 
+function posterTempDir() {
+  const dirs = []
+  try { dirs.push(path.join(app.getPath("userData"), "tmp")) } catch { /* app 还没就绪 */ }
+  try { dirs.push(app.getPath("temp")) } catch { /* 同上 */ }
+  dirs.push(os.tmpdir())
+  for (const dir of dirs) {
+    if (!dir) continue
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      const probe = path.join(dir, `.pianxi-write-${process.pid}`)
+      fs.writeFileSync(probe, "1")
+      fs.rmSync(probe, { force: true })
+      return dir
+    } catch { /* 这个临时目录写不进去，换下一个 */ }
+  }
+  return os.tmpdir()
+}
+
 function heldPosterVideo(board, dir, doomed) {
   const task = board && board.videoTaskId ? readTasks().find((item) => item.id === board.videoTaskId) : null
   const candidates = []
   if (task && task.video) candidates.push(task.video)
   if (task && task.plain) candidates.push(task.plain)
   candidates.push(posterMainVideoPath(dir))
-  const source = candidates.find((file) => {
-    try { return file && fs.existsSync(file) && fs.statSync(file).isFile() } catch { return false }
+  candidates.push(path.join(dir, "主视频.mp4"))
+  for (const file of candidates) {
+    let abs
+    try {
+      if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue
+      abs = path.resolve(file)
+    } catch { continue }
+    const inside = (doomed || []).some((root) => {
+      const base = path.resolve(root)
+      return abs === base || abs.startsWith(base + path.sep)
+    })
+    if (!inside) return { file: abs, temporary: false }
+    try {
+      const temp = path.join(posterTempDir(), `pianxi-poster-video-${Date.now()}.mp4`)
+      fs.copyFileSync(abs, temp)
+      return { file: temp, temporary: true }
+    } catch {
+      // 这个源在即将清掉的目录里，又拷不出来，换下一个候选。
+    }
+  }
+  return null
+}
+
+function posterMaterialShots(board) {
+  const shots = []
+  const seen = new Set()
+  const push = (file, title) => {
+    if (!file || seen.has(file)) return
+    seen.add(file)
+    shots.push({ file, title: title || "素材" })
+  }
+  for (const slot of board.mains || []) {
+    push(fileInside(posterRoot(), slot && slot.path), (slot && slot.title) || "主图")
+  }
+  for (const rel of board.sources || []) {
+    push(fileInside(posterRoot(), rel), "产品图")
+  }
+  for (const slot of board.details || []) {
+    push(fileInside(posterRoot(), slot && slot.path), (slot && slot.title) || "详情图")
+  }
+  return shots.slice(0, 12)
+}
+
+function copyMaterialShots(dir, shots) {
+  const refs = path.join(dir, "refs")
+  fs.mkdirSync(refs, { recursive: true })
+  const stamp = Date.now().toString(36)
+  const images = []
+  shots.forEach((shot, index) => {
+    const ext = path.extname(shot.file) || ".png"
+    const label = safeFolder(shot.title || `素材${index + 1}`)
+    const dest = path.join(refs, `carry-${stamp}-${String(index + 1).padStart(2, "0")}-${label}${ext}`)
+    fs.copyFileSync(shot.file, dest)
+    allowSource(dest)
+    const image = presentImage(dir, path.relative(dir, dest).split(path.sep).join("/"))
+    if (image) images.push(image)
   })
-  if (!source) return null
-  const abs = path.resolve(source)
-  const inside = (doomed || []).some((root) => {
-    const base = path.resolve(root)
-    return abs === base || abs.startsWith(base + path.sep)
-  })
-  if (!inside) return { file: abs, temporary: false }
-  const temp = path.join(os.tmpdir(), `pianxi-poster-video-${Date.now()}.mp4`)
-  fs.copyFileSync(abs, temp)
-  return { file: temp, temporary: true }
+  return images
+}
+
+function readCarry(dir) {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(dir, "poster-carry.json"), "utf8"))
+    return data && typeof data === "object" ? data : null
+  } catch {
+    return null
+  }
+}
+
+function segmentsUntouched(segments, carry) {
+  const list = Array.isArray(segments) ? segments : []
+  const scripts = list.map((item) => String(item && item.script || "").trim())
+  const stories = list.map((item) => String(item && item.story || "").trim())
+  if (!carry) return scripts.every((line) => !line) && stories.every((line) => !line)
+  const carriedScripts = (Array.isArray(carry.lines) ? carry.lines : []).map((line) => String(line || "").trim())
+  const carriedStories = (Array.isArray(carry.stories) ? carry.stories : []).map((line) => String(line || "").trim())
+  return scripts.join("\n") === carriedScripts.join("\n") && stories.join("\n") === carriedStories.join("\n")
+}
+
+function spokenForPoster(board) {
+  const task = board.videoTaskId ? readTasks().find((item) => item.id === board.videoTaskId) : null
+  const lines = posterFilmLines(task, board).map((line) => String(line || "").trim()).filter(Boolean).slice(0, 80)
+  return { task, lines }
+}
+
+function storyForPoster(task, productName, lines) {
+  const prompt = String(task && task.prompt || "")
+  const names = new Map()
+  for (const match of prompt.matchAll(/@图像(\d+)[\s\S]{0,120}?「([^」]+)」/g)) {
+    if (!names.has(match[1])) names.set(match[1], match[2])
+  }
+  const found = prompt.match(/画面与故事[：:]\s*([^\n]+)/)
+  let body = found ? found[1].replace(/\s+/g, " ").trim() : ""
+  if (body) {
+    body = body.replace(/@图像(\d+)/g, (all, index) => {
+      const name = names.get(index)
+      return name ? `@${name}` : `@${productName}`
+    })
+    return body.slice(0, 800)
+  }
+  if (!lines.length) return ""
+  return `人拿着「${productName}」对着镜头介绍。产品按 @${productName} 的素材来，不要换成别的商品。`.slice(0, 800)
+}
+
+function findPosterScript(title, skipId) {
+  const root = jobsRoot()
+  if (!root || !fs.existsSync(root)) return ""
+  const names = fs.readdirSync(root, { withFileTypes: true })
+    .filter((item) => item.isDirectory())
+    .map((item) => item.name)
+    .filter((name) => name !== skipId)
+    .sort()
+    .reverse()
+  for (const id of names) {
+    const dir = path.join(root, id)
+    try {
+      const record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8"))
+      if (!record.blank || record.poster) continue
+      if (String(record.name || "").trim() !== title) continue
+      const script = JSON.parse(fs.readFileSync(path.join(dir, "script.json"), "utf8"))
+      const products = Array.isArray(script.products) ? script.products : []
+      if (products.some((item) => item && item.id === "product-poster-1")) return id
+    } catch { /* 这条不是从产品图带过去的 */ }
+  }
+  return ""
+}
+
+function rememberScriptJob(jobId) {
+  const board = readBoard()
+  board.scriptJobId = String(jobId || "")
+  patchCurrentVersion(board)
+  writeBoard(board)
+}
+
+function resumePosterScript() {
+  const board = readBoard()
+  const mains = Array.isArray(board.mains) ? board.mains : []
+  if (!mains.length) throw new Error("还没有主图。先生成主图，再继续编辑。")
+  const title = posterTitle(board)
+  const shots = posterMaterialShots(board)
+  if (!shots.length) throw new Error("主图没有带过去。可以再试一次。")
+  let jobId = resolveJob(board.scriptJobId) ? String(board.scriptJobId) : ""
+  if (!jobId) jobId = findPosterScript(title, board.projectId)
+  let dir = jobId ? resolveJob(jobId) : ""
+  if (!dir) {
+    const job = createBlankJob(title)
+    jobId = job.id
+    dir = resolveJob(jobId)
+  }
+  if (!dir) throw new Error("短视频项目没有建起来。可以再试一次。")
+  const images = copyMaterialShots(dir, shots)
+  if (!images.length) throw new Error("素材没有带过去。可以再试一次。")
+  const coverSource = fileInside(dir, images[0].path)
+  if (coverSource) {
+    const frames = path.join(dir, "frames")
+    fs.mkdirSync(frames, { recursive: true })
+    const cover = path.join(frames, "cover.png")
+    fs.copyFileSync(coverSource, cover)
+    allowSource(cover)
+    const recordFile = path.join(dir, "result.json")
+    const record = JSON.parse(fs.readFileSync(recordFile, "utf8"))
+    record.name = title
+    record.frames = [{ at: 0, path: cover }]
+    fs.writeFileSync(recordFile, JSON.stringify(record, null, 2))
+  } else {
+    renameJob(jobId, title)
+  }
+  let existing = {}
+  try { existing = JSON.parse(fs.readFileSync(path.join(dir, "script.json"), "utf8")) } catch { existing = {} }
+  const productName = String(board.name || "").trim().slice(0, 80) || title
+  const brief = String(board.brief || "").trim().slice(0, 800)
+  const previousProduct = (Array.isArray(existing.products) ? existing.products : []).find((item) => item && item.id === "product-poster-1")
+  const others = (Array.isArray(existing.products) ? existing.products : []).filter((item) => item && item.id !== "product-poster-1")
+  const { task, lines } = spokenForPoster(board)
+  const story = storyForPoster(task, productName, lines)
+  const carried = lines.length
+    ? lines.map((line, index) => ({
+      id: `seg-poster-${index}`,
+      start: 0,
+      end: null,
+      script: line.slice(0, 2000),
+      story: index === 0 ? story : "",
+      visual: "",
+      images: [],
+    }))
+    : []
+  const keepSpoken = !segmentsUntouched(existing.segments, readCarry(dir))
+  const segments = keepSpoken
+    ? (Array.isArray(existing.segments) ? existing.segments : [])
+    : (carried.length ? carried : [{ id: "seg-0-0", start: 0, end: null, script: "", story: story, visual: "", images: [] }])
+  if (!keepSpoken) {
+    fs.writeFileSync(path.join(dir, "poster-carry.json"), JSON.stringify({
+      lines: segments.map((item) => String(item.script || "").trim()),
+      stories: segments.map((item) => String(item.story || "").trim()),
+    }, null, 2))
+  }
+  const saved = saveScript(jobId, {
+    characters: Array.isArray(existing.characters) ? existing.characters : [],
+    scenes: Array.isArray(existing.scenes) ? existing.scenes : [],
+    products: [{
+      id: "product-poster-1",
+      name: productName,
+      note: brief || String(previousProduct && previousProduct.note || "").trim().slice(0, 800),
+      ratio: "1:1",
+      image: images[0].path,
+      images: images.map((item) => item.path),
+    }, ...others],
+    segments,
+  }, { commit: true, title: "从产品图继续编辑" })
+  rememberScriptJob(saved.id)
+  return saved
 }
 
 function createPosterScript() {
@@ -1582,10 +1965,15 @@ function savePosterPack() {
   if (String(board.speech || "").trim()) fs.writeFileSync(path.join(place.root, "口播.txt"), String(board.speech).trim(), "utf8")
   let videoSaved = false
   if (held && held.file) {
-    const dest = linkOrCopy(held.file, path.join(place.root, "主视频.mp4"))
-    videoSaved = Boolean(dest && fs.existsSync(dest))
-    if (board.videoTaskId && videoSaved) updateFilmTask(board.videoTaskId, { video: dest })
-    if (held.temporary) fs.rmSync(held.file, { force: true })
+    try {
+      const dest = linkOrCopy(held.file, path.join(place.root, "主视频.mp4"))
+      videoSaved = Boolean(dest && fs.existsSync(dest))
+      if (board.videoTaskId && videoSaved) updateFilmTask(board.videoTaskId, { video: dest })
+    } catch {
+      videoSaved = false
+    } finally {
+      if (held.temporary) fs.rmSync(held.file, { force: true })
+    }
   }
   const recordFile = path.join(dir, "result.json")
   const record = JSON.parse(fs.readFileSync(recordFile, "utf8"))
@@ -1713,10 +2101,21 @@ async function runGeneratePosterBody(options) {
   const board = readBoard()
   const fresh = Boolean(options && options.fresh)
   const resume = Boolean(options && options.resume) || Boolean(board.run && board.run.active)
-  const skipReady = resume && !fresh
+  // 非强制重做时，已有且文件还在的槽位直接跳过，不再发给模型。
+  const skipReady = !fresh
   const withVideo = Boolean(options && Object.prototype.hasOwnProperty.call(options, "video")
     ? options.video
     : (board.run && board.run.withVideo))
+  const quality = posterQuality(options && Object.prototype.hasOwnProperty.call(options, "quality")
+    ? options.quality
+    : (board.quality || (board.run && board.run.quality) || "2K"))
+  board.quality = quality
+  const units = posterUnits(options && Object.prototype.hasOwnProperty.call(options, "units")
+    ? options.units
+    : board.units)
+  board.units = units
+  const mainSize = posterMainSize(quality)
+  const detailSize = posterDetailSize(quality)
   const videoRefs = (Array.isArray(options && options.videoRefs) ? options.videoRefs : [])
     .map((id) => String(id || "").trim())
     .filter(Boolean)
@@ -1737,9 +2136,18 @@ async function runGeneratePosterBody(options) {
   }
   const tell = (status) => tellGenerate(status)
   const willRead = Boolean(String(board.brief || "").trim() || (board.files || []).length)
-  const picturesReady = MAINS.every((spec) => slotReady(board, "mains", spec.id))
-    && DETAILS.every((spec) => slotReady(board, "details", spec.id))
+  const detailsReady = DETAILS.every((spec) => slotReady(board, "details", spec.id))
+  const picturesReady = MAINS.every((spec) => slotReady(board, "mains", spec.id)) && detailsReady
   const videoOnly = withVideo && picturesReady && !fresh
+  const sealOpt = options && options.seal && typeof options.seal === "object" ? options.seal : null
+  const wantSeal = Boolean(sealOpt && sealOpt.on) && !videoOnly
+  const sealName = String(sealOpt && sealOpt.name || "").trim().slice(0, 20)
+  if (wantSeal && !sealName) throw new Error("先写上防盗卡名称。")
+  const needSealPaint = wantSeal && !(
+    board.seal
+    && board.seal.name === sealName
+    && fileInside(posterRoot(), board.seal.path)
+  )
   const needSeed = !(board.sources || []).length
   const needSpeech = withVideo && !String(board.speech || "").trim()
   const filmId = String(board.videoTaskId || "").trim()
@@ -1754,7 +2162,7 @@ async function runGeneratePosterBody(options) {
   const needFilm = withVideo && (videoOnly || fresh || videoRefs.length > 0 || filmDead)
   const steps = videoOnly
     ? (willRead ? 1 : 0) + Math.max(1, (needSpeech ? 1 : 0) + (needFilm ? 1 : 0))
-    : (willRead ? 1 : 0) + (needSeed ? 1 : 0) + MAINS.length + DETAILS.length + (withVideo ? ((needSpeech ? 1 : 0) + (needFilm ? 1 : 0)) : 0)
+    : (willRead ? 1 : 0) + (needSeed ? 1 : 0) + (needSealPaint ? 1 : 0) + MAINS.length + DETAILS.length + (withVideo ? ((needSpeech ? 1 : 0) + (needFilm ? 1 : 0)) : 0)
   let done = 0
   let photoIndex = 0
   let painted = 0
@@ -1778,6 +2186,7 @@ async function runGeneratePosterBody(options) {
   board.run = {
     active: true,
     withVideo,
+    quality,
     personIds: [...personSlots],
     nameIds: [...nameSlots],
     at: (board.run && board.run.at) || new Date().toISOString(),
@@ -1815,11 +2224,23 @@ async function runGeneratePosterBody(options) {
       line: "正方形产品照片。纯白背景，商品居中、完整、清楚。",
       place: "这张不要场景，不要人物。",
       plain: true,
-    }, "", MAIN_SIZE, "生成产品图")
+    }, "", mainSize, "生成产品图")
     board.sources = [made.path]
     painted += 1
     writeBoard(board)
     step("产品图好了。", { group: "sources", item: made })
+  }
+  let useSeal = false
+  if (wantSeal) {
+    if (needSealPaint) {
+      tell({ label: `正在做防盗卡「${sealName}」。`, done, total: steps })
+      await ensureSealCard(board, sealName, posterMainSize("1K"))
+      step(`防盗卡「${sealName}」好了。`)
+    } else {
+      board.seal = normalizeSeal({ name: sealName, path: board.seal.path })
+      writeBoard(board)
+    }
+    useSeal = Boolean(normalizeSeal(board.seal))
   }
   for (const spec of MAINS) {
     if (skipReady && slotReady(board, "mains", spec.id)) {
@@ -1828,8 +2249,9 @@ async function runGeneratePosterBody(options) {
       continue
     }
     tell({ label: `正在做主图「${spec.title}」。`, done, total: steps })
-    const made = await paintSlot(board, "mains", spec, nextPhoto(), MAIN_SIZE, "生成主图", {
+    const made = await paintSlot(board, "mains", spec, nextPhoto(), mainSize, "生成主图", {
       withPerson: personSlots.has(spec.id),
+      withSeal: useSeal,
     })
     painted += 1
     step(`主图「${spec.title}」好了。`, { group: "mains", item: made })
@@ -1841,10 +2263,11 @@ async function runGeneratePosterBody(options) {
       continue
     }
     tell({ label: `正在做详情图「${spec.title}」。`, done, total: steps })
-    const made = await paintSlot(board, "details", spec, nextPhoto(), DETAIL_SIZE, "生成详情图", {
+    const made = await paintSlot(board, "details", spec, nextPhoto(), detailSize, "生成详情图", {
       detailPage: true,
       nameOn: nameSlots.has(spec.id),
       withPerson: personSlots.has(spec.id),
+      withSeal: useSeal,
     })
     painted += 1
     step(`详情图「${spec.title}」好了。`, { group: "details", item: made })
@@ -1864,7 +2287,7 @@ async function runGeneratePosterBody(options) {
     }
   }
   if (fresh || painted > 0 || !(board.versions || []).length) recordPosterVersion(board)
-  board.run = normalizeRun({ ...board.run, active: false, withVideo })
+  board.run = normalizeRun({ ...board.run, active: false, withVideo, quality })
   return presentBoard(writeBoard(board))
 }
 
@@ -1968,6 +2391,7 @@ module.exports = {
   addPosterDetail,
   savePosterPack,
   createPosterScript,
+  resumePosterScript,
   selectPosterVersion,
   posterPackDir,
   posterVideo,

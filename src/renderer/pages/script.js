@@ -1,6 +1,9 @@
 const params = new URLSearchParams(location.search)
 const jobId = params.get("job") || ""
 const startMode = params.get("mode") || ""
+const continueId = params.get("continue") || ""
+const editId = params.get("edit") || ""
+let filmContinue = null
 const titleNode = document.querySelector("#title")
 const summaryNode = document.querySelector("#summary")
 const saveState = document.querySelector("#save-state")
@@ -182,13 +185,31 @@ function mentionCatalog() {
   draft.scenes.forEach((item, index) => {
     const shots = ensureGallery(item)
     if (!String(item.name || "").trim() && !String(item.note || "").trim() && !shots.length) return
+    const label = mentionLabel("place", item, index, used)
     items.push({
       kind: "place",
       id: item.id,
-      label: mentionLabel("place", item, index, used),
-      note: String(item.note || "").trim(),
+      label,
+      note: String(item.note || "").trim() || (shots.length > 1 ? `${shots.length} 张场景图，可以单独 @ 每一张` : "场景参考图，是拍摄地点，不是商品"),
       image: shots[0] || null,
       images: shots,
+    })
+    if (shots.length < 2) return
+    shots.forEach((image, place) => {
+      const ordinal = cnOrdinal(place)
+      items.push({
+        kind: "placeshot",
+        id: `${item.id}:shot:${place}`,
+        placeId: item.id,
+        shotIndex: place,
+        shotTotal: shots.length,
+        nest: true,
+        label: mentionLabel("placeshot", { name: `${label}的图${ordinal}` }, place, used),
+        menuLabel: `图${ordinal}`,
+        name: label,
+        note: "场景参考图，是拍摄地点，不是商品",
+        image,
+      })
     })
   })
   draft.products.forEach((item, index) => {
@@ -331,7 +352,7 @@ function brief(segment) {
     const key = `${item.kind}:${item.id}`
     if (seen.has(key)) continue
     seen.add(key)
-    const kind = item.kind === "voice" ? "固定声音" : item.kind === "look" ? "固定图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : item.kind === "place" ? "场景" : "产品素材"
+    const kind = item.kind === "voice" ? "固定声音" : item.kind === "look" ? "固定图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : (item.kind === "place" || item.kind === "placeshot") ? "场景" : "产品素材"
     const detail = item.note || (item.image ? "用已放入的参考图" : "还没有补充说明")
     lines.push(`@${item.label}：${kind}，${detail}`)
   }
@@ -390,6 +411,16 @@ function orderLine() {
   }
   if (rest.length) parts.push(`这一段还要用上 ${rest.map((item) => `@${item.label}`).join("、")}。`)
   const clause = parts.join("")
+  const silent = draft && Array.isArray(draft.segments) && draft.segments.length && draft.segments.every((item) => !segmentHasSpeech(item))
+  if (silent) {
+    const quiet = clause
+      .replace(/使用 @[^\s。]+ 的音色说话，整段不要换成别的声线。/g, "")
+      .replace(/说话用 @[^\s。]+ 的音色，整段不要换成别的声线，也不要念录音里的原话。/g, "")
+      .replace(/说话就用这个人自己的声线，不要念录音里的原话。/g, "")
+      .replace(/台词只按花括号里的字说，不要念录音里的原话。/g, "")
+      .replace(/台词只按花括号里的字说。/g, "")
+    return `按各段画面故事往下演，不要开口说话。${quiet}提示词里 @ 到的人物、场景和素材用在这一整段里。`
+  }
   if (!clause) return "按各段顺序来讲，画面跟着对应的故事走。提示词里 @ 到的固定角色会连这个人的声音一起用上，人物、场景和素材也要用在这一整段里。"
   return `按各段顺序来讲，画面跟着对应的故事走。${clause}`
 }
@@ -400,14 +431,62 @@ function roleOpening() {
   const face = count > 1
     ? `出镜的人是 @${castRoles[0].name}。整篇由这个人出镜，按这几组已授权的肖像保持脸、发型和年龄。`
     : `出镜的人是 @${castRoles[0].name}。整篇由这个人出镜，按方舟里已授权的这张脸保持脸、发型和年龄。`
-  if (!castRoles[0].voiceAssetId) return face
+  const silent = draft && Array.isArray(draft.segments) && draft.segments.length && draft.segments.every((item) => !segmentHasSpeech(item))
+  if (!castRoles[0].voiceAssetId || silent) return face
   return `${face}说话就用这个人自己的声线，不要念录音里的原话。`
 }
 
+function speechOnly(text) {
+  return String(text || "")
+    .replace(/@[^\s@，。！？、；：,.!?;:{}【】「」""''（）()]+/g, "")
+    .replace(/[，,]{2,}/g, "，")
+    .replace(/^[，,、\s]+|[，,、\s]+$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+}
+
+function spokenText(text) {
+  const clean = speechOnly(text)
+  return clean === "（这一段还没有话术）" ? "" : clean
+}
+
+function segmentHasSpeech(segment) {
+  return Boolean(spokenText(segment && segment.script))
+}
+
+function braceSpeech(text) {
+  return [...String(text || "").matchAll(/台词[：:]\s*\{([^{}]*)\}/g)].map((item) => spokenText(item[1]))
+}
+
+function textHasSpeech(text) {
+  const bodies = braceSpeech(text)
+  return bodies.some(Boolean)
+}
+
+const SPEAK_RULE = "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。"
+const SILENT_RULE = "所有话术都是空的。整段不要让任何人说话，不要念稿，不要配旁白。按每一段的画面故事，轻轻模拟正在发生的自然声音，比如传送带运转、拿起或放下东西、脚步。声音要轻、要贴着动作，不要另外编一句台词。"
+const MIXED_RULE = "花括号里有字的段，画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。花括号是空的段，不要让任何人说话，不要念稿，不要配旁白，只按那一段的画面故事轻轻带出对应的自然声音，比如传送带运转、拿起东西。"
+const QUIET_SOUND = "声音：不要让任何人说话，不要念稿，不要配旁白。按这一段画面故事里正在发生的动作，轻轻带出对应的自然声音，比如传送带运转、拿起或放下东西、脚步。只要一点点，贴着动作。"
+
+function speechRule(segments) {
+  const list = Array.isArray(segments) ? segments : []
+  if (!list.length) return SPEAK_RULE
+  const spoken = list.filter(segmentHasSpeech).length
+  if (!spoken) return SILENT_RULE
+  if (spoken < list.length) return MIXED_RULE
+  return SPEAK_RULE
+}
+
 function segmentPromptBlock(segment, index) {
-  const speech = String(segment.script || "").trim() || "（这一段还没有话术）"
+  const speech = spokenText(segment.script)
   const story = sceneCopy(segment).trim() || "（这一段还没有画面和故事）"
-  return `第 ${index + 1} 段 ${spanText(segment)}\n台词：{${speech}}\n画面与故事：${story}`
+  const lines = [
+    `第 ${index + 1} 段 ${spanText(segment)}`,
+    speech ? `台词：{${speech}}` : "台词：{}",
+    `画面与故事：${story}`,
+  ]
+  if (!speech) lines.push(QUIET_SOUND)
+  return lines.join("\n")
 }
 
 function wholePrompt() {
@@ -415,12 +494,29 @@ function wholePrompt() {
   const mentioned = storyMentions().some((item) => item.kind === "role" || item.kind === "look" || item.kind === "voice")
   const head = [
     mentioned ? "" : roleOpening(),
-    "请按下面每一段的台词和对应的画面故事，生成一整段连续的口播视频。整段时长控制在 30 秒以内。",
-    "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。",
+    "请按下面每一段的台词和对应的画面故事，生成一整段连续的视频。整段时长控制在 30 秒以内。",
+    speechRule(draft.segments),
     "不要在画面里写字幕，也不要出现任何文字。",
     orderLine(),
   ].filter(Boolean)
   return [...head, "", blocks.length ? blocks.join("\n\n") : "还没有口播段。"].join("\n")
+}
+
+function swapSpeechRule(text) {
+  const rule = speechRule(draft && draft.segments)
+  let next = String(text || "")
+    .replace(/花括号里的字是台词。[^\n]*\n?/g, "")
+    .replace(/所有话术都是空的。[^\n]*\n?/g, "")
+    .replace(/花括号里有字的段，画面里的人[^\n]*\n?/g, "")
+  const anchor = next.search(/不要在画面里写字幕/)
+  if (anchor >= 0) return `${next.slice(0, anchor)}${rule}\n${next.slice(anchor)}`
+  const duration = next.search(/整段时长/)
+  if (duration >= 0) {
+    const end = next.indexOf("\n", duration)
+    const cut = end < 0 ? next.length : end + 1
+    return `${next.slice(0, cut)}${rule}\n${next.slice(cut)}`
+  }
+  return `${rule}\n${next}`
 }
 
 function applyLiveSegments(prompt) {
@@ -428,8 +524,10 @@ function applyLiveSegments(prompt) {
   let text = String(prompt || "").trim()
   const line = orderLine()
   if (/按各段顺序来讲[^\n]*/.test(text)) text = text.replace(/按各段顺序来讲[^\n]*/, line)
+  else if (/按各段画面故事往下演[^\n]*/.test(text)) text = text.replace(/按各段画面故事往下演[^\n]*/, line)
   else if (/按顺序来讲[^\n]*/.test(text)) text = text.replace(/按顺序来讲[^\n]*/, line)
   else text = `${text}\n${line}`.trim()
+  text = swapSpeechRule(text)
   if (!blocks.length) return text
   const start = text.search(/第 \d+ 段 /)
   const body = blocks.join("\n\n")
@@ -439,7 +537,10 @@ function applyLiveSegments(prompt) {
 
 function syncOpenPrompt() {
   if (!wholeFilm || wholeFilm.hidden || filmBusy) return
+  const dirty = promptIsDirty()
   wholePromptField.value = applyLiveSegments(wholePromptField.value)
+  if (!dirty) markPromptClean(wholePromptField.value)
+  else syncPromptDirty()
 }
 
 function payload() {
@@ -691,6 +792,8 @@ function mentionFamily(hit) {
   if (roleId) return catalog.filter((item) => item.id === roleId || item.roleId === roleId)
   const productId = hit.kind === "product" ? hit.id : hit.productId
   if (productId) return catalog.filter((item) => item.id === productId || item.productId === productId)
+  const placeId = hit.kind === "place" ? hit.id : hit.placeId
+  if (placeId) return catalog.filter((item) => item.id === placeId || item.placeId === placeId)
   return catalog.filter((item) => item.kind === hit.kind)
 }
 
@@ -709,7 +812,7 @@ function paintMentionMenu() {
     if (!item.nest && item.kind !== lastKind) {
       const group = document.createElement("p")
       group.className = "mention-group"
-      group.textContent = item.kind === "voice" ? "声音" : item.kind === "look" ? "图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : item.kind === "place" ? "场景" : "产品素材"
+      group.textContent = item.kind === "voice" ? "声音" : item.kind === "look" ? "图像" : item.kind === "asset" ? "出镜照片" : item.kind === "role" ? "固定角色" : item.kind === "person" ? "人物" : (item.kind === "place" || item.kind === "placeshot") ? "场景" : "产品素材"
       menu.append(group)
       lastKind = item.kind
     }
@@ -726,7 +829,7 @@ function paintMentionMenu() {
     } else {
       const mark = document.createElement("span")
       mark.className = "mention-mark"
-      mark.dataset.icon = item.kind === "voice" ? "mic" : item.kind === "place" ? "pin" : item.kind === "product" ? "package" : "user"
+      mark.dataset.icon = item.kind === "voice" ? "mic" : (item.kind === "place" || item.kind === "placeshot") ? "pin" : item.kind === "product" ? "package" : "user"
       mountIcons(mark)
       button.append(mark)
     }
@@ -770,7 +873,8 @@ function syncMentionMenu(textarea, picking) {
     const matches = (item) => !q || item.label.toLowerCase().includes(q) || String(item.menuLabel || "").toLowerCase().includes(q) || String(item.note || "").toLowerCase().includes(q)
     const roles = new Set(catalog.filter((item) => item.kind === "role" && matches(item)).map((item) => item.id))
     const products = new Set(catalog.filter((item) => item.kind === "product" && matches(item)).map((item) => item.id))
-    mentionItems = catalog.filter((item) => matches(item) || (item.nest && (roles.has(item.roleId) || products.has(item.productId))))
+    const places = new Set(catalog.filter((item) => item.kind === "place" && matches(item)).map((item) => item.id))
+    mentionItems = catalog.filter((item) => matches(item) || (item.nest && (roles.has(item.roleId) || products.has(item.productId) || places.has(item.placeId))))
     const next = mentionItems.findIndex((item) => previous && item.kind === previous.kind && item.id === previous.id)
     mentionIndex = next >= 0 ? next : 0
   }
@@ -1055,38 +1159,119 @@ function renderShot(item, noun) {
     more.addEventListener("click", () => attachReferenceImages(item, true))
     actions.append(more)
   }
+  bindReferenceDrop(figure, item, noun === "素材")
   figure.append(picture, actions)
   return figure
 }
 
-async function attachReferenceImages(item, many) {
-  const picked = many ? await window.pianxi.pickScriptImages(draft.id) : await window.pianxi.pickScriptImage(draft.id)
-  const incoming = many ? (Array.isArray(picked) ? picked : []) : (picked ? [picked] : [])
-  if (!incoming.length) return
+function absorbReferenceImages(item, incoming) {
+  const list = (Array.isArray(incoming) ? incoming : []).filter((image) => image && image.path && image.url)
+  if (!list.length) return false
   const gallery = ensureGallery(item)
   const room = 12 - gallery.length
   if (room <= 0) {
     showToast("这一条已经有 12 张图了。删掉一张再上传。")
-    return
+    return false
   }
-  const next = incoming.filter((image) => image && image.path && !gallery.some((current) => current.path === image.path)).slice(0, room)
-  if (!next.length) return
-  for (const image of next) gallery.push(image)
+  const next = list.filter((image) => !gallery.some((current) => current.path === image.path)).slice(0, room)
+  if (!next.length) return false
+  for (const image of next) {
+    gallery.push(image)
+    enteringShots.add(image.path)
+  }
   if (!item.image) item.image = next[0]
-  if (incoming.length > next.length) showToast("这一条最多 12 张图。多出来的没有放进来。")
+  if (list.length > next.length) showToast("这一条最多 12 张图。多出来的没有放进来。")
   render()
   queueSave()
+  return true
+}
+
+async function attachReferenceImages(item, many) {
+  if (!draft) return
+  const picked = many ? await window.pianxi.pickScriptImages(draft.id) : await window.pianxi.pickScriptImage(draft.id)
+  const incoming = many ? (Array.isArray(picked) ? picked : []) : (picked ? [picked] : [])
+  absorbReferenceImages(item, incoming)
+}
+
+function referenceDropPaths(transfer) {
+  const files = [...(transfer && transfer.files || [])]
+  return files
+    .filter((file) => {
+      const name = String(file && file.name || "").toLowerCase()
+      const type = String(file && file.type || "")
+      return type.startsWith("image/") || /\.(png|jpe?g|webp)$/.test(name)
+    })
+    .map((file) => window.pianxi.pathForFile(file))
+    .filter(Boolean)
+}
+
+async function attachReferencePaths(item, paths, many) {
+  if (!draft) return
+  const list = (Array.isArray(paths) ? paths : []).filter(Boolean)
+  if (!list.length) {
+    showToast("把图片拖到这里。")
+    return
+  }
+  try {
+    const imported = await window.pianxi.importScriptImages(draft.id, many ? list : list.slice(0, 1))
+    absorbReferenceImages(item, imported)
+  } catch (error) {
+    showToast(spokenError(error))
+  }
+}
+
+function bindReferenceDrop(button, item, many) {
+  button.addEventListener("dragover", (event) => {
+    if (![...event.dataTransfer.types].includes("Files")) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = "copy"
+    button.classList.add("is-drop")
+  })
+  button.addEventListener("dragleave", (event) => {
+    if (button.contains(event.relatedTarget)) return
+    button.classList.remove("is-drop")
+  })
+  button.addEventListener("drop", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    button.classList.remove("is-drop")
+    attachReferencePaths(item, referenceDropPaths(event.dataTransfer), many)
+  })
 }
 
 function uploadReference(item, noun) {
+  const many = noun === "素材"
   const button = document.createElement("button")
   button.type = "button"
   button.className = "ghost upload-reference"
   button.dataset.icon = "image"
   button.textContent = "上传参考图"
   mountIcons(button)
-  button.addEventListener("click", () => attachReferenceImages(item, noun === "素材"))
+  button.addEventListener("click", () => attachReferenceImages(item, many))
   return button
+}
+
+function emptyReference(item, noun) {
+  const many = noun === "素材"
+  const wrap = document.createElement("div")
+  wrap.className = "cast-reference"
+  const zone = document.createElement("div")
+  zone.className = "cast-drop-zone"
+  if (item.ratio === "16:9") zone.classList.add("is-wide")
+  if (item.ratio === "1:1") zone.classList.add("is-square")
+  const mark = document.createElement("span")
+  mark.className = "cast-drop-mark"
+  mark.dataset.icon = "image"
+  const label = document.createElement("span")
+  label.className = "cast-drop-label"
+  label.textContent = "拖拽上传"
+  zone.append(mark, label)
+  mountIcons(zone)
+  zone.setAttribute("aria-label", "拖拽上传参考图")
+  bindReferenceDrop(zone, item, many)
+  wrap.append(zone, uploadReference(item, noun))
+  return wrap
 }
 
 const castKinds = {
@@ -1269,6 +1454,7 @@ let confirmPop = null
 let confirmAnchor = null
 
 function closeConfirmPop() {
+  closeMentionMenu()
   if (confirmPop) confirmPop.remove()
   confirmPop = null
   confirmAnchor = null
@@ -1284,8 +1470,11 @@ function placeConfirmPop() {
   const gap = 8
   const edge = 8
   const width = Math.min(Number(confirmPop.dataset.popWidth) || 248, window.innerWidth - edge * 2)
+  const body = confirmPop.querySelector(".cast-confirm-body")
+  const bodyScroll = body ? body.scrollTop : 0
   confirmPop.style.width = `${width}px`
   confirmPop.style.maxHeight = ""
+  confirmPop.style.overflowX = "hidden"
   confirmPop.style.overflowY = ""
   confirmPop.classList.remove("is-tight")
   const shots = confirmPop.querySelector(".idea-shots")
@@ -1302,18 +1491,11 @@ function placeConfirmPop() {
   else below = spaceBelow > spaceAbove
   const available = below ? spaceBelow : spaceAbove
   if (height > available && available > 0) {
-    if (shots) {
-      const other = height - shots.offsetHeight
-      const room = Math.max(72, available - other)
-      shots.style.maxHeight = `${room}px`
-      height = confirmPop.offsetHeight
-    }
-    if (height > available) {
-      confirmPop.style.maxHeight = `${Math.max(120, available)}px`
-      confirmPop.style.overflowY = "auto"
-      confirmPop.classList.add("is-tight")
-      height = confirmPop.offsetHeight
-    }
+    const room = Math.max(160, available)
+    confirmPop.style.maxHeight = `${room}px`
+    confirmPop.classList.add("is-tight")
+    if (!body) confirmPop.style.overflowY = "auto"
+    height = Math.min(confirmPop.offsetHeight, room)
   }
   let left = rect.left + rect.width / 2 - width / 2
   left = Math.max(edge, Math.min(left, window.innerWidth - width - edge))
@@ -1323,6 +1505,7 @@ function placeConfirmPop() {
   confirmPop.style.top = `${top}px`
   confirmPop.classList.toggle("is-below", below)
   confirmPop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
+  if (body && bodyScroll) body.scrollTop = bodyScroll
 }
 
 function openConfirmPop(anchor, message, okLabel, run, danger = true, wide = false) {
@@ -1367,17 +1550,45 @@ function ideaShots() {
   catalog.filter((item) => item.kind === "product").forEach((item) => {
     const nested = catalog.filter((shot) => shot.kind === "shot" && shot.productId === item.id)
     const rows = nested.length ? nested : [item]
-    const productNote = nested.length ? "" : (item.note || "")
+    const productNote = String(item.note || "").trim()
     rows.forEach((row) => {
       const image = row.image
       if (!image || !image.path || !image.url) return
+      const belong = row.kind === "shot" ? `属于产品「${item.label}」` : ""
+      const detail = [belong, productNote].filter(Boolean).join("。")
       shots.push({
         id: `${item.id}:${image.path}`,
         label: row.label,
-        note: row.kind === "shot" ? `属于${item.label}` : productNote,
+        note: detail ? `产品素材。${detail}` : "产品素材，是要卖的商品本身。",
         path: image.path,
         url: image.url,
-        caption: row.kind === "shot" ? `${item.label} · ${row.menuLabel}` : item.label,
+        caption: row.kind === "shot" ? `${item.label} · ${row.menuLabel}` : `${item.label} · 素材`,
+        group: "product",
+        kind: "产品素材",
+      })
+    })
+  })
+  catalog.filter((item) => item.kind === "place").forEach((item) => {
+    const nested = catalog.filter((shot) => shot.kind === "placeshot" && shot.placeId === item.id)
+    const rows = nested.length ? nested : [item]
+    const placeNote = String(item.note || "").trim()
+    rows.forEach((row) => {
+      const image = row.image
+      if (!image || !image.path || !image.url) return
+      const detail = row.kind === "placeshot"
+        ? `属于场景「${item.label}」`
+        : placeNote
+      shots.push({
+        id: `${item.id}:place:${image.path}`,
+        label: row.label,
+        note: detail
+          ? `场景参考图，是拍摄地点，不是商品。${detail}`
+          : "场景参考图，是拍摄地点，不是商品。",
+        path: image.path,
+        url: image.url,
+        caption: row.kind === "placeshot" ? `${item.label} · ${row.menuLabel}` : `${item.label} · 场景`,
+        group: "place",
+        kind: "场景",
       })
     })
   })
@@ -1390,6 +1601,64 @@ function ideaNames(shots) {
   return [...counts].map(([label, count]) => (count > 1 ? `${label} ${count} 张` : label)).join("、")
 }
 
+const IDEA_WISH_HISTORY_KEY = "pianxi-idea-wish-history"
+const POLISH_MUST_HISTORY_KEY = "pianxi-polish-must-history"
+const BRIEF_HISTORY_MAX = 12
+
+function loadBriefHistory(key) {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || "[]")
+    if (!Array.isArray(data)) return []
+    return data.map((item) => String(item || "").trim()).filter(Boolean).slice(0, BRIEF_HISTORY_MAX)
+  } catch {
+    return []
+  }
+}
+
+function rememberBriefHistory(key, text, maxLen) {
+  const value = String(text || "").trim().slice(0, maxLen || 800)
+  if (!value) return
+  const next = [value, ...loadBriefHistory(key).filter((item) => item !== value)].slice(0, BRIEF_HISTORY_MAX)
+  try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* 记不住就这一次先用 */ }
+}
+
+function mountBriefHistory(field, { key, maxLen = 800, title = "历史建议" } = {}) {
+  const wrap = document.createElement("div")
+  wrap.className = "idea-wish-history"
+  wrap.hidden = true
+  function paint() {
+    wrap.replaceChildren()
+    const items = loadBriefHistory(key)
+    if (!items.length) {
+      wrap.hidden = true
+      return
+    }
+    wrap.hidden = false
+    const label = document.createElement("p")
+    label.className = "film-pick-label idea-wish-history-label"
+    label.textContent = title
+    const list = document.createElement("div")
+    list.className = "idea-wish-history-list"
+    for (const item of items) {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "idea-wish-history-item"
+      button.textContent = item.length > 40 ? `${item.slice(0, 40)}…` : item
+      button.title = item
+      button.addEventListener("click", () => {
+        field.value = item.slice(0, maxLen)
+        field.focus()
+        field.dispatchEvent(new Event("input", { bubbles: true }))
+        placeConfirmPop()
+      })
+      list.append(button)
+    }
+    wrap.append(label, list)
+  }
+  paint()
+  return wrap
+}
+
 function segmentPayload(segment) {
   return {
     span: spanText(segment),
@@ -1398,15 +1667,23 @@ function segmentPayload(segment) {
   }
 }
 
-function materialRequest(shots, kindId, seconds) {
-  const mode = filmKind(kindId)
+function materialRequest(shots, kindId, seconds, brief) {
+  const mode = kindId ? FILM_KINDS.find((item) => item.id === kindId) : null
   const length = [5, 10, 15, 20, 25, 30].includes(Number(seconds)) ? Number(seconds) : 15
-  return {
+  const wish = String(brief || "").trim().slice(0, 800)
+  const request = {
     segments: draft.segments.map(segmentPayload),
-    shots: shots.map((item) => ({ label: item.label, note: item.note, path: item.path })),
-    kind: { label: mode.label, brief: mode.brief },
+    shots: shots.map((item) => ({
+      label: item.label,
+      note: item.note,
+      path: item.path,
+      kind: item.kind === "场景" || item.group === "place" ? "场景" : "产品素材",
+    })),
     seconds: length,
+    brief: wish,
   }
+  if (mode) request.kind = { label: mode.label, brief: mode.brief }
+  return request
 }
 
 function briefRequest(segment, brief) {
@@ -1469,8 +1746,8 @@ function fillThisSegment(segment, written) {
   return "已经写进这一段。"
 }
 
-async function askMaterialIdea(anchor, shots, kindId, seconds) {
-  const request = materialRequest(shots, kindId, seconds)
+async function askMaterialIdea(anchor, shots, kindId, seconds, brief) {
+  const request = materialRequest(shots, kindId, seconds, brief)
   let estimate
   try {
     estimate = await window.pianxi.estimateIdea(request)
@@ -1478,7 +1755,11 @@ async function askMaterialIdea(anchor, shots, kindId, seconds) {
     showToast(spokenError(error))
     return
   }
-  const message = `按文字模型在线价估算，按「${request.kind.label}」、大约 ${request.seconds} 秒，把选中的 ${request.shots.length} 张（${ideaNames(request.shots)}）发给模型，改写每一段约 ${estimate.money}。话术要能在这个时间里念完，画面故事跟着这段话，并在故事里 @ 这些素材。确认后才会调用。`
+  const wishNote = request.brief ? "，并按你写下的建议来写" : ""
+  const kindNote = request.kind
+    ? `按「${request.kind.label}」来写`
+    : "不换类型，沿用现在的话术和画面故事，并把选中的素材写进画面故事里的 @"
+  const message = `按文字模型在线价估算，${kindNote}，大约 ${request.seconds} 秒，把选中的 ${request.shots.length} 张（${ideaNames(request.shots)}）发给模型${wishNote}，改写每一段约 ${estimate.money}。话术要能在这个时间里念完，画面故事一边对上口述一边 @ 这些素材。确认后才会调用。`
   openConfirmPop(anchor, message, "确认来写", () => runIdea(anchor, request, fillEverySegment), false, true)
 }
 
@@ -1505,7 +1786,8 @@ function openBriefIdea(anchor, segment) {
   wish.className = "idea-wish"
   wish.rows = 4
   wish.maxLength = 800
-  wish.placeholder = "例如：周末在花店，老板拿起一盆多肉，说它好养、适合放在桌上"
+  wish.placeholder = "输入 @ 可点名；例如：周末在花店，老板拿起一盆多肉，说它好养、适合放在桌上"
+  bindMentionField(wish)
   const choice = document.createElement("div")
   choice.className = "cast-confirm-actions"
     const cancel = document.createElement("button")
@@ -1523,11 +1805,17 @@ function openBriefIdea(anchor, segment) {
       wish.focus()
       return
     }
+    rememberBriefHistory(IDEA_WISH_HISTORY_KEY, brief, 800)
     closeConfirmPop()
     askBriefIdea(anchor, segment, brief)
   })
   choice.append(cancel, go)
-  pop.append(text, wish, choice)
+  const wishHistory = mountBriefHistory(wish, {
+    key: IDEA_WISH_HISTORY_KEY,
+    maxLen: 800,
+    title: "历史建议",
+  })
+  pop.append(text, wish, wishHistory, choice)
   document.body.append(pop)
   confirmPop = pop
   confirmAnchor = anchor
@@ -1540,7 +1828,7 @@ function openMaterialIdea(anchor, shots) {
   pop.className = "cast-confirm is-entering"
   pop.dataset.popWidth = "420"
   const text = document.createElement("p")
-  let kind = "spoken"
+  let kind = ""
   let seconds = 15
   const lengthLabel = document.createElement("p")
   lengthLabel.className = "film-pick-label"
@@ -1550,15 +1838,21 @@ function openMaterialIdea(anchor, shots) {
   const lengthButtons = {}
   const kindLabel = document.createElement("p")
   kindLabel.className = "film-pick-label"
-  kindLabel.textContent = "类型"
+  kindLabel.textContent = "类型（可不选）"
   const kinds = document.createElement("div")
   kinds.className = "film-kinds"
   const kindButtons = {}
   function paintKinds() {
-    for (const item of FILM_KINDS) kindButtons[item.id].classList.toggle("is-chosen", item.id === kind)
+    for (const item of FILM_KINDS) {
+      const on = item.id === kind
+      kindButtons[item.id].classList.toggle("is-chosen", on)
+      kindButtons[item.id].setAttribute("aria-pressed", on ? "true" : "false")
+    }
     for (const item of [5, 10, 15, 20, 25, 30]) lengthButtons[item].classList.toggle("is-chosen", item === seconds)
     const mode = FILM_KINDS.find((item) => item.id === kind)
-    text.textContent = `按「${mode ? mode.label : "这个类型"}」来写，整段大约 ${seconds} 秒念完。再勾选要发的图。话术按这个时长写，画面故事跟着这段话。`
+    text.textContent = mode
+      ? `按「${mode.label}」来写，整段大约 ${seconds} 秒念完。勾选要发的素材和场景图，建议可写可不写。`
+      : `不选类型时，沿用现在各段的话术和画面故事，大约 ${seconds} 秒念完。勾选要发的素材和场景图，模型会在画面故事里一边对上口述一边 @ 这些图。`
   }
   for (const item of FILM_KINDS) {
     const cell = document.createElement("div")
@@ -1567,8 +1861,9 @@ function openMaterialIdea(anchor, shots) {
     button.type = "button"
     button.className = "film-kind-pick"
     button.textContent = item.label
+    button.setAttribute("aria-pressed", "false")
     button.addEventListener("click", () => {
-      kind = item.id
+      kind = kind === item.id ? "" : item.id
       paintKinds()
     })
     cell.append(button, fieldTitle("", item.tip).querySelector(".page-tip"))
@@ -1587,19 +1882,54 @@ function openMaterialIdea(anchor, shots) {
     lengths.append(button)
   }
   paintKinds()
+  const wishLabel = document.createElement("p")
+  wishLabel.className = "film-pick-label"
+  wishLabel.textContent = "给 AI 的建议"
+  const wish = document.createElement("textarea")
+  wish.className = "idea-wish"
+  wish.rows = 4
+  wish.maxLength = 800
+  wish.placeholder = "可不写。输入 @ 点名素材或场景；也可口述：先讲好养、再讲好看"
+  wish.setAttribute("aria-label", "给 AI 的建议")
+  bindMentionField(wish)
+  const pickLabel = document.createElement("p")
+  pickLabel.className = "film-pick-label"
+  pickLabel.textContent = "素材与场景"
   const list = document.createElement("div")
   list.className = "idea-shots"
   const chosen = new Set(shots.length === 1 ? [shots[0].id] : [])
   const go = document.createElement("button")
   go.type = "button"
+  const shotRows = new Map()
   function paintGo() {
-    go.textContent = chosen.size ? `用这 ${chosen.size} 张` : "用这些素材"
+    go.textContent = chosen.size ? `用这 ${chosen.size} 张来写` : "用这些图来写"
     go.disabled = chosen.size === 0
+  }
+  function paintShotChecks() {
+    for (const [id, row] of shotRows) {
+      const box = row.querySelector("input")
+      const on = chosen.has(id)
+      if (box) box.checked = on
+      row.classList.toggle("is-on", on)
+    }
+    paintGo()
+  }
+  function syncWishMentions() {
+    let changed = false
+    for (const hit of findMentions(wish.value)) {
+      const match = shots.find((item) => item.label === hit.label)
+      if (!match || chosen.has(match.id)) continue
+      chosen.add(match.id)
+      changed = true
+    }
+    if (changed) paintShotChecks()
   }
   paintGo()
   shots.forEach((item) => {
     const row = document.createElement("label")
     row.className = "idea-shot"
+    if (item.group === "place") row.classList.add("is-place")
+    shotRows.set(item.id, row)
     const box = document.createElement("input")
     box.type = "checkbox"
     box.checked = chosen.has(item.id)
@@ -1618,6 +1948,7 @@ function openMaterialIdea(anchor, shots) {
     row.append(box, picture, caption)
     list.append(row)
   })
+  wish.addEventListener("input", syncWishMentions)
   const choice = document.createElement("div")
   choice.className = "cast-confirm-actions"
   const cancel = document.createElement("button")
@@ -1627,13 +1958,27 @@ function openMaterialIdea(anchor, shots) {
   cancel.addEventListener("click", closeConfirmPop)
   go.addEventListener("click", () => {
     const picked = shots.filter((item) => chosen.has(item.id))
+    if (!picked.length) {
+      showToast("先勾选要发的图。")
+      return
+    }
+    const brief = wish.value.trim()
+    if (brief) rememberBriefHistory(IDEA_WISH_HISTORY_KEY, brief, 800)
     const pickedKind = kind
     const pickedSeconds = seconds
     closeConfirmPop()
-    askMaterialIdea(anchor, picked, pickedKind, pickedSeconds)
+    askMaterialIdea(anchor, picked, pickedKind, pickedSeconds, brief)
   })
   choice.append(cancel, go)
-  pop.append(text, lengthLabel, lengths, kindLabel, kinds, list, choice)
+  const wishHistory = mountBriefHistory(wish, {
+    key: IDEA_WISH_HISTORY_KEY,
+    maxLen: 800,
+    title: "历史建议",
+  })
+  const body = document.createElement("div")
+  body.className = "cast-confirm-body"
+  body.append(text, lengthLabel, lengths, kindLabel, kinds, wishLabel, wish, wishHistory, pickLabel, list)
+  pop.append(body, choice)
   document.body.append(pop)
   confirmPop = pop
   confirmAnchor = anchor
@@ -1874,12 +2219,18 @@ function openGeneratePreview(item, noun, run) {
   requestAnimationFrame(() => overlay.classList.add("is-open"))
 }
 
-window.addEventListener("scroll", placeConfirmPop, true)
+window.addEventListener("scroll", (event) => {
+  // 弹层内部上下滚时不要重算位置，否则会把滚动顶掉、感觉卡死
+  if (confirmPop && (event.target === confirmPop || confirmPop.contains(event.target))) return
+  placeConfirmPop()
+}, true)
 window.addEventListener("resize", placeConfirmPop)
 document.addEventListener("pointerdown", (event) => {
   if (!confirmPop) return
   if (confirmPop.contains(event.target)) return
   if (confirmAnchor && confirmAnchor.contains(event.target)) return
+  // @ 点名菜单挂在 body 上，点选项时不能当成点在弹层外
+  if (mentionMenu && !mentionMenu.hidden && mentionMenu.contains(event.target)) return
   closeConfirmPop()
 }, true)
 document.addEventListener("keydown", (event) => {
@@ -1987,7 +2338,7 @@ function renderCast(list, container, noun) {
       labeledField(noun === "人物" ? "外貌穿着" : noun === "场景" ? "空间样子" : "样子", note),
     )
     ensureGallery(item)
-    card.append(item.image ? renderShot(item, noun) : uploadReference(item, noun))
+    card.append(item.image ? renderShot(item, noun) : emptyReference(item, noun))
     const gallery = renderGallery(item, noun)
     if (gallery) card.append(gallery)
     const removeCard = document.createElement("button")
@@ -2482,7 +2833,6 @@ function startPiece() {
   titleNode.textContent = "分析已有成片"
   document.title = "口播编辑 · 分析已有成片"
   summaryNode.hidden = true
-  document.querySelector("#piece-tip").hidden = false
   document.querySelector("#open-analysis").hidden = true
   document.querySelector("#restore").hidden = true
   document.querySelector("#save").hidden = true
@@ -2639,6 +2989,9 @@ const wholeFilm = document.querySelector("#whole-film")
 const wholePromptField = document.querySelector("#whole-prompt")
 const wholeFilmGo = document.querySelector("#whole-film-go")
 const wholeFilmPolish = document.querySelector("#whole-film-polish")
+const wholeFilmSave = document.querySelector("#whole-film-save")
+const wholeFilmDirty = document.querySelector("#whole-film-dirty")
+const wholeFilmDirtySave = document.querySelector("#whole-film-dirty-save")
 const wholeFilmStatus = document.querySelector("#whole-film-status")
 const wholeFilmPlayer = document.querySelector("#whole-film-player")
 const wholeFilmVersions = document.querySelector("#whole-film-versions")
@@ -2646,7 +2999,33 @@ bindMentionField(wholePromptField)
 let filmBusy = false
 let promptVersions = []
 let currentPromptId = ""
+let promptBaseline = ""
 const pickedPromptIds = new Set()
+
+function markPromptClean(text) {
+  promptBaseline = String(text == null ? wholePromptField.value : text)
+  syncPromptDirty()
+}
+
+function promptIsDirty() {
+  return wholePromptField.value !== promptBaseline
+}
+
+function syncPromptDirty() {
+  if (!wholeFilmDirty) return
+  const dirty = !filmBusy && promptIsDirty()
+  const wasHidden = wholeFilmDirty.hidden
+  wholeFilmDirty.hidden = !dirty
+  if (dirty && wasHidden && !motionReduced()) {
+    wholeFilmDirty.classList.remove("is-entering")
+    void wholeFilmDirty.offsetWidth
+    wholeFilmDirty.classList.add("is-entering")
+  } else if (!dirty) {
+    wholeFilmDirty.classList.remove("is-entering")
+  }
+  if (wholeFilmDirtySave) wholeFilmDirtySave.disabled = filmBusy || !dirty
+  if (typeof mountIcons === "function") mountIcons(wholeFilmDirty)
+}
 
 function filmShape() {
   const width = Number(draft && draft.width) || 0
@@ -2728,6 +3107,17 @@ function mentionRefs(item) {
       type: "job",
       path: item.image.path,
       kind: "产品素材",
+      label: item.name || item.label,
+      detail: item.note || "",
+      shot: (item.shotIndex || 0) + 1,
+      total: item.shotTotal || 1,
+    }]
+  }
+  if (item.kind === "placeshot" && item.image && item.image.path) {
+    return [{
+      type: "job",
+      path: item.image.path,
+      kind: "场景",
       label: item.name || item.label,
       detail: item.note || "",
       shot: (item.shotIndex || 0) + 1,
@@ -2890,18 +3280,24 @@ function prepareFilmPrompt(text) {
     seenSent.add(id)
     return true
   })
+  const silent = !textHasSpeech(out)
   const notes = sent.map((ref) => {
     if (ref.type === "voice") {
       const name = ref.name || ref.label
-      return `@音频${ref.slot} 是「${name}」的音色。这个人开口就用这一段的声线，整段不要换成别的声音，也不要复读录音里的原话。`
+      return silent
+        ? `@音频${ref.slot} 是「${name}」的音色。这一段没有台词，不要用这个声音说话，也不要复读录音里的原话。`
+        : `@音频${ref.slot} 是「${name}」的音色。这个人开口就用这一段的声线，整段不要换成别的声音，也不要复读录音里的原话。`
     }
     if (ref.type === "asset") {
       const name = ref.name || ref.label
       const voice = used.find((item) => item.type === "voice" && (item.name || item.label) === name)
-      const timbre = voice
-        ? `@图像${ref.slot} 使用 @音频${voice.slot} 的音色说话，整段不要换成别的声线。`
-        : "按花括号里的台词亲口说。"
-      return `@图像${ref.slot} 是固定角色「${name}」的脸。用方舟里已授权的素材 ID 出镜，不是商品照片。${timbre}台词只按花括号里的字说，不要念录音里的原话。脸、发型和年龄保持和授权的这个人一致。`
+      const timbre = silent
+        ? "这一段没有台词，不要开口说话。"
+        : voice
+          ? `@图像${ref.slot} 使用 @音频${voice.slot} 的音色说话，整段不要换成别的声线。`
+          : "按花括号里的台词亲口说。"
+      const spoken = silent ? "" : "台词只按花括号里的字说，不要念录音里的原话。"
+      return `@图像${ref.slot} 是固定角色「${name}」的脸。用方舟里已授权的素材 ID 出镜，不是商品照片。${timbre}${spoken}脸、发型和年龄保持和授权的这个人一致。`
     }
     if (ref.kind === "场景") {
       const which = ref.total > 1 ? `的第 ${ref.shot} 张` : ""
@@ -2909,6 +3305,12 @@ function prepareFilmPrompt(text) {
       return `@图像${ref.slot} 是场景「${ref.label}」${which}${detail}。这是拍摄的地方，不是商品。人物和产品放在这个场景里，空间、陈设和光线按这张照片来，不要换成别的房间，也不要用素材 ID。`
     }
     if (ref.kind === "产品素材") {
+      if (ref.label === "上一镜" || /最后一帧/.test(ref.detail || "")) {
+        return `@图像${ref.slot} 作为第一帧。它是上一个视频的最后一帧，不是商品图，也不是场景图。下一条从这一帧接着往下，不要重拍开头。已经在动的东西保持到这一帧为止的方向，不要反转。`
+      }
+      if (/衔接[一二]/.test(ref.label || "") || /结尾往前/.test(ref.detail || "")) {
+        return `@图像${ref.slot} 是上一条结尾更早的一瞬间，只用来对照动作方向。传送带、转盘、人和手从这张到最后一帧往哪边动，下一段就顺着这个方向继续，不要反着来。这不是商品图，也不是场景图。`
+      }
       const which = ref.shot ? `第 ${ref.shot} 张` : "这一张"
       return `@图像${ref.slot} 是商品照片，不是人物的脸。它是产品「${ref.label}」的${which}，按这张照片本身的款式、颜色和造型来，不要换成角色肖像，也不要用素材 ID。`
     }
@@ -2923,7 +3325,7 @@ function prepareFilmPrompt(text) {
     notes.push("这些是产品的真实照片。画面里的商品按对应那一张的款式、颜色和造型来，不要换成别的产品。")
   }
   if (sent.some((ref) => ref.kind === "场景")) {
-    notes.push("标成场景的图是拍摄地点。按这一段的情节选用对应的那一张，人物和产品放进这个场景里，不要把场景图当成商品，也不要换成别的房间。")
+    notes.push("标成场景的图是整个场景的样子，不是商品。空间、陈设和光线按这些图来，防止产生偏差，不要把场景图当成商品，也不要换成别的房间。")
   }
   if (notes.length) out = `${out.replace(/\s+$/, "")}\n\n${notes.join("\n")}`
   return {
@@ -2946,7 +3348,7 @@ function prepareFilmPrompt(text) {
 
 function filmExpectSeconds(length, quality) {
   const seconds = [5, 10, 15, 20, 25, 30].includes(Number(length)) ? Number(length) : 15
-  const perSecond = quality === "1080p" ? 16 : quality === "480p" ? 8 : 12
+  const perSecond = quality === "1080p" ? 16 : 12
   return Math.max(40, seconds * perSecond)
 }
 
@@ -3024,7 +3426,7 @@ function paintPromptVersions(enterId) {
   if (promptVersions.some((item) => item.kind === "optimized")) {
     const note = document.createElement("p")
     note.className = "whole-film-pick-note"
-    note.textContent = "点一条就用这一条。再点别的可以多选。悬停可以删掉。"
+    note.textContent = "点一条就用这一条。改完点保存，会写回这一类型。再点别的可以多选。悬停可以删掉。"
     wholeFilmVersions.append(note)
   }
   for (const item of promptVersions) {
@@ -3062,8 +3464,57 @@ function paintPromptVersions(enterId) {
   }
 }
 
-function togglePromptVersion(item) {
+async function saveShownPrompt(options) {
+  const quiet = !!(options && options.quiet)
+  if (!draft || filmBusy) return false
+  const text = wholePromptField.value.trim()
+  if (!text) {
+    if (!quiet) showFilmStatus("提示词是空的。", true)
+    return false
+  }
+  try {
+    const current = currentPromptVersion()
+    if (current) {
+      if (!promptIsDirty() && current.prompt === text) {
+        markPromptClean(wholePromptField.value)
+        if (!quiet) showFilmStatus(`「${current.title}」没有改动。`, false)
+        return true
+      }
+      applyPromptRecord(await window.pianxi.keepPromptVersion(draft.id, current.id, text))
+      paintPromptVersions()
+      markPromptClean(wholePromptField.value)
+      if (!quiet) {
+        const saved = currentPromptVersion()
+        const label = saved && saved.title ? `「${saved.title}」` : "这一版"
+        showFilmStatus(`已保存到${label}。`, false)
+      }
+      return true
+    }
+    applyPromptRecord(await window.pianxi.rememberPromptVersion(draft.id, { kind: "original", prompt: text }))
+    paintPromptVersions()
+    markPromptClean(wholePromptField.value)
+    if (!quiet) showFilmStatus("已保存到「原稿」。", false)
+    return true
+  } catch (error) {
+    if (!quiet) showFilmStatus(spokenError(error), true)
+    return false
+  }
+}
+
+async function stashShownPrompt() {
+  if (!draft || filmBusy) return
+  const current = currentPromptVersion()
+  const text = wholePromptField.value.trim()
+  if (!current || !text || !promptIsDirty()) return
+  try {
+    applyPromptRecord(await window.pianxi.keepPromptVersion(draft.id, current.id, text))
+    markPromptClean(wholePromptField.value)
+  } catch { /* 切走时留不住这一版就先切 */ }
+}
+
+async function togglePromptVersion(item) {
   if (!item || filmBusy) return
+  await stashShownPrompt()
   if (item.kind === "optimized") {
     if (pickedPromptIds.has(item.id)) pickedPromptIds.delete(item.id)
     else pickedPromptIds.add(item.id)
@@ -3073,7 +3524,10 @@ function togglePromptVersion(item) {
   const picked = pickedOptimized()
   const focus = picked.length === 1 ? picked[0] : item
   if (focus.id === currentPromptId) {
-    if (picked.length === 1) wholePromptField.value = applyLiveSegments(focus.prompt)
+    if (picked.length === 1) {
+      wholePromptField.value = applyLiveSegments(focus.prompt)
+      markPromptClean(wholePromptField.value)
+    }
     paintPromptVersions()
     return
   }
@@ -3118,12 +3572,14 @@ async function dropPromptVersion(item) {
   pickedPromptIds.delete(item.id)
   const current = currentPromptVersion()
   wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  markPromptClean(wholePromptField.value)
   paintPromptVersions()
   showFilmStatus(`已删掉「${item.title}」。`, false)
 }
 
 async function choosePromptVersion(versionId) {
   if (!draft || filmBusy || versionId === currentPromptId) return
+  await stashShownPrompt()
   try {
     applyPromptRecord(await window.pianxi.usePromptVersion(draft.id, versionId))
   } catch (error) {
@@ -3131,16 +3587,14 @@ async function choosePromptVersion(versionId) {
     return
   }
   const item = currentPromptVersion()
-  if (item) wholePromptField.value = item.prompt
+  if (item) wholePromptField.value = applyLiveSegments(item.prompt)
+  markPromptClean(wholePromptField.value)
   paintPromptVersions()
 }
 
 async function promptsForSend() {
+  await saveShownPrompt({ quiet: true })
   const text = wholePromptField.value.trim()
-  const current = currentPromptVersion()
-  if (current && current.prompt !== text) {
-    applyPromptRecord(await window.pianxi.keepPromptVersion(draft.id, current.id, text))
-  }
   const picked = promptVersions.filter((item) => item.kind === "optimized" && pickedPromptIds.has(item.id))
   if (picked.length) return picked.map((item) => ({ title: item.title, prompt: item.prompt }))
   const used = currentPromptVersion()
@@ -3160,6 +3614,7 @@ async function openWholeFilm() {
   pickedPromptIds.clear()
   const current = currentPromptVersion()
   wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  markPromptClean(wholePromptField.value)
   paintPromptVersions()
   if (!filmBusy) {
     wholeFilmStatus.hidden = true
@@ -3185,7 +3640,9 @@ async function runWholeFilms(seconds, items, resolution, ratio) {
   filmBusy = true
   wholeFilmGo.disabled = true
   wholeFilmPolish.disabled = true
+  if (wholeFilmSave) wholeFilmSave.disabled = true
   wholePromptField.disabled = true
+  syncPromptDirty()
   const finished = []
   const missed = []
   let lastError = ""
@@ -3213,6 +3670,8 @@ async function runWholeFilms(seconds, items, resolution, ratio) {
             resolution: quality,
             name: draft.title || "",
             version: item.title || "",
+            seedPath: filmContinue && filmContinue.seedPath || "",
+            parentId: filmContinue && filmContinue.taskId || "",
             wait: false,
           })
           return { ok: true, title: item.title }
@@ -3252,6 +3711,8 @@ async function runWholeFilms(seconds, items, resolution, ratio) {
           resolution: quality,
           name: draft.title || "",
           version: title || "",
+          seedPath: filmContinue && filmContinue.seedPath || "",
+          parentId: filmContinue && filmContinue.taskId || "",
         })
         await stopFilmMeter(true)
         finished.push(title)
@@ -3267,7 +3728,9 @@ async function runWholeFilms(seconds, items, resolution, ratio) {
     filmBusy = false
     wholeFilmGo.disabled = false
     wholeFilmPolish.disabled = false
+    if (wholeFilmSave) wholeFilmSave.disabled = false
     wholePromptField.disabled = false
+    syncPromptDirty()
   }
   if (!finished.length) {
     showFilmStatus(lastError || "视频没有生成。可以再试一次。", true)
@@ -3296,8 +3759,8 @@ async function runWholeFilms(seconds, items, resolution, ratio) {
 }
 
 function spokenLine(speech) {
-  const clean = String(speech || "").replace(/^[“"「{【]+|[”"」}】]+$/g, "").trim()
-  return `台词：{${clean}}`
+  const clean = spokenText(String(speech || "").replace(/^[“"「{【]+|[”"」}】]+$/g, ""))
+  return clean ? `台词：{${clean}}` : "台词：{}"
 }
 
 function filmKind(id) {
@@ -3317,7 +3780,6 @@ const FILM_KINDS = [
 ]
 
 function ensureSpoken(prompt) {
-  const note = "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。不要在画面里写字幕，也不要出现任何文字。"
   let text = String(prompt || "")
   let lead = ""
   if (text.startsWith("出镜的人是 @")) {
@@ -3332,7 +3794,34 @@ function ensureSpoken(prompt) {
   text = text.replace(/^字幕[：:].*$/gm, "")
   text = text.replace(/\n{3,}/g, "\n\n")
   text = text.replace(/^话术[：:]\s*(.+)$/gm, (_all, speech) => spokenLine(speech))
-  if (!text.includes("花括号里的字是台词")) text = `${note}\n${text}`
+  text = text.replace(/台词[：:]\s*\{([^{}]*)\}/g, (_all, body) => {
+    const clean = spokenText(body)
+    return clean ? `台词：{${clean}}` : "台词：{}"
+  })
+  text = text.replace(/台词：\{\}\n(画面与故事：[^\n]*)(?!\n声音：)/g, (_all, story) => `台词：{}\n${story}\n${QUIET_SOUND}`)
+  const bodies = braceSpeech(text)
+  const spoken = bodies.filter(Boolean).length
+  const rule = (!bodies.length || spoken === bodies.length)
+    ? SPEAK_RULE
+    : spoken
+      ? MIXED_RULE
+      : SILENT_RULE
+  text = text.replace(/花括号里的字是台词。[^\n]*\n?/g, "")
+  text = text.replace(/所有话术都是空的。[^\n]*\n?/g, "")
+  text = text.replace(/花括号里有字的段，画面里的人[^\n]*\n?/g, "")
+  if (spoken === 0 && bodies.length) {
+    text = text.replace(/按各段顺序来讲[^\n]*/g, "按各段画面故事往下演，不要开口说话。人物、场景和素材用在这一整段里。")
+    text = text.replace(/按顺序来讲[^\n]*/g, "按各段画面故事往下演，不要开口说话。")
+    text = text.replace(/使用 @[^\s。]+ 的音色说话，整段不要换成别的声线。/g, "")
+    text = text.replace(/说话用 @[^\s。]+ 的音色，整段不要换成别的声线，也不要念录音里的原话。/g, "")
+    text = text.replace(/说话就用这个人自己的声线，不要念录音里的原话。/g, "")
+    text = text.replace(/台词只按花括号里的字说，不要念录音里的原话。/g, "")
+    text = text.replace(/台词只按花括号里的字说。/g, "")
+    text = text.replace(/按花括号里的台词亲口说。/g, "这一段没有台词，不要开口说话。")
+    text = text.replace(/使用 @音频\d+ 的音色说话，整段不要换成别的声线。/g, "这一段没有台词，不要开口说话。")
+    text = text.replace(/这个人开口就用这一段的声线，整段不要换成别的声音，也不要复读录音里的原话。/g, "这一段没有台词，不要用这个声音说话，也不要复读录音里的原话。")
+  }
+  if (!text.includes(rule.slice(0, 8))) text = `${rule}\n${text}`
   if (!text.includes("不要在画面里写字幕")) text = `不要在画面里写字幕，也不要出现任何文字。\n${text}`
   return lead ? `${lead}\n\n${text}` : text
 }
@@ -3352,7 +3841,8 @@ function sameMentions(before, after) {
 
 function spokenSeconds(text) {
   const spoken = [...String(text || "").matchAll(/\{([^{}]+)\}/g)]
-    .map((item) => item[1])
+    .map((item) => spokenText(item[1]))
+    .filter(Boolean)
     .join("")
     .replace(/[，。！？、；：,.!?;:\s“”"「」…—\-]/g, "")
   return spoken.length / 4
@@ -3373,7 +3863,9 @@ async function runPolishPrompts(kindIds, seconds, mustText) {
   filmBusy = true
   wholeFilmGo.disabled = true
   wholeFilmPolish.disabled = true
+  if (wholeFilmSave) wholeFilmSave.disabled = true
   wholePromptField.disabled = true
+  syncPromptDirty()
   WaitFrame.start(wholeFilmPolish, { expect: 12 * modes.length })
   const saved = []
   const missed = []
@@ -3408,6 +3900,7 @@ async function runPolishPrompts(kindIds, seconds, mustText) {
         }))
         if (currentPromptId) pickedPromptIds.add(currentPromptId)
         wholePromptField.value = next
+        markPromptClean(next)
         paintPromptVersions(currentPromptId)
         saved.push(currentPromptVersion() ? currentPromptVersion().title : mode.label)
       } catch {
@@ -3425,7 +3918,9 @@ async function runPolishPrompts(kindIds, seconds, mustText) {
     filmBusy = false
     wholeFilmGo.disabled = false
     wholeFilmPolish.disabled = false
+    if (wholeFilmSave) wholeFilmSave.disabled = false
     wholePromptField.disabled = false
+    syncPromptDirty()
   }
   if (!saved.length) {
     showFilmStatus("提示词没有改好。@ 引用需要原样留着，可以再试一次。", true)
@@ -3601,12 +4096,21 @@ function openPolishKindPop() {
     const picked = [...chosen]
     if (!picked.length) return
     const wish = mustText()
+    if (wish) rememberBriefHistory(POLISH_MUST_HISTORY_KEY, wish, 400)
     closeConfirmPop()
     runPolishPrompts(picked, chosenSeconds, wish)
   })
   choice.append(cancel, go)
   kindBar.append(kindLabel, all)
-  pop.append(text, lengthLabel, lengths, kindBar, kinds, mustLabel, mustField, price, choice)
+  const mustHistory = mountBriefHistory(mustField, {
+    key: POLISH_MUST_HISTORY_KEY,
+    maxLen: 400,
+    title: "历史要求",
+  })
+  const body = document.createElement("div")
+  body.className = "cast-confirm-body"
+  body.append(text, lengthLabel, lengths, kindBar, kinds, mustLabel, mustField, mustHistory, price)
+  pop.append(body, choice)
   document.body.append(pop)
   confirmPop = pop
   confirmAnchor = wholeFilmPolish
@@ -3837,6 +4341,17 @@ document.querySelector("#whole-film-open").addEventListener("click", openWholeFi
 document.querySelector("#whole-film-close").addEventListener("click", closeWholeFilm)
 wholeFilmGo.addEventListener("click", askWholeFilm)
 wholeFilmPolish.addEventListener("click", openPolishKindPop)
+if (wholeFilmSave) {
+  wholeFilmSave.addEventListener("click", () => {
+    saveShownPrompt()
+  })
+}
+if (wholeFilmDirtySave) {
+  wholeFilmDirtySave.addEventListener("click", () => {
+    saveShownPrompt()
+  })
+}
+wholePromptField.addEventListener("input", syncPromptDirty)
 window.pianxi.onFilmProgress((status) => {
   if (!filmBusy || !status || !status.label) return
   showFilmStatus(status.label, false)
@@ -3885,6 +4400,33 @@ else window.pianxi.loadScript(jobId).then(async (loaded) => {
     loaded.title = name
   }
   openDraft(loaded)
+  if (editId && !continueId) {
+    try {
+      const pack = await window.pianxi.editPack(editId)
+      if (pack && pack.prompt && pack.jobId === loaded.id) {
+        await openWholeFilm()
+        wholePromptField.value = pack.prompt
+        syncPromptDirty()
+        showFilmStatus("这条视频的素材、口播和画面故事已经带过来了。可以接着改。", false)
+      }
+    } catch (error) {
+      setState(error && error.message ? error.message : "没有把这条视频带过来。")
+    }
+  }
+  if (continueId) {
+    try {
+      const pack = await window.pianxi.continuePack(continueId)
+      if (pack && pack.prompt && pack.jobId === loaded.id) {
+        filmContinue = pack
+        await openWholeFilm()
+        wholePromptField.value = pack.prompt
+        syncPromptDirty()
+        showFilmStatus("上一段台词、画面故事、产品图和最后一帧已经带过来了。结尾几张画面用来顺着原来的动作方向往下拍。有场景图的话会一起带上。", false)
+      }
+    } catch (error) {
+      showToast(error && error.message ? error.message : "没有把上一段带过来。")
+    }
+  }
   if (!loaded.blank && loaded.segments.length && loaded.segments.every((item) => !sceneCopy(item).trim())) {
     const settings = await window.pianxi.getSettings()
     const reason = loaded.storyError || (settings.arkKey

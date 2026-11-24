@@ -56,6 +56,19 @@ function promptMust(input) {
   return String(input && (input.must || input.wish || input.note) || "").replace(/\s+/g, " ").trim().slice(0, 400)
 }
 
+function stripAtMarks(text) {
+  return String(text || "")
+    .replace(/@[^\s@，。！？、；：,.!?;:{}【】「」""''（）()]+/g, "")
+    .replace(/[，,]{2,}/g, "，")
+    .replace(/^[，,、\s]+|[，,、\s]+$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+}
+
+function scrubSpeechBraces(prompt) {
+  return String(prompt || "").replace(/台词[：:]\s*\{([^{}]*)\}/g, (_all, body) => `台词：{${stripAtMarks(body)}}`)
+}
+
 function instruction(kind, seconds, others, must) {
   const budget = speechBudget(seconds)
   const lines = [
@@ -63,7 +76,8 @@ function instruction(kind, seconds, others, must) {
     "售卖的产品保持这一个，不要换成别的东西。话术的重点是介绍这个产品。",
     "段数和顺序保持不变。每一段都要有话术和画面故事。",
     "不要编造疗效，也不要添原来没有的承诺。",
-    "原有的 @ 引用必须原样保留，一个都不能改、不能删、不能新增。",
+    "@ 引用只能写在「画面与故事」里，用来点名参考图、人物或素材。花括号台词里绝对不能出现 @，也不能把 @名称 写进要念的字。",
+    "原有的 @ 引用必须原样保留在画面与故事里，一个都不能改、不能删、不能新增。如果原文把 @ 误写进了花括号，把它挪回这一段的画面与故事，花括号里只留能念出来的口语。",
     "开头里关于台词、花括号、不要写字幕、不要用【】、画面里不要出现字，这些保持原样。只把整段时长改成下面要求的秒数。",
     "删掉「不要用音乐或环境声盖住」。人声要清楚，同时按当前情节配上相应的背景音乐，烘托说话的氛围。音乐跟着这一段的场面走，不要盖过人声，也不要再写禁止音乐或环境声。",
     "台词要能念出来。",
@@ -124,9 +138,10 @@ function cleanOptimized(text, original) {
     .replace(/```$/, "")
     .trim()
     .replace(/^(优化后的提示词|改好的提示词|优化后)[:：]\s*/, "")
+  raw = scrubSpeechBraces(allowScore(raw))
   const floor = Math.min(40, Math.ceil(String(original || "").length * 0.4))
   if (!raw || raw.length < floor) throw new Error("提示词没有改好。可以再试一次。")
-  return allowScore(raw)
+  return raw
 }
 
 async function optimizePrompt(text, kindInput) {
@@ -200,28 +215,40 @@ function ideaInstruction(input) {
     "你在给一条口播片子写台词和画面故事。只输出 JSON，不要解释。",
     "JSON 形状：{\"segments\":[{\"script\":\"\",\"story\":\"\"}]}",
     "segments 的数量必须和给出的段落数量完全一样。",
-    "script 是这一段要念出来的一句口语。像人对着镜头说，不要书面腔，不要花括号，不要字幕。",
+    "script 是这一段要念出来的一句口语。像人对着镜头说，不要书面腔，不要花括号，不要字幕，不要写 @，也不要写素材名标记。",
     "story 是这一段的画面和故事：谁在哪、在做什么、这段在片子里干什么。不要写画面上的字。",
+    "@ 名称只能写在 story 里。script 是给人念的，里面不能出现 @。",
   ]
   if (seconds) {
     const budget = speechBudget(seconds)
     lines.push(
-      `整段口播要在 ${budget.seconds} 秒里念完。`,
-      `把所有段的 script 连起来数，标点、空格不算。总字数要落在 ${budget.low} 到 ${budget.high} 之间。按每秒大约 4 个字，念完大约 ${budget.seconds} 秒，上下不要差过 ${budget.slack} 秒。`,
+      `硬性要求：整段口播要在 ${budget.seconds} 秒里念完，不能提前讲完。`,
+      `把所有段的 script 连起来数，标点、空格、换行都不算。总字数必须落在 ${budget.low} 到 ${budget.high} 之间。按每秒大约 4 个字，念完大约 ${budget.seconds} 秒，上下不要差过 ${budget.slack} 秒。`,
+      `字数不到 ${budget.low} 就不合格。原稿如果偏短，必须扩写到这个范围，不能只改几个字。`,
       "各段可以有长有短，加起来必须落在这个范围。字少了会提前念完，字多了会念超时。",
-      "每一段的 story 只写念这一段 script 时会看到的场面，篇幅跟着这句台词，不要写成还要再讲很久的情节。",
+      "每一段的 story 跟着这一段加长后的台词写：谁在哪、在做什么，篇幅跟着这句台词。",
     )
   }
   if (shots.length) {
+    const hasPlace = shots.some((shot) => shot.kind === "场景")
+    const hasProduct = shots.some((shot) => shot.kind !== "场景")
     lines.push(
+      "选中的图里可能有「产品素材」和「场景」。产品素材是要卖的商品本身；场景是拍摄地点，不是商品，不要把场景图当成商品来介绍或售卖。",
       "素材里有好几种样子，也要写进这些段里，不要因为样子多就多写几段。",
-      "各段连起来是一整段口播，围绕选中的素材讲。不要每段都从头介绍一遍，也不要换成别的商品。",
+      hasProduct
+        ? "各段连起来是一整段口播，围绕选中的产品素材讲。不要每段都从头介绍一遍，也不要换成别的商品。"
+        : "这一次主要是场景图。按场景来写拍摄地点和摆放，不要编造没有的商品。",
       "如果指定了片子类型，台词和画面故事都按那个类型来写，不要写成另一种片子。",
+      "如果没有指定片子类型，不要换成别的片子类型。以现有台词和画面故事为底扩写到指定时长，并把选中的图写进对应段落的 story。原稿短也必须写够字数。",
       "不要编造疗效、承诺和材料里没有的卖点。名称、说明和图片里看得到的，才可以讲。",
       "选中了几张图，就只根据这几张来写，不要假设还有别的图。",
-      "某一段用到哪一张，这一段的 story 里就要写上 @名称。名称必须和给出的完全一致，不能改字。",
-      "同一产品有多张时，每一张的名称都不同，名称里能看出它属于哪个产品。不要把几张都写成同一个 @。",
-      "每一个选中的素材名称，至少要在某一段的 story 里出现一次 @名称。同一名称写一次就够。",
+      "某一段口述说到哪一张，这一段的 story 里就要写上 @名称，让后面生成视频时知道这一段用哪张图。名称必须和给出的完全一致，不能改字。",
+      "同一产品或同一场景有多张时，每一张的名称都不同。不要把几张都写成同一个 @。",
+      "每一个选中的名称，至少要在某一段的 story 里出现一次 @名称。同一名称写一次就够。",
+      hasPlace
+        ? "story 里 @ 到场景时，写成在这个地方拍摄、摆放或陈列；@ 到产品素材时，才按商品本身来讲。"
+        : "story 里 @ 到的都是产品素材，按商品本身来讲。",
+      "用户建议里如果用口述或 @ 点到了某张图，要按那张图标注的类型来用：标成场景的就当地点，标成产品素材的就当商品。",
     )
   } else {
     lines.push(
@@ -233,6 +260,12 @@ function ideaInstruction(input) {
   return lines.join("\n")
 }
 
+function ideaShotKind(value) {
+  const text = String(value || "").trim()
+  if (text === "场景" || text === "place") return "场景"
+  return "产品素材"
+}
+
 function ideaShots(input) {
   return (Array.isArray(input && input.shots) ? input.shots : [])
     .filter((item) => item && String(item.label || "").trim() && String(item.path || "").trim())
@@ -240,6 +273,7 @@ function ideaShots(input) {
       label: String(item.label).trim(),
       note: String(item.note || "").trim(),
       path: String(item.path),
+      kind: ideaShotKind(item.kind || item.group),
     }))
 }
 
@@ -264,26 +298,38 @@ function ideaBrief(input) {
   if (kind) {
     lines.push("", `这一次按「${kind.label}」来写。${kind.brief}`)
     lines.push("台词说这种片子会说的话，画面故事写这种片子会看到的场面。")
+    lines.push("@ 只写在画面故事里，台词里不要出现 @。")
+  } else if (shots.length) {
+    lines.push("", "这一次不换片子类型。以上面现有的台词和画面故事为底来扩写，不要另起完全无关的口播。")
+    lines.push("保留原来要讲的重点和口吻，但必须写够指定时长的字数。原稿偏短时，要顺着原意补细节、用法、适合谁、和画面的对应，不能只润色一两句。")
+    lines.push("一边口述一边把选中的素材落到对应段落的画面故事里：这一段话在讲哪张图，story 里就写上对应的 @名称，方便后面生成视频时知道怎么用。")
+    lines.push("@ 只写在画面故事里，台词里不要出现 @。")
   }
   const seconds = ideaSeconds(input)
   if (seconds) {
     const budget = speechBudget(seconds)
-    lines.push("", `整段要在 ${budget.seconds} 秒里念完。所有 script 加起来大约 ${budget.low} 到 ${budget.high} 个字。画面故事跟着对应的台词，按这个时长来写。`)
+    lines.push("", `整段必须在 ${budget.seconds} 秒里念完。所有 script 加起来要有 ${budget.low} 到 ${budget.high} 个字（标点空格不算）。画面故事跟着对应的台词，按这个时长来写。`)
   }
   const wish = ideaWish(input)
   if (wish) {
-    lines.push("", `用户希望这一段这样讲：${wish}`)
-    lines.push("话术和画面故事都按这段话来写，不要改成别的内容。")
+    lines.push("", `用户的建议：${wish}`)
+    lines.push("话术、画面和故事情节都按这些建议来写，不要改成别的内容。建议里点到的重点、语气和镜头顺序都要落到对应段落里。")
+    lines.push("建议里如果口述或 @ 点到了某张图，必须按下面清单里该图的类型来用：场景只当地点，产品素材才当商品。")
   }
   if (shots.length) {
-    lines.push("", `选中的素材共 ${shots.length} 张，按发出去的顺序：`)
+    const placeCount = shots.filter((shot) => shot.kind === "场景").length
+    const productCount = shots.length - placeCount
+    lines.push("", `选中的图共 ${shots.length} 张（产品素材 ${productCount} 张，场景 ${placeCount} 张），按发出去的顺序：`)
     const noted = new Set()
     shots.forEach((shot, index) => {
-      lines.push(`第 ${index + 1} 张：@${shot.label}`)
+      lines.push(`第 ${index + 1} 张（${shot.kind}）：@${shot.label}`)
       if (shot.note && !noted.has(shot.label)) lines.push(`说明：${shot.note}`)
       noted.add(shot.label)
     })
-    lines.push("", `按这几张图来写。segments 只能有 ${segments.length} 个，一个都不能多，一个都不能少。`)
+    lines.push("写 story 时用上面的 @名称。场景图只能当地点用，不要当成商品；产品素材才是要卖的东西。")
+    lines.push("", kind
+      ? `按这几张图来写。segments 只能有 ${segments.length} 个，一个都不能多，一个都不能少。`
+      : `在现有话术和画面故事基础上，把这几张图写进对应段落的 story。segments 只能有 ${segments.length} 个，一个都不能多，一个都不能少。`)
   } else {
     lines.push("", "这次没有素材。不要在 story 里写 @，也不要假设有产品图。")
     lines.push(`segments 只能有 ${segments.length} 个，一个都不能多，一个都不能少。`)
@@ -310,7 +356,7 @@ function ideaPayload(text) {
   const segments = data && Array.isArray(data.segments) ? data.segments : null
   if (!segments) throw new Error("创意没有写出来。可以再试一次。")
   return segments.map((item) => ({
-    script: String(item && item.script || "").replace(/[{}【】]/g, "").trim(),
+    script: stripAtMarks(String(item && item.script || "").replace(/[{}【】]/g, "")),
     story: String(item && item.story || "").trim(),
   }))
 }
@@ -343,9 +389,47 @@ function selectedImages(dir, shots) {
     let url
     try { url = dataUrlFromFile(file) } catch { throw new Error("有一张素材读不到。重新选一次再写。") }
     images.push(url)
-    notes.push(`第 ${images.length} 张图是 @${shot.label}。`)
+    if (shot.kind === "场景") {
+      notes.push(`第 ${images.length} 张图是场景 @${shot.label}，是拍摄地点，不是商品。`)
+    } else {
+      notes.push(`第 ${images.length} 张图是产品素材 @${shot.label}，是要卖的商品本身。`)
+    }
   })
   return { images, notes }
+}
+
+
+function ideaSpeechChars(segments) {
+  return (Array.isArray(segments) ? segments : [])
+    .map((item) => String(item && item.script || "").replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, ""))
+    .join("").length
+}
+
+function stampIdeaMentions(segments, shots) {
+  const labels = []
+  for (const shot of shots) {
+    if (!labels.includes(shot.label)) labels.push(shot.label)
+  }
+  for (const label of labels) {
+    const mark = `@${label}`
+    if (segments.some((item) => item.story.includes(mark))) continue
+    segments[0].story = `${mark}\n${segments[0].story}`
+  }
+  return segments
+}
+
+function expandIdeaNote(segments, budget, chars) {
+  const heard = Math.max(1, Math.round(chars / 4))
+  return [
+    `刚才的话术连起来大约 ${chars} 个字，按每秒 4 个字大约只能念 ${heard} 秒，远不够 ${budget.seconds} 秒。`,
+    `请在上一版基础上加长各段 script，总字数必须落到 ${budget.low} 到 ${budget.high}。`,
+    "可以顺着原意多讲细节、用法、适合谁、和画面怎么对应，但不要编造疗效和没有的卖点。",
+    "story 跟着加长后的台词写，并保留已有的 @。",
+    '只输出同样形状的 JSON：{"segments":[{"script":"","story":""}]}',
+    "",
+    "上一版：",
+    JSON.stringify({ segments: segments.map((item) => ({ script: item.script, story: item.story })) }),
+  ].join("\n")
 }
 
 async function writeIdea(id, input) {
@@ -383,64 +467,82 @@ async function writeIdea(id, input) {
       }),
     },
   }, async (patch) => {
-    let response
-    try {
-      response = await fetch(PROMPT_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: PROMPT_MODEL,
-          thinking: { type: "disabled" },
-          max_tokens: Math.min(8000, 800 + expected * 220),
-          messages: [
-            { role: "system", content: ideaInstruction(input) },
-            { role: "user", content },
-          ],
-        }),
-        signal: AbortSignal.timeout(90000),
-      })
-    } catch (error) {
-      if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        throw new Error("创意超时了。可以再试一次。")
+    const seconds = ideaSeconds(input) || 15
+    const budget = speechBudget(seconds)
+    const tokenCap = Math.min(8000, 1200 + expected * 300 + seconds * 25)
+
+    async function askOnce(messages, note) {
+      if (note) patch({ detail: note })
+      let response
+      try {
+        response = await fetch(PROMPT_URL, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: PROMPT_MODEL,
+            thinking: { type: "disabled" },
+            max_tokens: tokenCap,
+            messages,
+          }),
+          signal: AbortSignal.timeout(90000),
+        })
+      } catch (error) {
+        if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+          throw new Error("创意超时了。可以再试一次。")
+        }
+        throw new Error("没有连上文字模型。检查一下网络后再试。")
       }
-      throw new Error("没有连上文字模型。检查一下网络后再试。")
+      patch({ status: response.status })
+      const body = await response.text()
+      if (!response.ok) throw new Error(promptFailure(response.status, body).replace("提示词没有改好。可以再试一次。", "创意没有写出来。可以再试一次。"))
+      let payload
+      try { payload = JSON.parse(body) } catch { throw new Error("创意没有写出来。可以再试一次。") }
+      const contentText = payload && payload.choices && payload.choices[0] && payload.choices[0].message && payload.choices[0].message.content
+      const spent = textCharge(payload && payload.usage)
+      patch(spent || { yuan: estimateIdea(input).yuan, basis: "估算", billNote: "接口没返回用量，按估算记下" })
+      if (!String(contentText || "").trim()) {
+        patch({ detail: "接口有回复，正文是空的。" })
+        throw new Error("创意没有写出来。可以再试一次。")
+      }
+      let raw
+      try { raw = ideaPayload(contentText) } catch (error) {
+        patch({ detail: "模型有回复，但不是规定的 JSON。" })
+        throw error
+      }
+      const segments = fitIdeaSegments(raw, expected)
+      if (raw.length !== expected) patch({ note: `页面 ${expected} 段，模型返回 ${raw.length} 段，${shots.length} 张图` })
+      if (segments.length !== expected || segments.some((item) => !item.script || !item.story)) {
+        patch({ detail: `页面有 ${expected} 段，模型返回 ${raw.length} 段，对不上。` })
+        throw new Error("创意没有写出来。可以再试一次。")
+      }
+      return stampIdeaMentions(segments, shots)
     }
-    patch({ status: response.status })
-    const body = await response.text()
-    if (!response.ok) throw new Error(promptFailure(response.status, body).replace("提示词没有改好。可以再试一次。", "创意没有写出来。可以再试一次。"))
-    let payload
-    try { payload = JSON.parse(body) } catch { throw new Error("创意没有写出来。可以再试一次。") }
-    const contentText = payload && payload.choices && payload.choices[0] && payload.choices[0].message && payload.choices[0].message.content
-    const spent = textCharge(payload && payload.usage)
-    patch(spent || { yuan: estimateIdea(input).yuan, basis: "估算", billNote: "接口没返回用量，按估算记下" })
-    if (!String(contentText || "").trim()) {
-      patch({ detail: "接口有回复，正文是空的。" })
-      throw new Error("创意没有写出来。可以再试一次。")
+
+    let segments = await askOnce([
+      { role: "system", content: ideaInstruction(input) },
+      { role: "user", content },
+    ])
+    let chars = ideaSpeechChars(segments)
+    if (chars < budget.low) {
+      const heard = Math.max(1, Math.round(chars / 4))
+      patch({ detail: `话术大约 ${heard} 秒，偏短，正在加长到 ${budget.seconds} 秒` })
+      segments = await askOnce([
+        { role: "system", content: ideaInstruction(input) },
+        { role: "user", content },
+        { role: "assistant", content: JSON.stringify({ segments: segments.map((item) => ({ script: item.script, story: item.story })) }) },
+        { role: "user", content: expandIdeaNote(segments, budget, chars) },
+      ], `话术大约 ${heard} 秒，正在加长`)
+      chars = ideaSpeechChars(segments)
     }
-    let raw
-    try { raw = ideaPayload(contentText) } catch (error) {
-      patch({ detail: "模型有回复，但不是规定的 JSON。" })
-      throw error
+    const heard = Math.max(1, Math.round(chars / 4))
+    if (chars < budget.low) {
+      patch({ detail: `加长后大约仍只有 ${heard} 秒，不够 ${budget.seconds} 秒。` })
+      throw new Error(`话术大约只能念 ${heard} 秒，还不到选的 ${budget.seconds} 秒。可以再试一次。`)
     }
-    const segments = fitIdeaSegments(raw, expected)
-    if (raw.length !== expected) patch({ note: `页面 ${expected} 段，模型返回 ${raw.length} 段，${shots.length} 张图` })
-    if (segments.length !== expected || segments.some((item) => !item.script || !item.story)) {
-      patch({ detail: `页面有 ${expected} 段，模型返回 ${raw.length} 段，对不上。` })
-      throw new Error("创意没有写出来。可以再试一次。")
-    }
-    const labels = []
-    for (const shot of shots) {
-      if (!labels.includes(shot.label)) labels.push(shot.label)
-    }
-    for (const label of labels) {
-      const mark = `@${label}`
-      if (segments.some((item) => item.story.includes(mark))) continue
-      segments[0].story = `${mark}\n${segments[0].story}`
-    }
-    patch({ detail: raw.length === expected ? `写好了 ${expected} 段` : `模型写了 ${raw.length} 段，已并进 ${expected} 段` })
+    patch({ detail: `写好了 ${expected} 段，大约 ${heard} 秒` })
     return { segments }
   })
 }

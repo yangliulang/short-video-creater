@@ -1,0 +1,179 @@
+body.long-page .page-title-row h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+body.long-page .page-title-row h1 .page-tip {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+#long-missing,
+#long-work {
+  width: calc(100% - 40px);
+  margin: 18px auto 0;
+}
+
+.long-layout {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.long-side section,
+.long-block,
+.long-judgment {
+  margin-bottom: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+
+.long-side h2,
+.long-block h2,
+.long-judgment h2,
+.long-field {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.long-well {
+  min-height: 148px;
+  margin-bottom: 10px;
+}
+
+.long-well .list-empty {
+  min-height: 148px;
+}
+
+.long-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.long-card {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.long-card img {
+  width: 72px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #111;
+}
+
+.long-card strong {
+  font-size: 13px;
+}
+
+.long-card button {
+  height: 32px;
+  padding: 0 10px;
+}
+
+.long-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.long-choices button {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+}
+
+.long-choices button.is-on {
+  border-color: var(--violet);
+  color: var(--violet);
+}
+
+.long-field textarea,
+.long-story {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.long-field textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.long-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+html:has(#ask-dialog:not([hidden])) body.long-page {
+  overflow: visible;
+}
+
+.long-story {
+  min-height: 88px;
+  margin: 0;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+.long-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.long-note {
+  margin: 0 0 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.long-judgment p {
+  margin: 0 0 8px;
+  line-height: 1.6;
+}
+
+.long-judgment.is-entering {
+  animation: long-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.long-card.is-entering {
+  animation: long-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes long-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .long-judgment.is-entering,
+  .long-card.is-entering {
+    animation: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .long-layout { grid-template-columns: 1fr; }
+}

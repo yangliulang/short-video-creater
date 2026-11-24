@@ -13,9 +13,6 @@
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="image"></span>
         <h1>产品图</h1>
-        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-          <span class="page-tip-text">上传拍好的产品图，或只写产品名。点 AI 生成后做出主图和详情图。口播视频在确认时另选。详情图都会带花体字，产品名只随机落在一两张上，其余按产品特征写文案。</span>
-        </button>
       </div>
     </div>
 
@@ -104,32 +101,99 @@
           <h2 id="poster-confirm-title">生成店铺图</h2>
         </header>
         <div class="poster-confirm-body">
-          <p id="poster-confirm-copy"></p>
-          <label class="poster-video-choice">
-            <input id="poster-with-video" type="checkbox" />
-            <span>同时生成口播视频</span>
-          </label>
-          <div id="poster-locks" class="poster-locks" hidden>
-            <p class="poster-locks-tip">生成前可固定长相。产品本身从已上传参考图里框选不要变的部分；花盆和其他规格请单独上传。</p>
-            <div class="poster-lock-block">
-              <div class="poster-lock-head">
-                <p class="poster-lock-label">产品本身 <span>最多 2 块</span></p>
-                <button id="poster-lock-product-crop" class="ghost" type="button">从参考图框选</button>
+          <p id="poster-confirm-copy" class="poster-confirm-lead"></p>
+
+          <section class="poster-confirm-group" id="poster-confirm-options">
+            <header class="poster-confirm-group-head">
+              <h3>
+                <span>生成选项</span>
+                <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                  <span class="page-tip-text">口播视频和出图质量分开选，互不影响。</span>
+                </button>
+              </h3>
+            </header>
+            <div class="poster-confirm-group-body">
+              <label class="poster-confirm-field poster-video-choice">
+                <input id="poster-with-video" type="checkbox" />
+                <span>同时生成口播视频</span>
+              </label>
+              <div id="poster-seal-block" class="poster-seal-block">
+                <label class="poster-confirm-field poster-video-choice">
+                  <input id="poster-with-seal" type="checkbox" />
+                  <span>生成防盗卡</span>
+                  <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                    <span class="page-tip-text">勾选后先生成一张品牌卡，再随机摆进主图和详情图的桌面或植物旁，用来防盗图。</span>
+                  </button>
+                </label>
+                <div id="poster-seal-name-wrap" class="poster-confirm-field poster-seal-name" hidden>
+                  <div class="poster-confirm-field-label">
+                    <strong>卡片名称</strong>
+                  </div>
+                  <input id="poster-seal-name" type="text" maxlength="20" placeholder="例如：森氧绿植" autocomplete="off" />
+                </div>
               </div>
-              <div id="poster-lock-product" class="poster-video-ref-list"></div>
-            </div>
-            <div class="poster-lock-block">
-              <div class="poster-lock-head">
-                <p class="poster-lock-label">花盆 / 规格 <span>最多 2 张，单独上传</span></p>
-                <button id="poster-lock-pot-upload" class="ghost" type="button">上传规格图</button>
+              <div id="poster-quality" class="poster-confirm-field poster-quality">
+                <div class="poster-confirm-field-label">
+                  <strong>图片质量</strong>
+                  <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                    <span class="page-tip-text">Seedream 5.5 支持 1K / 1.5K / 2K。</span>
+                  </button>
+                </div>
+                <div id="poster-quality-choices" class="poster-quality-choices" role="group" aria-label="图片质量">
+                  <button type="button" data-quality="1K">1K</button>
+                  <button type="button" data-quality="1.5K">1.5K</button>
+                  <button type="button" data-quality="2K" class="is-chosen">2K</button>
+                </div>
               </div>
-              <div id="poster-lock-pot" class="poster-video-ref-list"></div>
             </div>
-          </div>
-          <div id="poster-video-refs" class="poster-video-refs" hidden>
-            <p class="poster-video-refs-tip">从主图里选 2～4 张当视频参考，不用产品原图。</p>
-            <div id="poster-video-ref-list" class="poster-video-ref-list"></div>
-          </div>
+          </section>
+
+          <section id="poster-locks" class="poster-confirm-group poster-locks" hidden>
+            <header class="poster-confirm-group-head">
+              <h3>
+                <span>固定产品和规格</span>
+                <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                  <span class="page-tip-text">产品可从参考图框选，最多 2 块，整轮长相按锁定来。规格选单张图里放几盆；主图和详情图都会按这个数量做排版。</span>
+                </button>
+              </h3>
+            </header>
+            <div class="poster-confirm-group-body">
+              <div class="poster-lock-block">
+                <div class="poster-lock-head">
+                  <button id="poster-lock-product-crop" class="ghost" type="button">框选产品</button>
+                </div>
+                <div id="poster-lock-product" class="poster-lock-list"></div>
+              </div>
+              <div class="poster-lock-block poster-units">
+                <div class="poster-confirm-field-label">
+                  <strong>规格</strong>
+                  <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                    <span class="page-tip-text">一张图里出现几盆。选 2 盆或 3 盆时，模型会按这个数量做组合排版。</span>
+                  </button>
+                </div>
+                <div id="poster-units-choices" class="poster-quality-choices" role="group" aria-label="规格">
+                  <button type="button" data-units="1">1 盆</button>
+                  <button type="button" data-units="2" class="is-chosen">2 盆</button>
+                  <button type="button" data-units="3">3 盆</button>
+                  <button type="button" data-units="4">4 盆</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="poster-video-refs" class="poster-confirm-group poster-video-refs" hidden>
+            <header class="poster-confirm-group-head">
+              <h3>
+                <span>视频参考图</span>
+                <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                  <span class="page-tip-text">从主图里选 2～4 张，不用产品原图。</span>
+                </button>
+              </h3>
+            </header>
+            <div class="poster-confirm-group-body">
+              <div id="poster-video-ref-list" class="poster-video-ref-list"></div>
+            </div>
+          </section>
         </div>
         <div class="poster-confirm-actions">
           <button id="poster-confirm-cancel" class="ghost" type="button">取消</button>

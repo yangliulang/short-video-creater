@@ -116,6 +116,25 @@ function createBoardLinks(options) {
       wires.append(drag.path)
     }
     placeActions()
+    syncWireHotAfterPaint()
+  }
+
+  const WIRE_LINGER_MS = 820
+  const WIRE_SWITCH_MS = 200
+  let wireLeaveTimer = 0
+  let wireSwitchTimer = 0
+  let wirePendingId = ""
+
+  function clearWireHoverTimers() {
+    if (wireLeaveTimer) {
+      window.clearTimeout(wireLeaveTimer)
+      wireLeaveTimer = 0
+    }
+    if (wireSwitchTimer) {
+      window.clearTimeout(wireSwitchTimer)
+      wireSwitchTimer = 0
+    }
+    wirePendingId = ""
   }
 
   function setWireHot(id) {
@@ -130,6 +149,53 @@ function createBoardLinks(options) {
       path.setAttribute("stroke-width", hot ? "3" : "1")
     }
     placeActions()
+  }
+
+  function holdWireHot() {
+    clearWireHoverTimers()
+  }
+
+  function requestWireHot(id) {
+    const next = String(id || "")
+    if (!next) {
+      if (wireSwitchTimer) {
+        window.clearTimeout(wireSwitchTimer)
+        wireSwitchTimer = 0
+        wirePendingId = ""
+      }
+      if (wireLeaveTimer) window.clearTimeout(wireLeaveTimer)
+      wireLeaveTimer = window.setTimeout(() => {
+        wireLeaveTimer = 0
+        clearWireHoverTimers()
+        setWireHot("")
+      }, WIRE_LINGER_MS)
+      return
+    }
+    if (wireLeaveTimer) {
+      window.clearTimeout(wireLeaveTimer)
+      wireLeaveTimer = 0
+    }
+    if (next === wireHotId) {
+      if (wireSwitchTimer) {
+        window.clearTimeout(wireSwitchTimer)
+        wireSwitchTimer = 0
+      }
+      wirePendingId = ""
+      return
+    }
+    if (wireHotId && wireHotId !== next) {
+      if (wirePendingId === next) return
+      if (wireSwitchTimer) window.clearTimeout(wireSwitchTimer)
+      wirePendingId = next
+      wireSwitchTimer = window.setTimeout(() => {
+        wireSwitchTimer = 0
+        wirePendingId = ""
+        setWireHot(next)
+      }, WIRE_SWITCH_MS)
+      return
+    }
+    clearWireHoverTimers()
+    setWireHot(next)
   }
 
   function paintCards() {
@@ -296,13 +362,39 @@ function createBoardLinks(options) {
     }
   }
 
+  let wirePointer = null
+
+  function noteWirePointer(event) {
+    if (!event) return
+    wirePointer = { x: event.clientX, y: event.clientY }
+  }
+
+  function wireUnderPointer() {
+    if (!wirePointer) return null
+    const hit = document.elementFromPoint(wirePointer.x, wirePointer.y)
+    const wire = hit && hit.closest && hit.closest(".board-link-wire")
+    if (!wire || !wire.dataset.linkId || wire.classList.contains("is-draft")) return null
+    return wire.dataset.linkId
+  }
+
+  function syncWireHotAfterPaint() {
+    if (destroyed || drag) return
+    const id = wireUnderPointer()
+    if (!id) return
+    if (id === wireHotId || wireHotId) holdWireHot()
+    else setWireHot(id)
+  }
+
   function onWireEnter(event) {
+    noteWirePointer(event)
     const wire = event.target.closest(".board-link-wire")
     if (!wire || !wire.dataset.linkId || wire.classList.contains("is-draft")) return
-    setWireHot(wire.dataset.linkId)
+    requestWireHot(wire.dataset.linkId)
   }
 
   function onWireLeave(event) {
+    if (event.target && event.target.isConnected === false) return
+    noteWirePointer(event)
     const next = event.relatedTarget
     if (next && (
       next.closest(".board-link-wire")
@@ -311,21 +403,29 @@ function createBoardLinks(options) {
       || next.closest(".board-link-merge")
       || next.closest(".board-link-port")
     )) return
-    setWireHot("")
+    if (wireUnderPointer()) {
+      holdWireHot()
+      return
+    }
+    requestWireHot("")
   }
 
-  function onActionsEnter() {
+  function onActionsEnter(event) {
+    noteWirePointer(event)
+    holdWireHot()
     if (wireHotId || activeId) placeActions()
   }
 
   function onActionsLeave(event) {
+    if (event.target && event.target.isConnected === false) return
+    noteWirePointer(event)
     const next = event.relatedTarget
     if (next && (
       next.closest(".board-link-wire")
       || next.closest(".board-link-actions")
       || next.closest(".board-link-port")
     )) return
-    if (!activeId) setWireHot("")
+    if (!activeId) requestWireHot("")
   }
 
   function onResize() {
@@ -334,12 +434,33 @@ function createBoardLinks(options) {
 
   board.addEventListener("pointerdown", onPointerDown)
   board.addEventListener("click", onClick)
+  board.addEventListener("pointermove", noteWirePointer, { passive: true })
   wires.addEventListener("pointerenter", onWireEnter, true)
   wires.addEventListener("pointerleave", onWireLeave, true)
   if (actions) {
     actions.addEventListener("pointerenter", onActionsEnter)
     actions.addEventListener("pointerleave", onActionsLeave)
   }
+  let layoutFrame = 0
+  const layoutWatch = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => {
+      if (destroyed || layoutFrame) return
+      layoutFrame = requestAnimationFrame(() => {
+        layoutFrame = 0
+        paintWires()
+      })
+    })
+    : null
+
+  function watchCards() {
+    if (!layoutWatch) return
+    for (const card of board.querySelectorAll(cardSelector)) {
+      if (card.dataset.wireWatch) continue
+      card.dataset.wireWatch = "1"
+      layoutWatch.observe(card)
+    }
+  }
+
   window.addEventListener("resize", onResize)
   board.addEventListener("scroll", onResize, true)
 
@@ -352,14 +473,19 @@ function createBoardLinks(options) {
         links = []
       }
       paintCards()
+      watchCards()
     },
     paint() {
       paintCards()
+      watchCards()
     },
     destroy() {
       destroyed = true
+      clearWireHoverTimers()
+      if (layoutWatch) layoutWatch.disconnect()
       board.removeEventListener("pointerdown", onPointerDown)
       board.removeEventListener("click", onClick)
+      board.removeEventListener("pointermove", noteWirePointer)
       wires.removeEventListener("pointerenter", onWireEnter, true)
       wires.removeEventListener("pointerleave", onWireLeave, true)
       if (actions) {

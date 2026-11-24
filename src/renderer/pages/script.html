@@ -14,9 +14,6 @@
         <div class="page-title-row">
           <span class="page-title-icon" data-icon="pencil"></span>
           <h1 id="title">片子</h1>
-          <button id="piece-tip" class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false" hidden>
-            <span class="page-tip-text">贴上链接，或把已经做好的片子拖进来。分析完就在这里改口播。首页的记录会用这个名字。</span>
-          </button>
         </div>
         <p id="summary"></p>
       </div>
@@ -137,11 +134,16 @@
           </div>
           <textarea id="whole-prompt" rows="14" spellcheck="false"></textarea>
           <div id="whole-film-versions" class="whole-film-versions" hidden></div>
+          <div id="whole-film-dirty" class="whole-film-dirty" hidden>
+            <p>这一版有改动，还没保存到当前类型。</p>
+            <button id="whole-film-dirty-save" data-icon="save" type="button">保存</button>
+          </div>
           <p id="whole-film-status" class="whole-film-status" hidden></p>
           <video id="whole-film-player" class="whole-film-player" hidden controls></video>
         </div>
         <div class="whole-film-actions">
-          <button id="whole-film-polish" class="ghost" data-icon="spark" type="button">优化提示词</button>
+          <button id="whole-film-polish" class="ghost" data-icon="spark" type="button"><span class="wait-label">优化提示词</span></button>
+          <button id="whole-film-save" class="ghost" data-icon="save" type="button">保存</button>
           <button id="whole-film-tasks" class="ghost" data-icon="list" type="button">跳转到生成项目</button>
           <button id="whole-film-go" data-icon="film" type="button"><span class="wait-label">生成视频</span></button>
         </div>

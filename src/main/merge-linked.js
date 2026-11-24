@@ -1,7 +1,6 @@
 const fs = require("fs")
 const path = require("path")
-const { app } = require("electron")
-const { resolveJob } = require("./files")
+const { resolveJob, libraryRoot } = require("./files")
 const { readTasks } = require("./film-tasks")
 const { posterPackDir } = require("./poster-board")
 
@@ -112,7 +111,7 @@ function mergeLinkedPair(film, poster) {
   if (!posterDir) throw new Error("找不到商品图项目。")
   const pack = posterPackDir(posterId)
   const title = jobTitle(posterDir, jobTitle(resolveJob(filmKey), "关联素材"))
-  const outRoot = path.join(app.getPath("userData"), "关联素材", title)
+  const outRoot = path.join(libraryRoot(), "关联素材", title)
   emptyDir(outRoot)
   const mainDir = path.join(outRoot, "主图")
   const detailDir = path.join(outRoot, "详情图")

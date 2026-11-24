@@ -1379,11 +1379,92 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 
 .poster-confirm-body {
   display: grid;
-  gap: 12px;
+  gap: 14px;
   align-content: start;
   min-height: 0;
   overflow: auto;
   padding: 14px 18px;
+}
+
+.poster-confirm-lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.poster-confirm-group {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--deep) 42%, var(--panel));
+}
+
+.poster-confirm-group[hidden] { display: none; }
+
+.poster-confirm-group-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.poster-confirm-group-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.poster-confirm-group-body {
+  display: grid;
+  gap: 12px;
+}
+
+.poster-confirm-field {
+  display: grid;
+  gap: 8px;
+}
+
+.poster-confirm-field-label,
+.poster-lock-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.poster-confirm-field-label strong,
+.poster-lock-label strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.poster-confirm-group .page-tip,
+.poster-confirm-field-label .page-tip,
+.poster-lock-label .page-tip {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.poster-confirm-group .page-tip .icon,
+.poster-confirm-field-label .page-tip .icon,
+.poster-lock-label .page-tip .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.poster-confirm-group:has(.page-tip.is-hot),
+.poster-confirm-card:has(.page-tip.is-hot) {
+  position: relative;
+  z-index: 5;
 }
 
 .poster-confirm-actions {
@@ -1402,13 +1483,6 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 
 .poster-locks[hidden] { display: none; }
 
-.poster-locks-tip,
-.poster-lock-label {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .poster-lock-block {
   display: grid;
   gap: 8px;
@@ -1417,11 +1491,12 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 .poster-lock-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 10px;
 }
 
 .poster-lock-head .ghost {
+  flex: none;
   min-height: 30px;
   padding: 0 10px;
   background: transparent;
@@ -1430,14 +1505,38 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
   font-size: 12px;
 }
 
-.poster-lock-label span {
-  color: color-mix(in srgb, var(--muted) 78%, transparent);
+.poster-lock-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 128px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--deep);
 }
 
-.poster-lock-empty {
-  margin: 0;
-  color: var(--muted);
+.poster-lock-list:has(.list-empty) {
+  grid-template-columns: 1fr;
+  align-items: stretch;
+}
+
+.poster-lock-list .list-empty {
+  min-height: 108px;
+  padding: 16px 12px;
+  gap: 10px;
+}
+
+.poster-lock-list .list-empty-mark .icon {
+  width: 36px;
+  height: 36px;
+}
+
+.poster-lock-list .list-empty p {
+  max-width: 18em;
   font-size: 12px;
+  line-height: 1.55;
+  white-space: normal;
 }
 
 .poster-lock-crop-stage {
@@ -1468,21 +1567,23 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 
 .poster-video-refs {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 
 .poster-video-refs[hidden] { display: none; }
-
-.poster-video-refs-tip {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-}
 
 .poster-video-ref-list {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
+}
+
+.poster-video-refs .poster-video-ref-list {
+  min-height: 96px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--deep);
 }
 
 .poster-video-ref {
@@ -1565,8 +1666,14 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 .poster-video-choice {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
   color: var(--text);
+  font-size: 13px;
 }
 
 .poster-video-choice input {
@@ -1574,6 +1681,96 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
   height: 16px;
   margin: 0;
   accent-color: var(--accent);
+}
+
+.poster-seal-block {
+  display: grid;
+  gap: 8px;
+}
+
+.poster-seal-block[hidden] { display: none; }
+
+.poster-seal-block .poster-video-choice {
+  flex-wrap: wrap;
+}
+
+.poster-seal-name {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panel) 88%, var(--accent) 12%);
+}
+
+.poster-seal-name[hidden] { display: none; }
+
+.poster-seal-name input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.poster-seal-name input::placeholder {
+  color: var(--muted);
+}
+
+.poster-seal-name input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.poster-units {
+  display: grid;
+  gap: 8px;
+}
+
+.poster-units .poster-confirm-field-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.poster-units .poster-confirm-field-label strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.poster-quality {
+  display: grid;
+  gap: 8px;
+}
+
+.poster-quality[hidden] { display: none; }
+
+.poster-quality-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.poster-quality-choices button {
+  min-width: 56px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.poster-quality-choices button.is-chosen,
+.poster-quality-choices button.is-chosen:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
 }
 
 .poster-confirm-actions .ghost {

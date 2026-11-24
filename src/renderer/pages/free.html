@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>自由创作</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="free.css" />
+  </head>
+  <body class="free-page">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="film"></span>
+        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频或生成图片。参考图可加可不加。确认费用之后才会生成，结果出现在这条对话里。</span></button></h1>
+      </div>
+    </div>
+
+    <div id="free-thread">
+      <div id="free-empty" class="list-empty">
+        <span class="list-empty-mark" data-icon="film"></span>
+        <p>还没有内容。在下面写下想要的画面，选视频或图片。可以加参考图，也可以只写一段话。</p>
+      </div>
+      <div id="free-log" hidden></div>
+    </div>
+
+    <form id="free-composer">
+      <div class="free-compose-top">
+        <div id="free-side" class="free-side">
+          <button id="free-add" class="free-upload" data-icon="image" type="button">图片</button>
+          <div id="free-pending" class="free-shots" hidden></div>
+        </div>
+        <textarea id="free-text" rows="2" placeholder="结合图片，写下想要的画面"></textarea>
+      </div>
+      <div class="free-compose-bar">
+        <div class="free-compose-tools">
+          <div id="free-kind-menu" class="free-menu">
+            <button id="free-kind" data-icon="image" type="button" aria-expanded="false" aria-haspopup="true"><span id="free-kind-label">图片生成</span><span class="free-chevron" data-icon="chevron"></span></button>
+            <div id="free-kind-pop" class="free-menu-pop" hidden>
+              <button type="button" data-kind="image">图片生成</button>
+              <button type="button" data-kind="video">视频生成</button>
+            </div>
+          </div>
+          <div id="free-spec-menu" class="free-menu">
+            <button id="free-spec" type="button" aria-expanded="false" aria-haspopup="true"><span id="free-spec-label" class="free-spec-label"><span data-part="a">9:16</span><span class="free-spec-split" aria-hidden="true"></span><span data-part="b">2K</span><span class="free-spec-split" aria-hidden="true"></span><span data-part="c">1张</span></span><span class="free-chevron" data-icon="chevron"></span></button>
+            <div id="free-spec-pop" class="free-menu-pop free-spec-pop" hidden>
+              <div class="free-spec-group">
+                <span>画面</span>
+                <div id="free-ratios" class="free-choices"></div>
+              </div>
+              <div id="free-tier-group" class="free-spec-group">
+                <span>尺寸</span>
+                <div id="free-tiers" class="free-choices"></div>
+              </div>
+              <div id="free-count-group" class="free-spec-group">
+                <span>张数</span>
+                <div id="free-counts" class="free-choices"></div>
+              </div>
+              <div id="free-length-group" class="free-spec-group" hidden>
+                <span>时长</span>
+                <div id="free-seconds" class="free-choices"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="free-compose-go">
+          <span id="free-cost">预计花费</span>
+          <button id="free-go" data-icon="upload" type="submit" aria-label="生成"><span class="wait-label">生成</span></button>
+        </div>
+      </div>
+    </form>
+
+    <div id="ask-dialog" class="name-dialog" hidden>
+      <form id="ask-form" class="name-dialog-card">
+        <strong id="ask-title"></strong>
+        <p id="ask-text"></p>
+        <div class="name-dialog-actions">
+          <button id="ask-cancel" class="ghost" type="button">先不生成</button>
+          <button id="ask-ok" type="submit">生成这一条</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="free-ref-menu" hidden>
+      <button id="free-ref-use" type="button">加入参考图</button>
+    </div>
+
+    <div id="free-view" hidden>
+      <button id="free-view-close" data-icon="close" type="button">关闭</button>
+      <figure class="free-view-sheet">
+        <img id="free-view-image" alt="" hidden>
+        <video id="free-view-video" controls playsinline hidden></video>
+        <figcaption id="free-view-caption"></figcaption>
+      </figure>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="../shell/name-dialog.js"></script>
+    <script src="../shell/wait-frame.js"></script>
+    <script src="free.js"></script>
+  </body>
+</html>

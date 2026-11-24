@@ -1,11 +1,15 @@
 const fs = require("fs")
 const path = require("path")
+const { execFileSync } = require("child_process")
 const { readSettings } = require("./settings-store")
 const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
-const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm } = require("./film-tasks")
+const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm, probeFilm, copyFilmRefs } = require("./film-tasks")
 const { burnSubtitles, speechLines, makePlayable, resolveLook } = require("./burn-subs")
 const { allowSource } = require("./protocol")
 const { trackRemote } = require("./remote-log")
+
+const FFMPEG = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
+const FFPROBE = "/opt/homebrew/bin/ffprobe"
 
 const TASK_URL = "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
 const FILM_MODEL = "doubao-seedance-2-5-260628"
@@ -17,11 +21,11 @@ const YUAN_PER_MILLION = { "480p": 70, "720p": 70, "1080p": 77 }
 const PIXELS = {
   "480p": {
     "16:9": [854, 480],
-    "4:3": [752, 560],
+    "4:3": [742, 556],
     "1:1": [640, 640],
-    "3:4": [560, 752],
+    "3:4": [556, 742],
     "9:16": [480, 854],
-    "21:9": [992, 432],
+    "21:9": [980, 420],
   },
   "720p": {
     "16:9": [1280, 720],
@@ -201,12 +205,23 @@ function delay(ms) {
 }
 
 async function waitFilm(id, key, onStatus) {
-  const deadline = Date.now() + 30 * 60 * 1000
-  while (Date.now() < deadline) {
-    const task = await arkJson(`${TASK_URL}/${encodeURIComponent(id)}`, key, {
-      method: "GET",
-      signal: AbortSignal.timeout(30000),
-    })
+  // 不设总超时：一直等到方舟返回成功，或明确失败/过期/取消。
+  while (true) {
+    let task
+    try {
+      task = await arkJson(`${TASK_URL}/${encodeURIComponent(id)}`, key, {
+        method: "GET",
+        signal: AbortSignal.timeout(60000),
+      })
+    } catch (error) {
+      const message = String(error && error.message || "")
+      if (/Key|开通|频繁/.test(message)) throw error
+      if (typeof onStatus === "function") {
+        onStatus({ phase: "running", label: "正在生成" })
+      }
+      await delay(8000)
+      continue
+    }
     const status = String(task && task.status || "")
     if (status === "succeeded") return task
     if (status === "failed" || status === "expired" || status === "cancelled") {
@@ -224,7 +239,6 @@ async function waitFilm(id, key, onStatus) {
     }
     await delay(8000)
   }
-  throw new Error("生成超过半小时还没好。任务还在方舟那边。")
 }
 
 function jobMeta(dir) {
@@ -376,24 +390,25 @@ async function confirmSubtitles(id, input, onStatus) {
     .map((line) => String(line || "").trim())
     .filter(Boolean)
     .slice(0, 40)
-  if (!lines.length) throw new Error("先留下要印上去的字。")
-  const look = resolveLook(input)
+  const withSubs = Boolean(String(input && input.look || "").trim())
+  if (withSubs && !lines.length) throw new Error("先留下要印上去的字。")
+  const look = withSubs ? resolveLook(input) : null
   const dir = resolveJob(task.jobId)
   if (!dir) throw new Error("找不到这次分析")
   savingFilms.add(task.id)
   updateFilmTask(task.id, {
     lines,
-    look: look.look,
-    preset: look.preset,
-    font: look.font.id,
-    color: look.color.id,
-    stroke: look.stroke.id,
-    shadow: Boolean(look.shadow),
-    depth: look.depth,
-    size: look.size.id,
+    look: look ? look.look : "",
+    preset: look ? look.preset : "",
+    font: look ? look.font.id : "",
+    color: look ? look.color.id : "",
+    stroke: look ? look.stroke.id : "",
+    shadow: look ? Boolean(look.shadow) : false,
+    depth: look ? look.depth : 4,
+    size: look ? look.size.id : "",
     status: "subtitling",
     phase: "subs",
-    label: "正在合成字幕",
+    label: withSubs ? "正在合成字幕" : "正在合成成片",
   })
   const report = (status) => {
     if (typeof onStatus === "function") onStatus({ id: task.id, ...status })
@@ -411,23 +426,26 @@ async function confirmSubtitles(id, input, onStatus) {
       source: task.plain,
       dest,
       lines,
-      look: look.look,
-      preset: look.preset,
-      font: look.font.id,
-      color: look.color.id,
-      stroke: look.stroke.id,
-      shadow: Boolean(look.shadow),
-      depth: look.depth,
-      size: look.size.id,
+      look: look ? look.look : "",
+      preset: look ? look.preset : "",
+      font: look ? look.font.id : "",
+      color: look ? look.color.id : "",
+      stroke: look ? look.stroke.id : "",
+      shadow: look ? Boolean(look.shadow) : false,
+      depth: look ? look.depth : 4,
+      size: look ? look.size.id : "",
       onProgress: report,
     })
     if (poster) require("./poster-board").dropPosterFilmCopy(dir, task.video)
     else publishFinishedFilm(dest, task)
+    const shape = probeFilm(dest)
     return presentTask(updateFilmTask(task.id, {
       status: "succeeded",
       phase: "done",
       label: "生成好了",
       video: dest,
+      resolution: shape.resolution || task.resolution || "720p",
+      duration: shape.duration || task.duration,
     }))
   } catch (error) {
     updateFilmTask(task.id, {
@@ -487,6 +505,9 @@ async function generateFilm(id, input, onStatus) {
   const ratio = filmRatio(input && input.ratio)
   const seconds = filmSeconds(input && input.duration)
   const resolution = filmResolution(input && input.resolution)
+  const refs = filmRefs(input)
+  const givenSeed = String(input && input.seedPath || "").trim()
+  const seedPath = givenSeed || String((refs.find((ref) => ref && ref.type === "job" && ref.path && !String(ref.path).includes("refs/tail-")) || {}).path || "")
   const localId = beginFilmTask({
     jobId: id,
     name: String(input && input.name || "").trim() || meta.name,
@@ -495,9 +516,12 @@ async function generateFilm(id, input, onStatus) {
     source: meta.source,
     duration: seconds,
     resolution,
+    ratio,
+    refs,
+    seedPath,
+    parentId: String(input && input.parentId || "").trim(),
   })
   try {
-    const refs = filmRefs(input)
     const imageRefs = refs.filter((ref) => !ref || ref.type !== "voice")
     const voiceRefs = refs.filter((ref) => ref && ref.type === "voice")
     const images = imageRefs.map((ref) => filmImage(dir, ref))
@@ -539,10 +563,10 @@ async function generateFilm(id, input, onStatus) {
     if (images.length || audios.length) request.omni_reference_task_type = "reference"
     const packed = JSON.stringify(request)
     if (packed.length > 60 * 1024 * 1024) throw new Error("参考图太大了。少 @ 几张再生成。")
+    // 提交不设超时：多张参考图上传可能很久，一直等到方舟返回任务号。
     const created = await arkJson(TASK_URL, key, {
       method: "POST",
       body: packed,
-      signal: AbortSignal.timeout(60000),
     })
     const taskId = created && created.id
     if (!taskId) throw new Error("视频没有生成。可以再试一次。")

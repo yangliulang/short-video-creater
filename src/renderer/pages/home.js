@@ -38,6 +38,24 @@ document.querySelector("#open-watch").addEventListener("click", () => {
   location.assign(pageHref("watch"))
 })
 
+document.querySelector("#open-long").addEventListener("click", async () => {
+  const button = document.querySelector("#open-long")
+  const name = await askProjectName()
+  if (!name) return
+  button.disabled = true
+  try {
+    const created = await window.pianxi.createLong(name)
+    location.assign(pageHref("long", { job: created.id }))
+  } catch (error) {
+    button.disabled = false
+    showToast(error.message || "没有建起来。")
+  }
+})
+
+document.querySelector("#open-free").addEventListener("click", () => {
+  location.assign(pageHref("free"))
+})
+
 document.querySelector("#open-posters").addEventListener("click", async () => {
   try {
     await window.pianxi.beginPoster()

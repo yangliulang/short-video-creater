@@ -21,6 +21,38 @@ let taskLinks = []
 let linkDrag = null
 let activeLinkId = ""
 let wireHotId = ""
+let wireLayoutFrame = 0
+let wireMotionFrame = 0
+const wireLayoutWatch = typeof ResizeObserver === "function"
+  ? new ResizeObserver(() => {
+    if (wireLayoutFrame) return
+    wireLayoutFrame = requestAnimationFrame(() => {
+      wireLayoutFrame = 0
+      paintLinkWires()
+    })
+  })
+  : null
+
+function watchGroupLayout(group) {
+  if (!wireLayoutWatch || !group || group.dataset.wireWatch) return
+  group.dataset.wireWatch = "1"
+  wireLayoutWatch.observe(group)
+}
+
+function trackWireMotion(ms = 320) {
+  if (motionReduced()) {
+    paintLinkWires()
+    return
+  }
+  const until = performance.now() + ms
+  if (wireMotionFrame) cancelAnimationFrame(wireMotionFrame)
+  const tick = (now) => {
+    paintLinkWires()
+    if (now < until) wireMotionFrame = requestAnimationFrame(tick)
+    else wireMotionFrame = 0
+  }
+  wireMotionFrame = requestAnimationFrame(tick)
+}
 
 function statusClass(status) {
   if (status === "succeeded") return "is-done"
@@ -54,16 +86,22 @@ function taskCard() {
       </div>
     </div>
     <div class="film-task-media">
-      <button class="film-task-clip" data-kind="plain" type="button" aria-label="预览无字幕" hidden>
-        <video muted playsinline preload="metadata" tabindex="-1"></video>
-        <span>无字幕</span>
-      </button>
+      <div class="film-task-plain" hidden>
+        <button class="film-task-clip" data-kind="plain" type="button" aria-label="预览无字幕">
+          <video muted playsinline preload="metadata" tabindex="-1"></video>
+          <span>无字幕</span>
+        </button>
+        <button class="film-task-edit" type="button">继续编辑</button>
+        <button class="film-task-continue" type="button">接着创作</button>
+      </div>
       <div class="film-task-shot" hidden>
         <button class="film-task-clip" data-kind="video" type="button" aria-label="预览成片">
           <video muted playsinline preload="metadata" tabindex="-1"></video>
           <span>有字幕</span>
         </button>
         <button class="film-task-resub" type="button">字幕合成</button>
+        <button class="film-task-edit" type="button">继续编辑</button>
+        <button class="film-task-continue" type="button" hidden>接着创作</button>
       </div>
     </div>
   `
@@ -72,7 +110,7 @@ function taskCard() {
 
 function expectGenerateSeconds(task) {
   const seconds = [5, 10, 15, 20, 25, 30].includes(Number(task.duration)) ? Number(task.duration) : 15
-  const perSecond = task.resolution === "1080p" ? 16 : task.resolution === "480p" ? 8 : 12
+  const perSecond = task.resolution === "1080p" ? 16 : 12
   return Math.max(40, seconds * perSecond)
 }
 
@@ -220,6 +258,7 @@ function groupShell() {
       <div class="task-group-actions">
         <button class="task-group-toggle" data-icon="chevron" type="button" aria-expanded="false"><span>展开</span></button>
         <button class="task-group-films" data-icon="folder" type="button">打开文件夹</button>
+        <button class="task-group-merge" data-icon="film" type="button"><span>合并原片</span></button>
         <button class="task-group-subs" data-icon="pencil" type="button" hidden>合成字幕</button>
         <button class="task-group-clear" data-icon="trash" type="button">删除</button>
       </div>
@@ -245,20 +284,24 @@ function setGroupFold(group, folded, animate) {
   if (!animate || motionReduced()) {
     group.classList.toggle("is-folded", folded)
     group.classList.remove("is-opening", "is-closing")
+    paintLinkWires()
     return
   }
   if (opening) {
     group.classList.remove("is-folded", "is-closing")
     group.classList.add("is-opening")
+    trackWireMotion(360)
     window.setTimeout(() => group.classList.remove("is-opening"), 320)
     return
   }
   if (!folded || group.classList.contains("is-closing")) return
   group.classList.add("is-closing")
   group.classList.remove("is-opening")
+  trackWireMotion(340)
   window.setTimeout(() => {
     group.classList.add("is-folded")
     group.classList.remove("is-closing")
+    paintLinkWires()
   }, 280)
 }
 
@@ -342,7 +385,10 @@ function fillCard(card, task, enter) {
   lines[1].textContent = preview[1] || ""
   lines[0].hidden = !preview[0]
   lines[1].hidden = !preview[1]
-  paintClip(card.querySelector('[data-kind="plain"]'), task.plainUrl, "无字幕")
+  const plain = card.querySelector('[data-kind="plain"]')
+  paintClip(plain, task.plainUrl, "无字幕")
+  const plainWrap = plain && plain.closest(".film-task-plain")
+  if (plainWrap) plainWrap.hidden = plain.hidden
   const finished = card.querySelector('[data-kind="video"]')
   paintClip(finished, task.videoUrl, task.plainUrl ? "有字幕" : "成片")
   const shot = finished.closest(".film-task-shot")
@@ -350,7 +396,12 @@ function fillCard(card, task, enter) {
     shot.hidden = finished.hidden
     const resub = shot.querySelector(".film-task-resub")
     if (resub) resub.hidden = !task.plainUrl
+    const again = shot.querySelector(".film-task-continue")
+    if (again) again.hidden = Boolean(task.plainUrl) || finished.hidden
   }
+  card.querySelectorAll(".film-task-edit").forEach((button) => {
+    button.hidden = !task.jobId
+  })
   paintStages(card, task)
   paintProgress(card, task, Date.now())
   if (burnMeters.has(task.id)) paintBurnMeter(task.id, burnMeters.get(task.id))
@@ -419,7 +470,10 @@ function placeGroups(listNode, emptyNode, groups) {
   listNode.hidden = groups.length === 0
   const keys = new Set(groups.map((group) => group.key))
   for (const group of [...listNode.children]) {
-    if (!keys.has(group.dataset.group)) group.remove()
+    if (!keys.has(group.dataset.group)) {
+      if (wireLayoutWatch && group.dataset.wireWatch) wireLayoutWatch.unobserve(group)
+      group.remove()
+    }
   }
   groups.forEach((bundle, index) => {
     let group = listNode.querySelector(`[data-group="${CSS.escape(bundle.key)}"]`)
@@ -431,6 +485,7 @@ function placeGroups(listNode, emptyNode, groups) {
       paintGroupSubs(group, [])
     }
     if (bundle.poster) dressPoster(group, bundle.poster, bundle.tasks.length)
+    watchGroupLayout(group)
     const current = listNode.children[index]
     if (current !== group) listNode.insertBefore(group, current || null)
   })
@@ -488,6 +543,8 @@ function dressPoster(group, job, count) {
     after.insertAdjacentElement("afterend", edit)
     if (typeof mountIcons === "function") mountIcons(edit)
   }
+  const merge = group.querySelector(".task-group-merge")
+  if (merge) merge.hidden = true
   const toggle = group.querySelector(".task-group-toggle")
   toggle.hidden = count === 0
   if (!count) group.classList.add("is-folded")
@@ -553,6 +610,47 @@ function actionLinkId() {
   return activeLinkId || wireHotId
 }
 
+const WIRE_LINGER_MS = 820
+const WIRE_SWITCH_MS = 200
+let wireLeaveTimer = 0
+let wireSwitchTimer = 0
+let wirePendingId = ""
+let wirePointer = null
+
+function clearWireHoverTimers() {
+  if (wireLeaveTimer) {
+    window.clearTimeout(wireLeaveTimer)
+    wireLeaveTimer = 0
+  }
+  if (wireSwitchTimer) {
+    window.clearTimeout(wireSwitchTimer)
+    wireSwitchTimer = 0
+  }
+  wirePendingId = ""
+}
+
+function noteWirePointer(event) {
+  if (!event) return
+  wirePointer = { x: event.clientX, y: event.clientY }
+}
+
+function wireUnderPointer() {
+  if (!wirePointer) return null
+  const hit = document.elementFromPoint(wirePointer.x, wirePointer.y)
+  const wire = hit && hit.closest && hit.closest(".task-link-wire")
+  if (!wire || !wire.dataset.linkId || wire.classList.contains("is-draft")) return null
+  return wire.dataset.linkId
+}
+
+function syncWireHotAfterPaint() {
+  if (linkDrag) return
+  const id = wireUnderPointer()
+  if (!id) return
+  if (id === wireHotId) holdWireHot()
+  else if (!wireHotId) setWireHot(id)
+  else holdWireHot()
+}
+
 function setWireHot(id) {
   wireHotId = id || ""
   for (const group of taskBoard.querySelectorAll(".task-group")) {
@@ -567,6 +665,53 @@ function setWireHot(id) {
     }
   }
   placeLinkActions()
+}
+
+function holdWireHot() {
+  clearWireHoverTimers()
+}
+
+function requestWireHot(id) {
+  const next = String(id || "")
+  if (!next) {
+    if (wireSwitchTimer) {
+      window.clearTimeout(wireSwitchTimer)
+      wireSwitchTimer = 0
+      wirePendingId = ""
+    }
+    if (wireLeaveTimer) window.clearTimeout(wireLeaveTimer)
+    wireLeaveTimer = window.setTimeout(() => {
+      wireLeaveTimer = 0
+      clearWireHoverTimers()
+      setWireHot("")
+    }, WIRE_LINGER_MS)
+    return
+  }
+  if (wireLeaveTimer) {
+    window.clearTimeout(wireLeaveTimer)
+    wireLeaveTimer = 0
+  }
+  if (next === wireHotId) {
+    if (wireSwitchTimer) {
+      window.clearTimeout(wireSwitchTimer)
+      wireSwitchTimer = 0
+    }
+    wirePendingId = ""
+    return
+  }
+  if (wireHotId && wireHotId !== next) {
+    if (wirePendingId === next) return
+    if (wireSwitchTimer) window.clearTimeout(wireSwitchTimer)
+    wirePendingId = next
+    wireSwitchTimer = window.setTimeout(() => {
+      wireSwitchTimer = 0
+      wirePendingId = ""
+      setWireHot(next)
+    }, WIRE_SWITCH_MS)
+    return
+  }
+  clearWireHoverTimers()
+  setWireHot(next)
 }
 
 function paintGroupLinks() {
@@ -633,6 +778,7 @@ function paintLinkWires() {
     taskLinkWires.append(linkDrag.path)
   }
   placeLinkActions()
+  syncWireHotAfterPaint()
 }
 
 function placeLinkActions() {
@@ -764,7 +910,8 @@ async function cutActiveLink() {
   try {
     taskLinks = await window.pianxi.unlinkTaskPair({ id })
     activeLinkId = ""
-    wireHotId = ""
+    clearWireHoverTimers()
+    setWireHot("")
     paintGroupLinks()
     showToast("关联已经裁断。")
   } catch (error) {
@@ -916,7 +1063,7 @@ function askDrop(anchor, message, run, confirmText) {
   const go = document.createElement("button")
   go.type = "button"
   go.className = "danger"
-  go.textContent = confirmText || "删掉"
+  go.textContent = confirmText || "删除"
   go.addEventListener("click", () => {
     closeConfirm()
     run()
@@ -985,12 +1132,16 @@ taskLinkCut?.addEventListener("click", (event) => {
   event.stopPropagation()
   cutActiveLink()
 })
+taskBoard?.addEventListener("pointermove", noteWirePointer, { passive: true })
 taskLinkWires?.addEventListener("pointerenter", (event) => {
+  noteWirePointer(event)
   const wire = event.target.closest(".task-link-wire")
   if (!wire || !wire.dataset.linkId || wire.classList.contains("is-draft")) return
-  setWireHot(wire.dataset.linkId)
+  requestWireHot(wire.dataset.linkId)
 }, true)
 taskLinkWires?.addEventListener("pointerleave", (event) => {
+  if (event.target && event.target.isConnected === false) return
+  noteWirePointer(event)
   const next = event.relatedTarget
   if (next && (
     next.closest(".task-link-wire")
@@ -999,16 +1150,26 @@ taskLinkWires?.addEventListener("pointerleave", (event) => {
     || next.closest("#task-link-merge")
     || next.closest(".task-link-port")
   )) return
-  setWireHot("")
+  if (wireUnderPointer()) {
+    holdWireHot()
+    return
+  }
+  requestWireHot("")
 }, true)
+taskLinkActions?.addEventListener("pointerenter", (event) => {
+  noteWirePointer(event)
+  holdWireHot()
+})
 taskLinkActions?.addEventListener("pointerleave", (event) => {
+  if (event.target && event.target.isConnected === false) return
+  noteWirePointer(event)
   const next = event.relatedTarget
   if (next && (
     next.closest(".task-link-wire")
     || next.closest("#task-link-actions")
     || next.closest(".task-link-port")
   )) return
-  if (!activeLinkId) setWireHot("")
+  if (!activeLinkId) requestWireHot("")
 })
 window.addEventListener("resize", () => paintLinkWires())
 taskBoard.addEventListener("scroll", () => paintLinkWires(), true)
@@ -1025,7 +1186,7 @@ taskBoard.addEventListener("click", (event) => {
         ? `删掉「${name}」在任务列表里的记录？删掉之后，这里就看不到这个商品图和它的 ${count} 条带货视频了。商品图和已经生成的片子还留着。`
         : `删掉「${name}」在任务列表里的记录？删掉之后，这里就看不到这个商品图了。商品图还留着。`)
       : `删掉「${name}」里的全部成片任务？删掉之后，任务列表里就看不到这一组了。已经生成的片子还留着。`
-    askDrop(clear, message, () => dropGroup(group), poster ? "删除这个商品图" : "删除这组成片")
+    askDrop(clear, message, () => dropGroup(group), "删除")
     return
   }
   const drop = event.target.closest(".film-task-drop")
@@ -1080,6 +1241,26 @@ taskBoard.addEventListener("click", (event) => {
     })
     return
   }
+  const merge = event.target.closest(".task-group-merge")
+  if (merge) {
+    const group = merge.closest(".task-group")
+    if (!group || group.dataset.poster || merge.disabled) return
+    const label = merge.querySelector("span")
+    merge.disabled = true
+    if (label) label.textContent = "正在合并"
+    showToast("正在把已生成的原片合成一条。")
+    window.pianxi.mergeGroupFilms(group.dataset.group).then((result) => {
+      const count = result && result.count ? result.count : 0
+      showToast(count ? `已经把 ${count} 段原片合成一条，放在这个项目的文件夹里。` : "已经合成，放在这个项目的文件夹里。")
+    }).catch((error) => {
+      const message = String(error && error.message || "").replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, "")
+      showToast(message || "原片没有合成。可以再试一次。")
+    }).finally(() => {
+      merge.disabled = false
+      if (label) label.textContent = "合并原片"
+    })
+    return
+  }
   const films = event.target.closest(".task-group-films")
   if (films) {
     const group = films.closest(".task-group")
@@ -1108,6 +1289,38 @@ taskBoard.addEventListener("click", (event) => {
       return
     }
     openReview(ready[0], ready)
+    return
+  }
+  const resume = event.target.closest(".film-task-edit")
+  if (resume) {
+    const card = resume.closest(".film-task")
+    const task = card && tasksById.get(card.dataset.id)
+    if (!task || !task.jobId || resume.disabled) return
+    resume.disabled = true
+    showToast("正在打开这条视频的创作。")
+    window.pianxi.editFilm(task.id).then((pack) => {
+      if (!pack || !pack.jobId) throw new Error("没有打开。可以再试一次。")
+      location.assign(pageHref("script", { job: pack.jobId, edit: pack.taskId }))
+    }).catch((error) => {
+      resume.disabled = false
+      showToast(error && error.message ? error.message : "没有打开。可以再试一次。")
+    })
+    return
+  }
+  const again = event.target.closest(".film-task-continue")
+  if (again) {
+    const card = again.closest(".film-task")
+    const task = card && tasksById.get(card.dataset.id)
+    if (!task || again.disabled) return
+    again.disabled = true
+    showToast("正在带上产品图、场景图和最后一帧。")
+    window.pianxi.continueFilm(task.id).then((pack) => {
+      if (!pack || !pack.jobId) throw new Error("没有带过去。可以再试一次。")
+      location.assign(pageHref("script", { job: pack.jobId, continue: pack.taskId }))
+    }).catch((error) => {
+      again.disabled = false
+      showToast(error && error.message ? error.message : "没有带过去。可以再试一次。")
+    })
     return
   }
   const resub = event.target.closest(".film-task-resub")
@@ -1161,6 +1374,7 @@ const subReviewRead = document.querySelector("#sub-review-read")
 const subReviewOptions = document.querySelector("#sub-review-options")
 const subReviewLooks = document.querySelector("#sub-review-looks")
 const subReviewSample = document.querySelector("#sub-review-sample")
+const subReviewCredit = document.querySelector("#sub-review-credit")
 const subReviewNote = document.querySelector("#sub-review-note")
 const subReviewStrip = document.querySelector("#sub-review-strip")
 const subReviewBurn = document.querySelector("#sub-review-burn")
@@ -1275,7 +1489,8 @@ function holdReviewFrame() {
 
 function currentLook() {
   const looks = reviewCatalog && reviewCatalog.looks || []
-  return looks.find((item) => item.id === reviewLook) || looks[0] || null
+  if (!reviewLook) return null
+  return looks.find((item) => item.id === reviewLook) || null
 }
 
 function inkColors() {
@@ -1376,7 +1591,7 @@ function paintLookTune(card, look) {
 
 function paintReviewChoices() {
   const looks = reviewCatalog && reviewCatalog.looks || []
-  if (!looks.some((item) => item.id === reviewLook) && looks[0]) reviewLook = looks[0].id
+  if (reviewLook && !looks.some((item) => item.id === reviewLook)) reviewLook = ""
   subReviewLooks.replaceChildren()
   looks.forEach((look) => {
     const card = document.createElement("div")
@@ -1479,10 +1694,16 @@ function paintReviewChoices() {
 
 function paintReviewSample(replay) {
   const look = currentLook()
+  subReviewSample.replaceChildren()
+  if (!look) {
+    subReviewSample.className = "sub-review-caption is-off"
+    subReviewSample.style.fontFamily = ""
+    subReviewSample.style.textShadow = "none"
+    return
+  }
   const tune = tuneFor(look)
   const line = reviewLines()[0] || "字幕样子"
-  subReviewSample.replaceChildren()
-  const parts = look && look.emphasize ? line.split(/(【[^】]+】)/g) : [line.replace(/【([^】]+)】/g, "$1")]
+  const parts = look.emphasize ? line.split(/(【[^】]+】)/g) : [line.replace(/【([^】]+)】/g, "$1")]
   parts.filter(Boolean).forEach((part) => {
     const keyword = part.match(/^【([^】]+)】$/)
     const span = document.createElement("span")
@@ -1493,7 +1714,6 @@ function paintReviewSample(replay) {
     }
     subReviewSample.append(span)
   })
-  if (!look) return
   subReviewSample.style.fontFamily = `"${look.face}", sans-serif`
   subReviewSample.style.setProperty("--sub-ink", tune.css)
   subReviewSample.style.fontSize = look.size === "l" ? "20px" : look.size === "s" ? "15px" : "17px"
@@ -1509,9 +1729,6 @@ function paintReviewSample(replay) {
   }
   subReviewSample.style.textShadow = marks.length ? marks.join(", ") : "none"
   subReviewSample.className = "sub-review-caption"
-  if (!replay) return
-  void subReviewSample.offsetWidth
-  subReviewSample.classList.add("is-playing", `is-${look.motion}`)
 }
 
 async function openReview(task, batchTasks) {
@@ -1525,6 +1742,10 @@ async function openReview(task, batchTasks) {
   if (!reviewCatalog) {
     try { reviewCatalog = await window.pianxi.subtitlePresets() } catch { reviewCatalog = null }
     mountReviewFonts(reviewCatalog && reviewCatalog.looks)
+  }
+  if (subReviewCredit) {
+    const credit = String(reviewCatalog && reviewCatalog.credit || "").trim()
+    if (credit) subReviewCredit.textContent = credit
   }
   subReviewFields.replaceChildren()
   const lines = taskLines(task)
@@ -1550,7 +1771,6 @@ async function openReview(task, batchTasks) {
   subReviewEmpty.hidden = !empty
   subReviewStrip.disabled = batchMode || empty
   subReviewStrip.hidden = batchMode
-  subReviewBurn.disabled = empty || (batchMode && !batchReviewIds.length)
   subReviewBurn.textContent = batchMode ? `确认合成这 ${batchReviewIds.length} 条` : "确认合成"
   if (subReviewTitle) {
     const label = subReviewTitle.querySelector("span") || subReviewTitle
@@ -1559,10 +1779,11 @@ async function openReview(task, batchTasks) {
   }
   if (subReviewNote) {
     subReviewNote.textContent = batchMode
-      ? "选一套统一预设。鼠标停在预设上，可以改颜色、描边和阴影。确认后，这几条会一起合成。"
-      : "选一套预设。鼠标停在预设上，可以改颜色、描边和阴影。有阴影时可以拉远近，画面会跟着变。确认后才合成。"
+      ? "可选一套统一预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。确认后，这几条会一起合成。"
+      : "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
   }
   paintReviewChoices()
+  syncReviewBurn()
   subReviewVideo.pause()
   subReviewVideo.onloadeddata = holdReviewFrame
   subReviewVideo.src = task.plainUrl || ""
@@ -1584,7 +1805,7 @@ function closeReview() {
   subReviewStrip.hidden = false
   subReviewBurn.textContent = "确认合成"
   if (subReviewNote) {
-    subReviewNote.textContent = "选一套预设。鼠标停在预设上，可以改颜色、描边和阴影。有阴影时可以拉远近，画面会跟着变。确认后才合成。"
+    subReviewNote.textContent = "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
   }
 }
 
@@ -1627,15 +1848,16 @@ async function burnReview() {
   const ids = batchReviewIds.length > 1 ? [...batchReviewIds] : [reviewId]
   if (ids.some((id) => burningIds.has(id))) return
   const look = reviewLook
+  const withSubs = Boolean(look)
   const tune = tuneFor(currentLook())
   const batch = ids.length > 1
   const queue = ids.map((id) => {
     const task = tasksById.get(id)
     const lines = batch ? taskLines(task) : (id === reviewId ? reviewLines() : taskLines(task))
     return { id, lines }
-  }).filter((item) => item.lines.length)
+  }).filter((item) => withSubs ? item.lines.length : true)
   if (!queue.length) {
-    showToast("先留下要印上去的字。")
+    showToast(withSubs ? "先留下要印上去的字。" : "没有可合成的原片。")
     return
   }
   closeReview()
@@ -1653,8 +1875,13 @@ async function burnReview() {
     reviewBusy = false
   }
   if (!done) return
-  if (done === queue.length) showToast(queue.length > 1 ? `这 ${done} 条字幕都已经印上。` : "字幕已经印上。")
-  else showToast(`已印上 ${done} 条，还有 ${queue.length - done} 条没有成。`)
+  if (done === queue.length) {
+    showToast(queue.length > 1
+      ? (withSubs ? `这 ${done} 条字幕都已经印上。` : `这 ${done} 条都已经合成好了。`)
+      : (withSubs ? "字幕已经印上。" : "已经合成好了，只留了底部提示。"))
+  } else {
+    showToast(`已合成 ${done} 条，还有 ${queue.length - done} 条没有成。`)
+  }
 }
 
 document.querySelector("#sub-review-close").addEventListener("click", closeReview)
@@ -1668,12 +1895,20 @@ subReviewStrip.addEventListener("click", () => {
 })
 subReviewFields.addEventListener("input", paintReviewSample)
 subReviewBurn.addEventListener("click", burnReview)
+function syncReviewBurn() {
+  const batchMode = batchReviewIds.length > 1
+  const empty = !batchMode && reviewLines().length === 0
+  const withSubs = Boolean(reviewLook)
+  subReviewBurn.disabled = batchMode ? !batchReviewIds.length : (withSubs && empty)
+}
+
 function chooseLook(id, replay = true) {
   const looks = reviewCatalog && reviewCatalog.looks || []
   if (!looks.some((item) => item.id === id)) return
-  reviewLook = id
-  for (const item of subReviewLooks.querySelectorAll(".sub-look")) item.classList.toggle("is-chosen", item.dataset.id === id)
+  reviewLook = reviewLook === id ? "" : id
+  for (const item of subReviewLooks.querySelectorAll(".sub-look")) item.classList.toggle("is-chosen", item.dataset.id === reviewLook)
   paintReviewSample(replay)
+  syncReviewBurn()
 }
 
 subReviewLooks.addEventListener("pointerdown", (event) => {

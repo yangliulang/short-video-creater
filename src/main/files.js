@@ -2,6 +2,15 @@ const fs = require("fs")
 const path = require("path")
 const { app } = require("electron")
 
+function libraryRoot() {
+  try {
+    const { readSettings, resolveLibraryRoot } = require("./settings-store")
+    return resolveLibraryRoot(readSettings().libraryPath)
+  } catch {
+    return app.getPath("userData")
+  }
+}
+
 function jobsRoot() {
   return path.join(app.getPath("userData"), "jobs")
 }
@@ -32,4 +41,4 @@ function presentImage(dir, rel) {
   return { path: path.relative(dir, abs).split(path.sep).join("/"), url: frameUrl(abs) }
 }
 
-module.exports = { jobsRoot, frameUrl, resolveJob, fileInside, presentImage }
+module.exports = { libraryRoot, jobsRoot, frameUrl, resolveJob, fileInside, presentImage }

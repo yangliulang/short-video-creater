@@ -301,6 +301,14 @@ allNode.addEventListener("click", () => {
   chooseDay(selected)
 })
 
+document.querySelector("#bill-recharge")?.addEventListener("click", async () => {
+  try {
+    await window.pianxi.openBillRecharge()
+  } catch (error) {
+    showToast(error && error.message ? error.message : "没有打开充值页。")
+  }
+})
+
 async function load() {
   try {
     render(await window.pianxi.listBills())

@@ -32,6 +32,9 @@ const shopPhone = document.querySelector(".poster-shop-phone")
 const shopScreen = document.querySelector("#poster-shop-screen")
 const confirmLayer = document.querySelector("#poster-confirm")
 const confirmCopy = document.querySelector("#poster-confirm-copy")
+const qualityBox = document.querySelector("#poster-quality")
+const qualityChoices = document.querySelector("#poster-quality-choices")
+const unitsChoices = document.querySelector("#poster-units-choices")
 const dropLayer = document.querySelector("#poster-drop")
 const rewriteLayer = document.querySelector("#poster-rewrite")
 const rewriteTitle = document.querySelector("#poster-rewrite-title")
@@ -48,6 +51,41 @@ let board = null
 let firstPaint = true
 let known = new Set()
 let busy = false
+let confirmQuality = "2K"
+let confirmUnits = 2
+
+function posterQuality(value) {
+  return value === "1K" || value === "1.5K" || value === "2K" ? value : "2K"
+}
+
+function posterUnits(value) {
+  const n = Math.round(Number(value) || 0)
+  return n >= 1 && n <= 4 ? n : 2
+}
+
+function selectedQuality() {
+  return posterQuality(confirmQuality || (board && board.quality) || "2K")
+}
+
+function selectedUnits() {
+  return posterUnits(Number.isFinite(confirmUnits) ? confirmUnits : ((board && board.units) || 2))
+}
+
+function paintQualityChoices() {
+  if (!qualityChoices) return
+  const chosen = selectedQuality()
+  for (const button of qualityChoices.querySelectorAll("button[data-quality]")) {
+    button.classList.toggle("is-chosen", button.dataset.quality === chosen)
+  }
+}
+
+function paintUnitsChoices() {
+  if (!unitsChoices) return
+  const chosen = String(selectedUnits())
+  for (const button of unitsChoices.querySelectorAll("button[data-units]")) {
+    button.classList.toggle("is-chosen", button.dataset.units === chosen)
+  }
+}
 let saveTimer = 0
 let videoTimer = 0
 let dropPath = ""
@@ -932,15 +970,16 @@ function lockPaths(kind) {
 
 function paintLockThumbs(node, kind, items) {
   if (!node) return
-  node.replaceChildren()
   const list = Array.isArray(items) ? items : []
   if (!list.length) {
-    const empty = document.createElement("p")
-    empty.className = "poster-lock-empty"
-    empty.textContent = kind === "pot" ? "还没有上传花盆或规格图。" : "还没有框选要固定的产品部分。"
-    node.append(empty)
+    empty(
+      node,
+      kind === "pot" ? "package" : "image",
+      kind === "pot" ? "还没有上传规格图" : "还没有框选产品",
+    )
     return
   }
+  node.replaceChildren()
   for (const item of list) {
     if (!item || !item.path || !item.url) continue
     const figure = document.createElement("figure")
@@ -974,8 +1013,7 @@ function paintLockThumbs(node, kind, items) {
 function paintLocks() {
   const box = document.querySelector("#poster-locks")
   const productNode = document.querySelector("#poster-lock-product")
-  const potNode = document.querySelector("#poster-lock-pot")
-  if (!box || !productNode || !potNode) return
+  if (!box || !productNode) return
   const withVideo = Boolean(document.querySelector("#poster-with-video")?.checked)
   const ready = Boolean(board && (board.mains || []).length && (board.details || []).length)
   const sources = (board && board.sources) || []
@@ -983,19 +1021,11 @@ function paintLocks() {
     box.hidden = true
     return
   }
-  if (!sources.length && !(board.lock && ((board.lock.product || []).length || (board.lock.pot || []).length))) {
-    box.hidden = true
-    productNode.replaceChildren()
-    potNode.replaceChildren()
-    return
-  }
   paintLockThumbs(productNode, "product", (board.lock && board.lock.product) || [])
-  paintLockThumbs(potNode, "pot", (board.lock && board.lock.pot) || [])
+  paintUnitsChoices()
   box.hidden = false
   const cropButton = document.querySelector("#poster-lock-product-crop")
   if (cropButton) cropButton.disabled = !sources.length || lockPaths("product").length >= 2
-  const uploadButton = document.querySelector("#poster-lock-pot-upload")
-  if (uploadButton) uploadButton.disabled = lockPaths("pot").length >= 2
 }
 
 function drawLockCrop() {
@@ -1174,53 +1204,90 @@ function paintVideoRefs() {
   box.hidden = false
 }
 
+function sealNameValue() {
+  const field = document.querySelector("#poster-seal-name")
+  return field ? String(field.value || "").trim().slice(0, 20) : ""
+}
+
+function paintSealOption(videoOnly) {
+  const block = document.querySelector("#poster-seal-block")
+  const box = document.querySelector("#poster-with-seal")
+  const wrap = document.querySelector("#poster-seal-name-wrap")
+  if (block) block.hidden = Boolean(videoOnly)
+  if (!box || !wrap) return
+  if (videoOnly) {
+    wrap.hidden = true
+    return
+  }
+  wrap.hidden = !box.checked
+}
+
 function paintConfirm() {
   if (!board) return
   const box = document.querySelector("#poster-with-video")
   const withVideo = box.checked
   const ready = (board.mains || []).length > 0 && (board.details || []).length > 0
   const replacing = hasPictures()
+  const videoOnly = withVideo && ready
   const title = document.querySelector("#poster-confirm-title")
   const go = document.querySelector("#poster-confirm-go")
-  if (title) title.textContent = replacing ? "重新生成店铺图" : "生成店铺图"
-  if (go) go.textContent = replacing ? "确认重新生成" : "确认生成"
+  if (title) title.textContent = replacing ? "继续生成店铺图" : "生成店铺图"
+  if (go) go.textContent = replacing ? "确认继续" : "确认生成"
   const label = box.parentElement && box.parentElement.querySelector("span")
   if (label) label.textContent = ready ? "只生成口播视频" : "同时生成口播视频"
+  if (qualityBox) qualityBox.hidden = videoOnly
+  paintSealOption(videoOnly)
+  paintQualityChoices()
   paintLocks()
   paintVideoRefs()
-  if (withVideo && ready) {
+  if (videoOnly) {
     confirmCopy.textContent = "主图和详情图留着，这次只生成口播视频。下面勾几张主图当参考，不会用产品原图。确认后才会调用。"
     return
   }
+  const quality = selectedQuality()
+  const units = selectedUnits()
+  const withSeal = Boolean(document.querySelector("#poster-with-seal")?.checked)
+  const sealName = sealNameValue()
   const photo = (board.sources || []).length
     ? (replacing
-      ? "按已上传的产品原图重新做：先提亮、修干净脏黄叶子，再排版和花体字；详情图产品名只随机写在一两张上。"
+      ? "缺的图仍按已上传的产品原图来做：先提亮、修干净脏黄叶子，再排版和花体字。"
       : "按已上传的产品图来做：原片偏暗或有脏点时会先提亮修好，再交代角度、场景和花体字。")
     : "现在没有产品图，会先按产品名称画一张，再往下做。"
   const notes = []
   if (String(board.brief || "").trim()) notes.push("手写的补充")
   if ((board.files || []).length) notes.push(`上传的 ${board.files.length} 份资料`)
   const read = notes.length ? `会先看${notes.join("和")}，把里面的信息和数据写进画面。` : ""
-  const lock = (board.sources || []).length
-    ? "下面可框选产品里不要变的部分，花盆和其他规格请单独上传；锁定后整轮都按这个来。"
-    : ""
   const video = withVideo
     ? ((board.mains || []).length
       ? "同时写一条大约 15 秒的正方形口播，并按你勾选的主图提交视频。"
       : "同时写一条大约 15 秒的正方形口播；主图画好后会从主图里自动挑几张提交视频，不用产品原图。")
     : "这次不生成口播视频。"
   const replace = replacing
-    ? (withVideo && board.speech
-      ? "会另记一版新的主图、详情图和口播，旧版可在生成按钮旁边切回。"
-      : "会另记一版新的主图和详情图，旧版可在生成按钮旁边切回。")
+    ? "已经有的主图和详情图会留着，不再发给模型；只补还没有的。补完后另记一版，旧版可在生成按钮旁边切回。"
     : ""
-  confirmCopy.textContent = `${replacing ? "重新" : ""}生成 5 张主图、12 张详情图。详情图都会带花体字，产品名只随机写在一两张上；人物也只随机配在几张里，比如观赏或浇水。最后一张是多场景摆放合集。${photo}${read}${lock}${video}${replace}确认后才会调用。`
+  const seal = withSeal
+    ? (sealName
+      ? `会先生成「${sealName}」防盗卡，再随机摆进主图和详情图的桌面或植物旁。`
+      : "勾了防盗卡后，先写上卡片名称。")
+    : ""
+  const details = "详情图做 12 张。详情图都会带花体字，产品名只随机写在一两张上；人物也只随机配在几张里，比如观赏或浇水。最后一张是多场景摆放合集。"
+  const lead = replacing
+    ? "已有的图不重做，只补缺的主图和详情图。"
+    : "生成 5 张主图。"
+  confirmCopy.textContent = `${lead}${details}按 ${quality} 出图。单张图按 ${units} 盆排版。${photo}${read}${seal}${video}${replace}确认后才会调用。`
 }
 
 function openConfirm() {
   document.querySelector("#poster-with-video").checked = false
+  const sealBox = document.querySelector("#poster-with-seal")
+  const sealField = document.querySelector("#poster-seal-name")
+  if (sealBox) sealBox.checked = false
+  if (sealField) sealField.value = (board && board.seal && board.seal.name) || ""
+  confirmQuality = posterQuality((board && board.quality) || "2K")
+  confirmUnits = posterUnits((board && board.units) || 2)
   paintConfirm()
   confirmLayer.hidden = false
+  if (typeof mountIcons === "function") mountIcons(confirmLayer)
 }
 
 let dropSlot = null
@@ -1759,6 +1826,25 @@ confirmLayer.addEventListener("click", (event) => {
   if (event.target === confirmLayer) confirmLayer.hidden = true
 })
 document.querySelector("#poster-with-video").addEventListener("change", paintConfirm)
+document.querySelector("#poster-with-seal")?.addEventListener("change", () => {
+  paintConfirm()
+  const wrap = document.querySelector("#poster-seal-name-wrap")
+  const field = document.querySelector("#poster-seal-name")
+  if (wrap && !wrap.hidden && field) field.focus()
+})
+document.querySelector("#poster-seal-name")?.addEventListener("input", paintConfirm)
+qualityChoices?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-quality]")
+  if (!button || !qualityChoices.contains(button)) return
+  confirmQuality = posterQuality(button.dataset.quality)
+  paintConfirm()
+})
+unitsChoices?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-units]")
+  if (!button || !unitsChoices.contains(button)) return
+  confirmUnits = posterUnits(button.dataset.units)
+  paintConfirm()
+})
 async function runGenerate(options) {
   if (busy) return
   const withVideo = Boolean(options && options.video)
@@ -1811,10 +1897,17 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
   if (busy) return
   const withVideo = document.querySelector("#poster-with-video").checked
   const videoOnly = withVideo && board && (board.mains || []).length > 0 && (board.details || []).length > 0
+  const withSeal = !videoOnly && Boolean(document.querySelector("#poster-with-seal")?.checked)
+  const sealName = sealNameValue()
   const videoRefs = withVideo ? selectedVideoRefs() : []
   const lock = {
     product: lockPaths("product"),
-    pot: lockPaths("pot"),
+    pot: [],
+  }
+  if (withSeal && !sealName) {
+    showToast("先写上防盗卡名称。")
+    document.querySelector("#poster-seal-name")?.focus()
+    return
   }
   if (withVideo && (board.mains || []).length) {
     if (videoRefs.length < 2) {
@@ -1827,28 +1920,22 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
     }
   }
   confirmLayer.hidden = true
+  const hasReady = Boolean((board.mains || []).length || (board.details || []).length)
   await runGenerate({
     video: withVideo,
-    fresh: !videoOnly,
+    quality: videoOnly ? undefined : selectedQuality(),
+    units: videoOnly ? undefined : selectedUnits(),
+    // 已有的主图/详情图跳过，不再整轮重发给模型。
+    fresh: false,
+    resume: hasReady || Boolean(board && board.run && board.run.active),
     videoRefs,
     lock: videoOnly ? undefined : lock,
+    seal: withSeal ? { on: true, name: sealName } : undefined,
   })
 })
 
 document.querySelector("#poster-lock-product-crop")?.addEventListener("click", () => {
   openLockCrop()
-})
-document.querySelector("#poster-lock-pot-upload")?.addEventListener("click", async () => {
-  if (lockPaths("pot").length >= 2) {
-    showToast("花盆规格最多 2 张。")
-    return
-  }
-  try {
-    applyBoard(await window.pianxi.pickPosterLock("pot"))
-    paintLocks()
-  } catch (error) {
-    showToast(error && error.message ? error.message : "规格图没有放进来。")
-  }
 })
 document.querySelector("#poster-lock-crop-cancel")?.addEventListener("click", () => {
   closeLockCrop()

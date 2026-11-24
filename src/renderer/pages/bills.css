@@ -1,3 +1,23 @@
+body.bills .page-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+body.bills #bill-recharge {
+  margin-left: auto;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  -webkit-app-region: no-drag;
+}
+
+body.bills #bill-recharge:hover:not(:disabled),
+body.bills #bill-recharge:hover:not(:disabled) .icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
 body.bills {
   display: flex;
   flex-direction: column;

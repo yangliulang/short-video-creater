@@ -13,9 +13,6 @@
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="settings"></span>
         <h1>设置</h1>
-        <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-          <span class="page-tip-text">API Key 和人物角色点进去再配。出镜一组是一条素材 ID 和它对应的照片，再加就再贴一组。声音还是这个人单独的一段。生成时 @ 这个角色，出镜和这份声音一起带上。照片不会发出去。</span>
-        </button>
       </div>
     </div>
 
@@ -31,6 +28,10 @@
       <button class="settings-row" data-panel="hypit" type="button">
         <strong data-icon="folder">Hypit 路径</strong>
         <span id="hypit-state">本机分析用</span>
+      </button>
+      <button class="settings-row" data-panel="library" type="button">
+        <strong data-icon="save">保存地址</strong>
+        <span id="library-state">默认位置</span>
       </button>
       <button class="settings-row" data-panel="account" type="button">
         <strong data-icon="lock">账号管理</strong>
@@ -66,6 +67,25 @@
       </label>
       <button id="save-hypit" data-icon="save" type="button">保存</button>
       <span id="hypit-saved" class="settings-saved"></span>
+    </section>
+
+    <section id="settings-library" class="settings-panel" hidden>
+      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <label>
+        <span class="field-title">
+          保存地址
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">生成的视频，以及关联后合并出来的整文件夹，都会放到这里。里面会分「生成的视频」和「关联素材」。改完只影响之后新生成的，原来的还在旧地方。</span>
+          </button>
+        </span>
+        <input id="library-path" type="text" spellcheck="false" readonly />
+      </label>
+      <div class="settings-library-actions">
+        <button id="pick-library" data-icon="folder" type="button">选择文件夹</button>
+        <button id="reset-library" class="ghost" type="button">恢复默认</button>
+        <button id="save-library" data-icon="save" type="button">保存</button>
+      </div>
+      <span id="library-saved" class="settings-saved"></span>
     </section>
 
     <section id="settings-account" class="settings-panel" hidden>

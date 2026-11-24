@@ -44,7 +44,8 @@ async function openEditor(project, reportError) {
       return
     }
   }
-  location.assign(pageHref("script", { job: project.id }))
+  const page = project.free ? "free" : project.long ? "long" : "script"
+  location.assign(pageHref(page, project.free ? null : { job: project.id }))
 }
 
 function openAnalysis(id) {
@@ -286,7 +287,7 @@ function renderProject(project, reportError) {
     blank.append(icon)
     if (project.poster || project.blank) {
       const label = document.createElement("em")
-      label.textContent = project.poster ? "店铺图" : "从零"
+      label.textContent = project.poster ? "店铺图" : project.free ? "自由" : project.long ? "长视频" : "从零"
       blank.append(label)
     }
     mountIcons(blank)
@@ -299,6 +300,7 @@ function renderProject(project, reportError) {
   const meta = document.createElement("em")
   const pieces = []
   if (project.poster) pieces.push("店铺图")
+  else if (project.free) pieces.push("自由创作")
   else if (project.blank) pieces.push(project.lines ? `${project.lines} 段口播` : "还没有口播")
   else {
     pieces.push(clock(project.duration))

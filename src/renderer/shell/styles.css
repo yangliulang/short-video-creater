@@ -43,8 +43,11 @@
   --logo-plate: #f3b94f;
   --logo-ink: #1a1408;
   --logo-dot: #885cf6;
+  --nav-active: #2c3344;
+  --nav-active-hover: #343c50;
   --side-w: 196px;
   --chrome-h: 40px;
+  --page-head-h: 56px;
   font-family: Inter, "PingFang SC", "SF Pro Text", "Microsoft YaHei", sans-serif;
 }
 
@@ -74,6 +77,8 @@ html[data-theme="day"] {
   --hover-line: #d5d0e8;
   --chosen: #efeaff;
   --nav-on: #7a4ef2;
+  --nav-active: #efeaff;
+  --nav-active-hover: #e7e1fb;
   --chip: #5b3fd4;
   --fail-ink: #b42318;
   --accent-hover: #8b62f6;
@@ -201,7 +206,11 @@ body.bills,
 body.settings,
 body.help,
 body.about,
-body.posters {
+body.posters,
+body.watch,
+body.listing,
+body.long-page,
+body.free-page {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -214,15 +223,54 @@ body.bills .page-head,
 body.settings .page-head,
 body.help .page-head,
 body.about .page-head,
-body.posters .page-head {
+body.posters .page-head,
+body.watch .page-head,
+body.listing .page-head,
+body.long-page .page-head,
+body.free-page .page-head {
   order: -1;
   position: sticky;
   top: 0;
-  z-index: 9;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
   width: auto;
+  height: var(--page-head-h, 56px);
+  min-height: var(--page-head-h, 56px);
   margin: 0;
-  padding: 14px 20px 12px;
+  padding: 0 20px;
   background: var(--veil);
+  -webkit-app-region: drag;
+}
+
+body.tasks .page-head button,
+body.archive .page-head button,
+body.logs .page-head button,
+body.bills .page-head button,
+body.settings .page-head button,
+body.help .page-head button,
+body.about .page-head button,
+body.posters .page-head button,
+body.watch .page-head button,
+body.listing .page-head button,
+body.long-page .page-head button,
+body.free-page .page-head button,
+body.tasks .page-head a,
+body.archive .page-head a,
+body.logs .page-head a,
+body.bills .page-head a,
+body.settings .page-head a,
+body.help .page-head a,
+body.about .page-head a,
+body.posters .page-head a,
+body.watch .page-head a,
+body.listing .page-head a,
+body.long-page .page-head a,
+body.free-page .page-head a {
+  -webkit-app-region: no-drag;
+  position: relative;
+  z-index: 1;
 }
 
 body.tasks .app-chrome,
@@ -232,9 +280,13 @@ body.bills .app-chrome,
 body.settings .app-chrome,
 body.help .app-chrome,
 body.about .app-chrome,
-body.posters .app-chrome {
+body.posters .app-chrome,
+body.watch .app-chrome,
+body.listing .app-chrome,
+body.long-page .app-chrome,
+body.free-page .app-chrome {
   order: 0;
-  top: var(--page-head-h, 64px);
+  top: var(--page-head-h, 56px);
 }
 
 .piece-banner {
@@ -438,7 +490,18 @@ p { color: var(--muted); line-height: 1.5; }
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-width: 0;
+  min-height: 32px;
+}
+
+.page-title-row > button {
+  height: 32px;
+  padding-top: 0;
+  padding-bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
 }
 
 .page-title-icon {
@@ -671,6 +734,23 @@ p { color: var(--muted); line-height: 1.5; }
   height: 40px;
 }
 
+html:has(#task-player:not([hidden])) .side-title-drag,
+html:has(#task-player:not([hidden])) .title-drag,
+html:has(#sub-review:not([hidden])) .side-title-drag,
+html:has(#sub-review:not([hidden])) .title-drag,
+html:has(#frame-overlay:not([hidden])) .side-title-drag,
+html:has(#frame-overlay:not([hidden])) .title-drag,
+html:has(#poster-view:not([hidden])) .side-title-drag,
+html:has(#poster-view:not([hidden])) .title-drag,
+html:has(#shot-view:not([hidden])) .side-title-drag,
+html:has(#shot-view:not([hidden])) .title-drag,
+html:has(.name-dialog:not([hidden])) .side-title-drag,
+html:has(.name-dialog:not([hidden])) .title-drag,
+html:has(.whole-film:not([hidden])) .side-title-drag,
+html:has(.whole-film:not([hidden])) .title-drag {
+  pointer-events: none;
+}
+
 .app-side {
   position: fixed;
   z-index: 20;
@@ -849,6 +929,11 @@ html[data-theme="day"] .app-nav button .icon {
   color: var(--muted);
 }
 
+html[data-theme="day"] .app-nav button.active,
+html[data-theme="day"] .app-nav button.active .icon {
+  color: var(--gold);
+}
+
 .app-nav .nav-count {
   margin-left: auto;
   min-width: 18px;
@@ -888,7 +973,7 @@ button.ghost .icon {
 .app-nav button.active {
   position: relative;
   color: var(--gold);
-  background: #2c3344;
+  background: var(--nav-active);
   box-shadow: none;
 }
 
@@ -1086,7 +1171,7 @@ button.role-fold-name:hover:not(:disabled) .icon,
 
 .app-nav button.active:hover {
   color: var(--gold);
-  background: #343c50;
+  background: var(--nav-active-hover);
 }
 
 button.ghost {
@@ -1100,6 +1185,11 @@ button:disabled { opacity: 0.55; cursor: progress; }
 button.is-waiting {
   position: relative;
   opacity: 1;
+  white-space: nowrap;
+}
+
+button.is-waiting .wait-label {
+  white-space: nowrap;
 }
 
 button.is-waiting:disabled {
@@ -2017,6 +2107,46 @@ body.home .home-watch .home-new-actions button {
 body.home .home-posters .home-new-actions button {
   color: var(--gold);
   border-color: color-mix(in srgb, var(--gold) 70%, var(--line));
+}
+
+body.home .home-long .home-new-glow span:nth-child(1) {
+  background: #7aa2ff;
+}
+
+body.home .home-long .home-new-glow span:nth-child(2) {
+  background: #c4b5fd;
+}
+
+body.home .home-long .home-new-glow span:nth-child(3) {
+  background: #67e8f9;
+}
+
+body.home .home-long .home-new-actions button {
+  color: #8eb4ff;
+  border-color: color-mix(in srgb, #8eb4ff 70%, var(--line));
+}
+
+body.home .home-free .home-new-glow span:nth-child(1) {
+  background: #6ee7b7;
+}
+
+body.home .home-free .home-new-glow span:nth-child(2) {
+  background: #67e8f9;
+}
+
+body.home .home-free .home-new-glow span:nth-child(3) {
+  background: #a7f3d0;
+}
+
+body.home .home-free .home-new-actions button {
+  color: #6ee7b7;
+  border-color: color-mix(in srgb, #6ee7b7 70%, var(--line));
+}
+
+html[data-theme="day"] body.home .home-free {
+  background:
+    linear-gradient(155deg, rgba(16, 185, 129, 0.16), transparent 46%),
+    linear-gradient(165deg, #f3fbf7 0%, #ffffff 64%, #f4f7fb 100%);
 }
 
 html[data-theme="day"] body.home .home-hero {
@@ -2953,6 +3083,10 @@ body.records .project-delete,
   body.help .page-head,
   body.about .page-head,
   body.posters .page-head,
+  body.watch .page-head,
+  body.listing .page-head,
+  body.long-page .page-head,
+  body.free-page .page-head,
   #app-toast {
     transition: none;
   }

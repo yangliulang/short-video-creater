@@ -3,15 +3,17 @@ const path = require("path")
 const { execFile } = require("child_process")
 const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron")
 const { analyze } = require("../analysis/hypit")
-const { readSettings, writeSettings } = require("./settings-store")
+const { readSettings, writeSettings, presentSettings } = require("./settings-store")
 const { jobsRoot, resolveJob, presentImage, frameUrl } = require("./files")
 const { allowSource } = require("./protocol")
 const { presentRecord, latestRecord, listJobs, recordFromDir, renameJob, deleteJob } = require("./job-store")
 const { loadScript, createBlankJob, saveScript, restoreScript } = require("./script-store")
 const { generateCharacterImage } = require("./ark-images")
 const { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles } = require("./ark-video")
+const { createLongJob, loadLong, saveLong, addLongImages, dropLongImage, estimateLongStory, writeLongStory, estimateLongJudge, judgeLong, generateLongPiece } = require("./long-flow")
+const { loadFree, saveFree, addFreeImages, generateFree } = require("./free-video")
 const { subtitleCatalog } = require("./burn-subs")
-const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, readTasks } = require("./film-tasks")
+const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
 const { listTaskLinks, linkTaskPair, unlinkTaskPair } = require("./task-links")
 const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
@@ -22,7 +24,7 @@ const { listBills } = require("./bill")
 const { listWatchAccounts, addWatchAccount, noteWatchAccount, removeWatchAccount } = require("./watch-store")
 const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips")
 const { applyWindowTheme } = require("./window-theme")
-const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
+const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
 
 function openFilmFolder(dir) {
@@ -60,8 +62,19 @@ function openFilmFolder(dir) {
 
 function registerIpc() {
   ipcMain.handle("theme:set", (_event, theme) => applyWindowTheme(theme))
-  ipcMain.handle("settings:get", () => readSettings())
+  ipcMain.handle("settings:get", () => presentSettings())
   ipcMain.handle("settings:set", (_event, next) => writeSettings(next || {}))
+  ipcMain.handle("settings:pick-library", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const current = presentSettings()
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择保存地址",
+      defaultPath: current.libraryRoot || current.defaultLibraryPath,
+      properties: ["openDirectory", "createDirectory"],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return ""
+    return path.resolve(picked.filePaths[0])
+  })
   ipcMain.handle("cast:list", () => presentCast())
   ipcMain.handle("cast:save-role", (_event, role) => saveRole(role || {}))
   ipcMain.handle("cast:delete-role", (_event, id) => deleteRole(String(id || "")))
@@ -105,6 +118,16 @@ function registerIpc() {
   ipcMain.handle("job:delete", (_event, id) => deleteJob(String(id || "")))
   ipcMain.handle("script:load", (_event, id) => loadScript(String(id || "")))
   ipcMain.handle("script:create", (_event, name) => createBlankJob(name))
+  ipcMain.handle("long:create", (_event, name) => createLongJob(name))
+  ipcMain.handle("long:load", (_event, id) => loadLong(String(id || "")))
+  ipcMain.handle("long:save", (_event, id, patch) => saveLong(String(id || ""), patch || {}))
+  ipcMain.handle("long:add-images", (_event, id, kind, images) => addLongImages(String(id || ""), kind, images))
+  ipcMain.handle("long:drop-image", (_event, id, imageId) => dropLongImage(String(id || ""), imageId))
+  ipcMain.handle("long:estimate-story", (_event, id) => estimateLongStory(String(id || "")))
+  ipcMain.handle("long:write-story", (_event, id) => writeLongStory(String(id || "")))
+  ipcMain.handle("long:estimate-judge", (_event, id) => estimateLongJudge(String(id || "")))
+  ipcMain.handle("long:judge", (_event, id) => judgeLong(String(id || "")))
+  ipcMain.handle("long:generate", (_event, id) => generateLongPiece(String(id || "")))
   ipcMain.handle("script:save", (_event, id, draft, commit) => saveScript(String(id || ""), draft, { commit: !!commit }))
   ipcMain.handle("script:restore", (_event, id, which) => restoreScript(String(id || ""), String(which || "")))
   ipcMain.handle("script:generate-character", (_event, id, input) => {
@@ -126,6 +149,25 @@ function registerIpc() {
     })
   })
   ipcMain.handle("films:open", (_event, groupKey) => openFilmFolder(openGroupFilms(groupKey)))
+  ipcMain.handle("films:merge", (_event, groupKey) => mergeGroupOriginals(String(groupKey || "")))
+  ipcMain.handle("free:load", () => loadFree())
+  ipcMain.handle("free:save", (_event, patch) => saveFree(patch || {}))
+  ipcMain.handle("free:pick-images", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择参考图",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return []
+    const ready = addFreeImages([])
+    const dir = resolveJob(ready.jobId)
+    if (!dir) throw new Error("还没准备好这次自由创作。")
+    const images = copyImages(dir, picked.filePaths)
+    if (!images.length) throw new Error("只能放入图片。")
+    return images
+  })
+  ipcMain.handle("free:generate", (_event, input) => generateFree(input || {}))
   ipcMain.handle("film-tasks:list", () => refreshFilmTasks())
   ipcMain.handle("film-subs:presets", () => subtitleCatalog())
   ipcMain.handle("film-subs:burn", (event, id, input) => confirmSubtitles(String(id || ""), input || {}, (status) => {
@@ -148,6 +190,10 @@ function registerIpc() {
     return refreshFilmTasks()
   })
   ipcMain.handle("film-tasks:hidden-posters", () => hiddenPosterTasks())
+  ipcMain.handle("film-tasks:continue", (_event, id) => continueFilm(String(id || "")))
+  ipcMain.handle("film-tasks:continue-pack", (_event, id) => readContinuePack(String(id || "")))
+  ipcMain.handle("film-tasks:edit", (_event, id) => editFilm(String(id || "")))
+  ipcMain.handle("film-tasks:edit-pack", (_event, id) => readEditPack(String(id || "")))
   ipcMain.handle("task-links:list", () => listTaskLinks())
   ipcMain.handle("task-links:link", (_event, film, poster) => linkTaskPair(film, poster))
   ipcMain.handle("task-links:unlink", (_event, input) => unlinkTaskPair(input || {}))
@@ -160,6 +206,10 @@ function registerIpc() {
   })
   ipcMain.handle("log:list", () => listRemoteLogs())
   ipcMain.handle("bill:list", () => listBills())
+  ipcMain.handle("bill:recharge", async () => {
+    await shell.openExternal("https://console.volcengine.com/finance/fund/recharge")
+    return true
+  })
   ipcMain.handle("log:clear", () => clearRemoteLogs())
   ipcMain.handle("watch:list", () => listWatchAccounts())
   ipcMain.handle("watch:add", (_event, text) => addWatchAccount(text))
@@ -218,6 +268,7 @@ function registerIpc() {
   }))
   ipcMain.handle("poster:pack", () => savePosterPack())
   ipcMain.handle("poster:create-script", () => createPosterScript())
+  ipcMain.handle("poster:resume-script", () => resumePosterScript())
   ipcMain.handle("poster:version", (_event, id) => selectPosterVersion(id || ""))
   ipcMain.handle("poster:reveal", (_event, id) => {
     const dir = posterPackDir(id)

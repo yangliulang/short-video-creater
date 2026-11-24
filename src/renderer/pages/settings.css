@@ -116,8 +116,21 @@
   line-height: 1.6;
 }
 
+.settings-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#library-path {
+  cursor: default;
+}
+
 #save-key,
 #save-hypit,
+#save-library,
+#pick-library,
 #add-role {
   justify-self: start;
   background: transparent;
@@ -127,6 +140,8 @@
 
 #add-role .icon,
 #save-key .icon,
+#save-library .icon,
+#pick-library .icon,
 #save-hypit .icon { color: var(--accent); }
 
 #cast-list {

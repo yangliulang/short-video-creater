@@ -1,7 +1,6 @@
 body.listing {
   display: flex;
   flex-direction: column;
-  gap: 12px;
   padding-bottom: 28px;
 }
 
@@ -22,6 +21,12 @@ body.listing {
   background: var(--panel);
   color: var(--muted);
   line-height: 1.6;
+}
+
+.listing-note + .listing-block,
+.listing-block + .listing-block,
+.listing-block + .listing-actions {
+  margin-top: 12px;
 }
 
 .listing-block {

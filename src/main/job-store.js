@@ -131,8 +131,24 @@ function posterStage(dir, record, tasks) {
   }
 }
 
+function freeStage(dir, record, tasks) {
+  const jobId = String(record.id || path.basename(dir))
+  const mine = (tasks || []).filter((task) => String(task && task.jobId || "") === jobId)
+  const finished = new Set(["succeeded", "failed", "expired", "cancelled", "review"])
+  const done = mine.some((task) => task.status === "succeeded" || task.status === "review" || (task.plain && fs.existsSync(task.plain)) || (task.video && fs.existsSync(task.video)))
+  const running = !done && mine.some((task) => task.status && !finished.has(task.status))
+  return {
+    current: done ? "已完成" : running ? "生成视频" : "写下想法",
+    steps: [{
+      label: "生成视频",
+      state: done ? "done" : running ? "current" : "wait",
+    }],
+  }
+}
+
 function projectStage(dir, record, tasks) {
   if (record && record.poster) return posterStage(dir, record, tasks)
+  if (record && record.free) return freeStage(dir, record, tasks)
   const scriptPath = path.join(dir, "script.json")
   let draft = {}
   if (fs.existsSync(scriptPath)) {
@@ -276,6 +292,8 @@ function listJobs() {
         duration: record.probe && record.probe.duration,
         blank: !!record.blank,
         poster: !!record.poster,
+        long: !!record.long,
+        free: !!record.free,
         lines,
         stage: projectStage(dir, record, tasks),
         frame: coverPath

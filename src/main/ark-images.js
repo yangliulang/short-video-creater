@@ -103,6 +103,9 @@ function arkFailure(status, body) {
   if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
     return "生图模型还没开通。到方舟控制台打开 Seedream 5.5，再来生成。"
   }
+  if (/size|resolution|pixel|dimension|aspect|width|height/i.test(`${code} ${message}`)) {
+    return "这张图的尺寸模型不认。可以再试一次。"
+  }
   if (/[\u4e00-\u9fff]/.test(message)) return message
   return "图没有生成。可以再试一次。"
 }
@@ -321,4 +324,11 @@ async function generateStill({ prompt, referenceFile, referenceFiles, dest, size
   })
 }
 
-module.exports = { generateCharacterImage, generateStill, dataUrlFromFile }
+module.exports = {
+  generateCharacterImage,
+  generateStill,
+  dataUrlFromFile,
+  castTier,
+  castPixels,
+  CAST_PIXELS,
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>长视频流</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="long.css" />
+  </head>
+  <body class="long-page">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="film"></span>
+        <h1><span>长视频流</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">先在「想要的动作」里写下要发生的事。点「写成整段故事」后，才会按总时长排成下面那一条。每一段可选 5 秒、15 秒、20 秒、25 秒或 30 秒。生成后看最后一帧停在哪，下一段只演还没演的部分。</span></button></h1>
+      </div>
+    </div>
+
+    <div id="long-missing" class="list-empty" hidden>
+      <span class="list-empty-mark" data-icon="film"></span>
+      <p>从首页的「长视频流」进来，先给这条起个名字。</p>
+    </div>
+
+    <div id="long-work" hidden>
+      <div class="long-layout">
+        <aside class="long-side">
+          <section>
+            <h2>场景图</h2>
+            <div id="scene-list" class="long-well"></div>
+            <button id="add-scene" type="button">加上场景图</button>
+          </section>
+          <section>
+            <h2>产品参考图</h2>
+            <div id="product-list" class="long-well"></div>
+            <button id="add-product" type="button">加上产品图</button>
+          </section>
+        </aside>
+        <div class="long-main">
+          <section class="long-block">
+            <h2>整段大概</h2>
+            <div id="total-choices" class="long-choices"></div>
+            <h2>每一段</h2>
+            <div id="piece-choices" class="long-choices"></div>
+            <p id="piece-note" class="long-note"></p>
+          </section>
+          <label class="long-field">
+            想要的动作
+            <textarea id="long-action" rows="5" placeholder="比如：直播间里，传送带把蟹爪兰送过来，手拿起来转一圈给观众看，再放下，转到打包。"></textarea>
+            <span class="long-hint">这一格是你要交代的事，还不是整段故事。点「写成整段故事」之后，才会按上面的总时长排开。</span>
+          </label>
+          <label class="long-field">
+            一直守住的规则
+            <textarea id="long-rules" rows="6"></textarea>
+          </label>
+          <div class="long-actions">
+            <button id="write-story" type="button">写成整段故事</button>
+            <button id="judge-piece" class="ghost" type="button" hidden>看上一段讲到哪</button>
+            <button id="make-piece" type="button">生成这一段</button>
+          </div>
+          <p id="long-status" class="long-note"></p>
+          <section id="judgment" class="long-judgment" hidden>
+            <h2>上一段停在这</h2>
+            <p id="judgment-reached"></p>
+            <p id="judgment-complete"></p>
+          </section>
+          <label class="long-field">
+            下一段要演的
+            <textarea id="long-cut" rows="8" placeholder="整段故事写好之后，这里才是这一段交给视频的内容。第一段是开头，后面只留下还没演的部分。"></textarea>
+          </label>
+          <section class="long-block">
+            <h2>整段故事</h2>
+            <p id="long-story" class="long-story">还没有整段故事。</p>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="ask-dialog" class="name-dialog" hidden>
+      <form id="ask-form" class="name-dialog-card">
+        <strong id="ask-title"></strong>
+        <p id="ask-text"></p>
+        <div class="name-dialog-actions">
+          <button id="ask-cancel" class="ghost" type="button">先留着</button>
+          <button id="ask-ok" type="submit">确认</button>
+        </div>
+      </form>
+    </div>
+
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="../shell/name-dialog.js"></script>
+    <script src="long.js"></script>
+  </body>
+</html>

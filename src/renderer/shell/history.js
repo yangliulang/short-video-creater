@@ -13,6 +13,8 @@ const CHILD_ROOTS = {
   watch: ["home"],
   posters: ["home"],
   script: ["home", "archive"],
+  long: ["home", "archive"],
+  free: ["home", "archive"],
   analysis: ["home", "archive"],
 }
 
@@ -74,6 +76,8 @@ function placeLabel() {
   if (path.endsWith(pageHref("listing"))) return "发布商品"
   if (path.endsWith(pageHref("archive"))) return "项目"
   if (path.endsWith(pageHref("script"))) return "口播编辑"
+  if (path.endsWith(pageHref("long"))) return "长视频流"
+  if (path.endsWith(pageHref("free"))) return "自由创作"
   if (path.endsWith(pageHref("analysis"))) {
     return new URLSearchParams(location.search).get("job") ? "查看分析" : "新建复刻项目"
   }
@@ -152,9 +156,9 @@ function mountChrome() {
 
 function syncPageHead() {
   const head = document.querySelector(".page-head")
-  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters")
+  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters, .watch, .listing, .long-page, .free-page")
   if (!head || !stacked) return
-  document.documentElement.style.setProperty("--page-head-h", `${head.getBoundingClientRect().height}px`)
+  document.documentElement.style.setProperty("--page-head-h", "56px")
   if (syncPageHead.watching) return
   syncPageHead.watching = true
   new ResizeObserver(syncPageHead).observe(head)

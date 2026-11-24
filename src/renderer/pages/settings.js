@@ -2,13 +2,16 @@ const home = document.querySelector("#settings-home")
 const panels = {
   key: document.querySelector("#settings-key"),
   hypit: document.querySelector("#settings-hypit"),
+  library: document.querySelector("#settings-library"),
   cast: document.querySelector("#settings-cast"),
   account: document.querySelector("#settings-account"),
 }
 const keyInput = document.querySelector("#ark-key")
 const hypitInput = document.querySelector("#hypit-path")
+const libraryInput = document.querySelector("#library-path")
 const keyState = document.querySelector("#key-state")
 const hypitState = document.querySelector("#hypit-state")
+const libraryState = document.querySelector("#library-state")
 const castState = document.querySelector("#cast-state")
 const accountState = document.querySelector("#account-state")
 const accountUser = document.querySelector("#account-user")
@@ -16,7 +19,8 @@ const accountPass = document.querySelector("#account-pass")
 const accountAgain = document.querySelector("#account-pass-again")
 const castList = document.querySelector("#cast-list")
 const castEmpty = document.querySelector("#cast-empty")
-let settings = { hypitPath: "", arkKey: "" }
+let settings = { hypitPath: "", arkKey: "", libraryPath: "", libraryRoot: "", defaultLibraryPath: "" }
+let libraryDraft = ""
 let roles = []
 let castSeen = false
 const motionReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -37,6 +41,11 @@ function showPanel(name) {
     panel.classList.toggle("is-entering", open && !motionReduced)
   }
   if (name === "key") keyInput.focus()
+  if (name === "library") {
+    libraryDraft = settings.libraryRoot || settings.defaultLibraryPath || ""
+    libraryInput.value = libraryDraft
+    document.querySelector("#library-saved").textContent = ""
+  }
   if (name === "cast") paintCast()
   if (name === "account") {
     const account = window.liulangAccount.read()
@@ -53,10 +62,21 @@ function showHome() {
   home.hidden = false
 }
 
+function shortPath(value) {
+  const text = String(value || "").trim()
+  if (!text) return ""
+  const parts = text.split(/[/\\]/).filter(Boolean)
+  if (parts.length <= 2) return text
+  return `…/${parts.slice(-2).join("/")}`
+}
+
 function paintSummary() {
   keyState.textContent = settings.arkKey ? "已填写" : "还没填写"
   const hypit = settings.hypitPath || ""
   hypitState.textContent = hypit ? hypit.split(/[/\\]/).pop() : "还没填写"
+  const custom = String(settings.libraryPath || "").trim()
+  const place = settings.libraryRoot || settings.defaultLibraryPath || ""
+  libraryState.textContent = custom ? shortPath(place) || "已设置" : "默认位置"
   const count = roles.filter((role) => role.id).length
   castState.textContent = count ? `${count} 个角色` : "还没有角色"
   accountState.textContent = window.liulangAccount.read().username
@@ -778,6 +798,42 @@ document.querySelector("#save-hypit").addEventListener("click", async () => {
     paintSummary()
   } catch (error) {
     document.querySelector("#hypit-saved").textContent = ""
+    showToast(spokenError(error))
+  }
+})
+
+document.querySelector("#pick-library").addEventListener("click", async () => {
+  try {
+    const picked = await window.pianxi.pickLibraryPath()
+    if (!picked) return
+    libraryDraft = picked
+    libraryInput.value = picked
+    document.querySelector("#library-saved").textContent = ""
+  } catch (error) {
+    showToast(spokenError(error))
+  }
+})
+
+document.querySelector("#reset-library").addEventListener("click", () => {
+  libraryDraft = settings.defaultLibraryPath || ""
+  libraryInput.value = libraryDraft
+  document.querySelector("#library-saved").textContent = ""
+})
+
+document.querySelector("#save-library").addEventListener("click", async () => {
+  const fallback = settings.defaultLibraryPath || ""
+  const next = String(libraryDraft || libraryInput.value || "").trim()
+  const libraryPath = !next || next === fallback ? "" : next
+  try {
+    settings = await window.pianxi.saveSettings({ libraryPath })
+    libraryDraft = settings.libraryRoot || settings.defaultLibraryPath || ""
+    libraryInput.value = libraryDraft
+    document.querySelector("#library-saved").textContent = libraryPath
+      ? "已保存在本机。之后新生成的会放到这里。"
+      : "已恢复默认位置。"
+    paintSummary()
+  } catch (error) {
+    document.querySelector("#library-saved").textContent = ""
     showToast(spokenError(error))
   }
 })

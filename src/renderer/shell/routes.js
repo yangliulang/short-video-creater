@@ -16,6 +16,7 @@ function pageHref(name, query) {
     script: "script.html",
     long: "long.html",
     free: "free.html",
+    live: "live.html",
   }
   const file = pages[name]
   if (!query) return file

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>直播助手</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="live.css" />
+    <link rel="stylesheet" href="live-desk.css" />
+  </head>
+  <body class="live-page">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="mic"></span>
+        <h1><span>直播助手</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">先写商品名称和类目。商品基本信息、横幅和直播讲解都按这两项来生成。片子自己选。分享时只框左边。</span></button></h1>
+        <div class="live-head-actions">
+          <button id="live-back" class="ghost" type="button" data-icon="back" hidden>返回商品</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="live-board">
+      <div id="live-library">
+        <div id="live-empty" class="list-empty">
+          <span class="list-empty-mark" data-icon="package"></span>
+          <p>还没有商品。写上名字和概述，再放片子、横幅和讲解。</p>
+          <button class="live-create" type="button" data-icon="plus">创建商品</button>
+        </div>
+        <div id="live-create-bar" hidden>
+          <button class="live-create" type="button" data-icon="plus">创建商品</button>
+        </div>
+        <div id="live-list" hidden></div>
+      </div>
+
+      <div id="live-studio" hidden>
+        <div id="live-window-drag" aria-hidden="true"></div>
+        <div class="live-tools">
+          <div class="live-tools-copy">
+            <strong id="live-product-name"></strong>
+            <span id="live-product-meta"></span>
+          </div>
+          <button id="live-video" type="button" data-icon="film">添加片子</button>
+          <button id="live-video-clear" class="ghost" type="button" hidden>去掉片子</button>
+          <button id="live-banner" class="ghost" type="button" data-icon="image">添加横幅</button>
+          <button id="live-intro" class="ghost" type="button" data-icon="list">编辑介绍</button>
+          <button id="live-script" class="ghost" type="button" data-icon="file">直播讲解</button>
+        </div>
+        <div id="live-banner-picks" class="live-banner-picks" hidden></div>
+        <div id="live-viewport">
+          <div id="desk">
+            <div id="stage">
+              <video id="film" muted loop playsinline autoplay disablepictureinpicture disableremoteplayback></video>
+              <div id="banner">
+                <div class="banner-frame movable" data-anchor="top" data-base="translate(-10.2px, 44.8px)">
+                  <img class="banner-art" alt="" draggable="false" />
+                </div>
+              </div>
+              <div id="clock-slot" class="movable" data-style="led" data-anchor="bottom-left">
+                <div id="clock-shadow"></div>
+                <div id="clock-tilt"><div id="clock"></div></div>
+              </div>
+              <aside id="card" class="movable" data-style="seal" data-anchor="bottom-right">
+                <div class="rim">
+                  <div class="body">
+                    <div class="title"></div>
+                    <div class="window"><div class="track"></div></div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+            <aside id="cue">
+              <div id="live-clock" class="cue-clock" hidden>
+                <span class="cue-clock-label">还剩</span>
+                <span class="cue-clock-time">
+                  <b data-part="h">00</b><i>时</i>
+                  <b data-part="m">00</b><i>分</i>
+                  <b data-part="s">00</b><i>秒</i>
+                </span>
+              </div>
+              <header class="cue-head">
+                <div class="cue-mast">
+                  <div class="cue-kicker">直播中控台</div>
+                </div>
+                <div class="cue-title"></div>
+                <div class="cue-actions">
+                  <button id="live-read" class="cue-read" type="button" data-icon="play" aria-pressed="false">开始讲解</button>
+                  <button id="live-replay" class="cue-read" type="button" data-icon="refresh" aria-pressed="false">复述一遍</button>
+                  <button id="live-pause" class="cue-read" type="button" data-icon="pause">暂停</button>
+                  <button id="live-more" class="cue-read" type="button" data-icon="clock">加时长</button>
+                  <button id="live-extend-voice" class="cue-read" type="button" aria-pressed="false">续写不出声</button>
+                  <button id="live-clear-script" class="cue-read" type="button" data-icon="stop">结束直播</button>
+                </div>
+              </header>
+              <div class="cue-scroll">
+                <div class="cue-list"></div>
+                <div class="cue-empty list-empty" hidden>
+                  <div class="list-empty-mark" data-icon="file"></div>
+                  <p>还没有讲解。</p>
+                </div>
+              </div>
+              <p class="cue-foot">分享直播时，只框左边这一屏。</p>
+              <div class="cue-reply-dock">
+                <form id="live-reply-box" class="cue-reply-box" hidden>
+                  <p class="cue-preset-note">点一条写好的回复，就填进下面。也可以自己写。</p>
+                  <div class="cue-reply-presets">
+                    <button type="button" class="cue-reply-preset">欢迎刚进直播间的朋友如果喜欢的话，可以了解下富贵籽</button>
+                    <button type="button" class="cue-reply-preset">欢迎新进来的人</button>
+                    <button type="button" class="cue-reply-preset">尺寸是 60 到 70 公分，大概半米高</button>
+                    <button type="button" class="cue-reply-preset">带着盆发货，分内外盆</button>
+                    <button type="button" class="cue-reply-preset">发货我们是连盆带花一起发的，分为内外盆。就像直播间里看到的这个红色的盆和红色的果，目前收到的就是红果子啊</button>
+                    <button type="button" class="cue-reply-preset">主打懒人养殖，如果想了解更细致可以进入详情页，发的货大概跟详情页都差不多</button>
+                  </div>
+                  <textarea id="live-reply-input" maxlength="400" rows="4" placeholder="有人问了价格、好不好养，把要回的意思写在这里"></textarea>
+                  <p id="live-reply-line" hidden></p>
+                  <div class="cue-reply-actions">
+                    <button type="button" data-close>先不回</button>
+                    <button type="submit">发出去</button>
+                  </div>
+                  <audio id="live-reply-audio" preload="auto"></audio>
+                </form>
+                <form id="live-steer-box" class="cue-reply-box" hidden>
+                  <p class="cue-preset-note">点一条写好的调控，就填进下面。也可以自己写。方向仍按点击顺序往下排。要后面别再讲某件事，先点「规避」。</p>
+                  <div id="live-steer-presets" class="cue-reply-presets" hidden></div>
+                  <div id="live-steer-topics" class="cue-steer-topics">
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">样子</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">吉祥寓意</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">摆放位置</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">养护省心</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">果期成长</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">发货情况</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">尺寸大小</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">价格</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">富贵子盆栽</button>
+                    <button type="button" class="cue-steer-topic" aria-pressed="false">典故</button>
+                  </div>
+                  <div class="cue-steer-modes">
+                    <button type="button" id="live-steer-avoid" class="cue-steer-avoid" aria-pressed="false">规避</button>
+                    <p id="live-steer-avoid-note" class="cue-preset-note" hidden>输入框里写的，是后面不要再讲的。躲开之后，这次不另写一段，后面的续写都会躲开。</p>
+                  </div>
+                  <p id="live-steer-avoid-live" class="cue-avoid-live" hidden>
+                    <span></span>
+                    <button type="button" id="live-steer-avoid-clear">清掉规避</button>
+                  </p>
+                  <textarea id="live-steer-input" maxlength="2000" rows="4" placeholder="点上面的方向，会把写好的话放进来。还可以再补几句。"></textarea>
+                  <div class="cue-reply-actions">
+                    <button type="button" data-close>先不讲</button>
+                    <button type="submit">讲这个</button>
+                  </div>
+                </form>
+                <form id="live-picture-box" class="cue-reply-box" hidden>
+                  <p class="cue-preset-note">点一段，直播画面就换成这段。正在讲的内容不动。</p>
+                  <div id="live-picture-list"></div>
+                  <div class="cue-reply-actions">
+                    <button type="button" data-close>先不换</button>
+                  </div>
+                </form>
+                <div class="cue-side-actions">
+                  <button id="live-reply" class="cue-read" type="button">回复</button>
+                  <button id="live-steer" class="cue-read" type="button">调控</button>
+                  <button id="live-picture" class="cue-read" type="button">调控画面</button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="live-name" class="name-dialog" hidden>
+      <form class="name-dialog-card live-editor-card">
+        <header class="live-editor-head">
+          <strong>创建商品</strong>
+        </header>
+        <div class="live-editor-body">
+        <p>先写名称和类目。下面的商品基本信息、横幅和讲解都按这两项来，写好之后还能改。</p>
+        <div class="live-title-row">
+          <label class="live-title-field">商品名称
+            <input id="live-name-input" type="text" maxlength="24" placeholder="比如 富贵子" />
+          </label>
+          <label class="live-title-field">所属类目
+            <input id="live-category-input" type="text" maxlength="16" placeholder="比如 绿植花卉" />
+          </label>
+        </div>
+        <p id="live-name-error" hidden>先写上商品名称。</p>
+
+        <section class="live-block">
+          <h3 class="field-title">商品基本信息<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">一行一条。冒号前面是问题，冒号后面那句放在问题下面。直播时卡片标题用商品名称，下面一列列往上滚。</span></button></h3>
+          <div class="live-brief-field">
+            <textarea id="live-brief-input" maxlength="800" rows="4" placeholder="一行一条，比如 好不好养：耐阴，土干了再浇"></textarea>
+            <button id="live-write-brief" class="ghost" type="button" data-icon="spark">按名称和类目生成</button>
+          </div>
+        </section>
+
+        <div class="live-media-row">
+        <section class="live-block">
+          <h3 class="field-title">商品视频<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">片子要自己选，不会自动生成。</span></button></h3>
+          <button id="live-draft-video" class="live-pick" type="button" data-icon="film">
+            <video id="live-video-preview" class="live-video-preview" muted loop playsinline hidden></video>
+            <span class="live-pick-replace"><span data-icon="refresh"></span>替换</span>
+            <span class="live-pick-copy">
+              <strong>选择片子</strong>
+              <em id="live-draft-video-name">还没选</em>
+            </span>
+          </button>
+        </section>
+
+        <section class="live-block">
+          <h3 class="field-title">Banner<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">自己选一张横幅，叠在片子上面。</span></button></h3>
+          <button id="live-draft-banner" class="live-pick" type="button" data-icon="image">
+            <img id="live-banner-preview" class="live-banner-preview" alt="" hidden />
+            <span class="live-pick-replace"><span data-icon="refresh"></span>替换</span>
+            <span class="live-pick-copy">
+              <strong>自己选一张</strong>
+              <em id="live-draft-banner-name">还没选</em>
+            </span>
+          </button>
+        </section>
+        </div>
+
+        <section class="live-block" id="live-draft-clip-zone">
+          <h3 class="field-title">辅助视频素材<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">可以一次拖进多段视频，比如直播间打包的画面，或单独的商品宣传画面。也可以点下面逐段加。进直播间后，点调控画面就能换上。</span></button></h3>
+          <div id="live-draft-clips"></div>
+          <div class="live-block-actions">
+            <button id="live-draft-clip-add" class="ghost" type="button" data-icon="plus">加一段素材</button>
+          </div>
+        </section>
+
+        <section class="live-block">
+          <h3 class="field-title">直播话术/直播讲解<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">自己写就按自己写的讲。点右下角先选一种讲解方式，再按名称、类目和基本信息来写，出现在右边直播画面。</span></button></h3>
+          <div class="live-ai-field">
+            <textarea id="live-script-input" maxlength="4000" rows="6" placeholder="自己写讲解。空着的话，用右下角按名称和类目生成。"></textarea>
+            <button id="live-write-script" class="ghost" type="button" data-icon="spark">用 AI 写讲解稿</button>
+          </div>
+          <div id="live-draft-intro" hidden></div>
+          <div id="live-draft-script" hidden></div>
+          <h3 class="field-title">回复短语<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">这些话出现在回复里。点一下，就填进回复框。AI写会按名称和类目，写出大家问得最多的问题该怎么回。</span></button></h3>
+          <div id="live-draft-replies"></div>
+          <div class="live-block-actions">
+            <button id="live-draft-reply-add" class="ghost" type="button" data-icon="plus">加一条回复</button>
+            <button id="live-write-replies" class="ghost" type="button" data-icon="spark">AI写</button>
+          </div>
+          <h3 class="field-title">调控话术<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">这些话出现在调控里。点对应的方向，就把这段放进下面。AI写会按这个类目里最合适的讲法来写。</span></button></h3>
+          <div id="live-draft-steers"></div>
+          <div class="live-block-actions">
+            <button id="live-draft-steer-add" class="ghost" type="button" data-icon="plus">加一条调控</button>
+            <button id="live-write-steers" class="ghost" type="button" data-icon="spark">AI写</button>
+          </div>
+        </section>
+
+        </div>
+        <div class="name-dialog-actions live-editor-foot">
+          <button class="ghost" type="button" data-cancel>先不创建</button>
+          <button type="submit">创建</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-hours" class="name-dialog" hidden>
+      <form class="name-dialog-card live-hour-card">
+        <strong>讲解时间</strong>
+        <p>选这场讲多久，勾上自动续写。续写可以选择只出文字，或连声音一起出。时间到了就暂停讲解，并关掉直播伴侣。</p>
+        <div class="live-hour-picks">
+          <button type="button" data-hours="1">1 小时</button>
+          <button type="button" data-hours="2">2 小时</button>
+          <button type="button" data-hours="3">3 小时</button>
+          <button type="button" data-hours="4">4 小时</button>
+        </div>
+        <div class="live-hour-custom">
+          <span>自己定</span>
+          <input id="live-hour-h" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="小时" />
+          <span>小时</span>
+          <input id="live-hour-m" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="分钟" />
+          <span>分钟</span>
+        </div>
+        <button id="live-hour-extend" class="live-hour-extend" type="button" aria-pressed="false">自动续写</button>
+        <button id="live-hour-voice" class="live-hour-extend" type="button" aria-pressed="false">续写不出声</button>
+        <p class="live-block-note">「续写不出声」时，时间没到就只接着写文案，这些字出现在讲解里，不送去生成声音。「续写出声」时，续写的文案也会读出来。还剩大约半小时，再跟大家说快要下播了。新的话不和前面重复。</p>
+        <div class="name-dialog-actions">
+          <button class="ghost" type="button" data-cancel>先不讲</button>
+          <button type="submit">开始讲解</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-more-time" class="name-dialog" hidden>
+      <form class="name-dialog-card live-hour-card">
+        <strong>加时长</strong>
+        <p>加在现在剩下的时间上。讲解接着讲，不用重新开始。</p>
+        <div class="live-hour-picks">
+          <button type="button" data-minutes="30">30 分钟</button>
+          <button type="button" data-minutes="60">1 小时</button>
+          <button type="button" data-minutes="120">2 小时</button>
+          <button type="button" data-minutes="180">3 小时</button>
+        </div>
+        <div class="live-hour-custom">
+          <span>自己定</span>
+          <input id="live-more-h" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="小时" />
+          <span>小时</span>
+          <input id="live-more-m" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="分钟" />
+          <span>分钟</span>
+        </div>
+        <div class="name-dialog-actions">
+          <button class="ghost" type="button" data-cancel>先不加</button>
+          <button type="submit">加上</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-cost" class="name-dialog" hidden>
+      <form class="name-dialog-card">
+        <strong id="live-cost-title">写出这一段</strong>
+        <p id="live-cost-text"></p>
+        <div class="name-dialog-actions">
+          <button class="ghost" type="button" data-cancel>先不写</button>
+          <button type="submit">开始写</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-confirm" class="name-dialog" hidden>
+      <form class="name-dialog-card">
+        <strong id="live-confirm-title"></strong>
+        <p id="live-confirm-text"></p>
+        <div class="name-dialog-actions">
+          <button class="ghost" type="button" data-cancel>先留着</button>
+          <button id="live-confirm-ok" class="danger" type="submit"></button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-intro-dialog" class="name-dialog" hidden>
+      <form class="name-dialog-card live-editor-card">
+        <strong>简单介绍</strong>
+        <p>写在左边画面右下角，比如土壤、施肥。卡片上的名字用商品名称。时钟在左下角，不用在这里改。</p>
+        <div id="live-intro-rows"></div>
+        <div class="name-dialog-actions">
+          <button id="live-intro-add" class="ghost" type="button" data-icon="plus">加一条</button>
+          <button class="ghost" type="button" data-cancel>先留着</button>
+          <button type="submit">记下</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-script-dialog" class="name-dialog" hidden>
+      <form class="name-dialog-card live-editor-card">
+        <strong>直播话术/直播讲解</strong>
+        <p>这些话出现在右边，直播时照着讲。这场结束后，点开讲就按这盆盆栽自由讲，不再照旧稿。分享画面时不要把这一边框进去。</p>
+        <div class="live-block-actions">
+          <button id="live-script-clear" class="ghost" type="button" data-icon="trash">结束直播</button>
+        </div>
+        <div id="live-script-rows"></div>
+        <div class="name-dialog-actions">
+          <button id="live-script-add" class="ghost" type="button" data-icon="plus">加一段</button>
+          <button class="ghost" type="button" data-cancel>先留着</button>
+          <button type="submit">记下</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="live-lineup" class="live-lineup" hidden>
+      <p class="live-lineup-note">按勾选顺序讲</p>
+      <div id="live-lineup-picks" class="live-lineup-picks"></div>
+      <button id="live-lineup-go" type="button">确认讲解</button>
+    </div>
+
+    <script src="../shell/wait-frame.js"></script>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="live-desk.js"></script>
+    <script src="live.js"></script>
+  </body>
+</html>

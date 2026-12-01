@@ -4,16 +4,16 @@ const { execFile } = require("child_process")
 const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron")
 const { analyze } = require("../analysis/hypit")
 const { readSettings, writeSettings, presentSettings } = require("./settings-store")
-const { jobsRoot, resolveJob, presentImage, frameUrl } = require("./files")
+const { jobsRoot, resolveJob, presentImage, frameUrl, fileInside } = require("./files")
 const { allowSource } = require("./protocol")
 const { presentRecord, latestRecord, listJobs, recordFromDir, renameJob, deleteJob } = require("./job-store")
 const { loadScript, createBlankJob, saveScript, restoreScript } = require("./script-store")
 const { generateCharacterImage } = require("./ark-images")
 const { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles } = require("./ark-video")
 const { createLongJob, loadLong, saveLong, addLongImages, dropLongImage, estimateLongStory, writeLongStory, estimateLongJudge, judgeLong, generateLongPiece } = require("./long-flow")
-const { loadFree, saveFree, addFreeImages, generateFree } = require("./free-video")
+const { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, addFreeImages, generateFree, openFreeImageInScript } = require("./free-video")
 const { subtitleCatalog } = require("./burn-subs")
-const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
+const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
 const { listTaskLinks, linkTaskPair, unlinkTaskPair } = require("./task-links")
 const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
@@ -26,6 +26,26 @@ const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips"
 const { applyWindowTheme } = require("./window-theme")
 const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
+const { liveBoard, liveOpen, liveCreate, liveSave, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
+const { readLiveScript, readLiveMore, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking } = require("./live-speech")
+
+function quitWebcastMate() {
+  const appName = "Douyin Webcast Mate"
+  return new Promise((resolve) => {
+    execFile("osascript", ["-e", `tell application "${appName}" to quit`], { timeout: 8000 }, () => {
+      setTimeout(() => {
+        execFile("pgrep", ["-x", appName], { timeout: 3000 }, (_error, stdout) => {
+          const pids = String(stdout || "").trim().split("\n").filter(Boolean)
+          if (!pids.length) {
+            resolve({ closed: true })
+            return
+          }
+          execFile("kill", ["-TERM", ...pids], { timeout: 3000 }, () => resolve({ closed: true }))
+        })
+      }, 1200)
+    })
+  })
+}
 
 function openFilmFolder(dir) {
   const folder = path.resolve(String(dir || ""))
@@ -150,13 +170,19 @@ function registerIpc() {
   })
   ipcMain.handle("films:open", (_event, groupKey) => openFilmFolder(openGroupFilms(groupKey)))
   ipcMain.handle("films:merge", (_event, groupKey) => mergeGroupOriginals(String(groupKey || "")))
+  ipcMain.handle("films:merge-picked", (_event, ids) => mergePickedOriginals(Array.isArray(ids) ? ids : []))
   ipcMain.handle("free:load", () => loadFree())
   ipcMain.handle("free:save", (_event, patch) => saveFree(patch || {}))
-  ipcMain.handle("free:pick-images", async (event) => {
+  ipcMain.handle("free:create", () => createFreeChat())
+  ipcMain.handle("free:open", (_event, id) => openFreeChat(id))
+  ipcMain.handle("free:rename", (_event, id, title) => renameFreeChat(id, title))
+  ipcMain.handle("free:drop", (_event, id) => dropFreeChat(id))
+  ipcMain.handle("free:pick-images", async (event, options) => {
+    const single = Boolean(options && options.single)
     const parent = BrowserWindow.fromWebContents(event.sender)
     const picked = await dialog.showOpenDialog(parent, {
-      title: "选择参考图",
-      properties: ["openFile", "multiSelections"],
+      title: single ? "选择这一帧" : "选择参考图",
+      properties: single ? ["openFile"] : ["openFile", "multiSelections"],
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
     })
     if (picked.canceled || !picked.filePaths.length) return []
@@ -167,7 +193,125 @@ function registerIpc() {
     if (!images.length) throw new Error("只能放入图片。")
     return images
   })
+  ipcMain.handle("free:import-images", (_event, paths) => {
+    const ready = addFreeImages([])
+    const dir = resolveJob(ready.jobId)
+    if (!dir) throw new Error("还没准备好这次自由创作。")
+    const images = copyImages(dir, collectFreeImagePaths(paths))
+    if (!images.length) throw new Error("只能放入图片。")
+    return images
+  })
   ipcMain.handle("free:generate", (_event, input) => generateFree(input || {}))
+  ipcMain.handle("live:board", () => liveBoard())
+  ipcMain.handle("live:open", (_event, id) => liveOpen(id))
+  ipcMain.handle("live:create", (_event, input) => liveCreate(input || {}))
+  ipcMain.handle("live:estimate-brief", (_event, input) => estimateLiveBrief(input || {}))
+  ipcMain.handle("live:write-brief", (_event, input) => writeLiveBrief(input || {}))
+  ipcMain.handle("live:estimate-script", (_event, input) => estimateLiveScript(input || {}))
+  ipcMain.handle("live:write-script", (_event, input) => writeLiveScript(input || {}))
+  ipcMain.handle("live:estimate-continue", (_event, input) => estimateLiveContinue(input || {}))
+  ipcMain.handle("live:write-continue", (_event, input) => writeLiveContinue(input || {}))
+  ipcMain.handle("live:estimate-reply", (_event, input) => estimateLiveReply(input || {}))
+  ipcMain.handle("live:write-reply", (_event, input) => writeLiveReply(input || {}))
+  ipcMain.handle("live:estimate-phrases", (_event, input) => estimateLivePhrases(input || {}))
+  ipcMain.handle("live:write-phrases", (_event, input) => writeLivePhrases(input || {}))
+  ipcMain.handle("live:speak-reply", (_event, text) => speakReply(text))
+  ipcMain.handle("live:estimate-banner", () => estimateLiveBanner())
+  ipcMain.handle("live:design-banner", (_event, input) => designLiveBanner(input || {}))
+  ipcMain.handle("live:saved-speech", () => savedSpeech())
+  ipcMain.handle("live:drop-played-speech", (_event, keep) => dropPlayedSpeech(keep))
+  ipcMain.handle("live:read-script", (event, input) => readLiveScript(input || {}, (part) => {
+    if (!event.sender.isDestroyed()) event.sender.send("live:speech-part", part)
+  }))
+  ipcMain.handle("live:read-more", (event, input) => readLiveMore(input || {}, (part) => {
+    if (!event.sender.isDestroyed()) event.sender.send("live:speech-part", part)
+  }))
+  ipcMain.handle("live:stop-script", () => {
+    stopSpeaking()
+    return true
+  })
+  ipcMain.handle("live:quit-mate", () => quitWebcastMate())
+  ipcMain.handle("live:choose-video", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择片子",
+      properties: ["openFile"],
+      filters: [{ name: "视频", extensions: ["mp4", "mov", "m4v"] }],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return ""
+    allowSource(picked.filePaths[0])
+    return picked.filePaths[0]
+  })
+  ipcMain.handle("live:allow-media", (_event, files) => {
+    const allowed = []
+    for (const file of Array.isArray(files) ? files : []) {
+      const resolved = path.resolve(String(file || ""))
+      const ext = path.extname(resolved).toLowerCase()
+      if (![".mp4", ".mov", ".m4v"].includes(ext)) continue
+      try {
+        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue
+      } catch {
+        continue
+      }
+      allowSource(resolved)
+      if (!allowed.includes(resolved)) allowed.push(resolved)
+    }
+    return allowed
+  })
+  ipcMain.handle("live:choose-banners", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择横幅",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return []
+    picked.filePaths.forEach((file) => allowSource(file))
+    return picked.filePaths
+  })
+  ipcMain.handle("live:save", (_event, id, patch) => liveSave(id, patch || {}))
+  ipcMain.handle("live:remove", (_event, id) => liveRemove(id))
+  ipcMain.handle("live:drop-banner", (_event, id, file) => liveDropBanner(id, file))
+  ipcMain.handle("live:pick-video", async (event, id) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "添加片子",
+      properties: ["openFile"],
+      filters: [{ name: "视频", extensions: ["mp4", "mov", "m4v"] }],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return null
+    return liveSetVideo(id, picked.filePaths[0])
+  })
+  ipcMain.handle("live:clear-video", (_event, id) => liveSetVideo(id, ""))
+  ipcMain.handle("live:pick-banners", async (event, id) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "添加横幅",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    })
+    if (picked.canceled || !picked.filePaths.length) return null
+    return liveAddBanners(id, picked.filePaths)
+  })
+  ipcMain.handle("free:open-script", (_event, input) => openFreeImageInScript(input || {}))
+  ipcMain.handle("free:save-image", async (event, rel) => {
+    const state = loadFree()
+    const dir = state.jobId ? resolveJob(state.jobId) : ""
+    const abs = dir && fileInside(dir, String(rel || ""))
+    if (!abs) throw new Error("这张图已经不在了。")
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const ext = path.extname(abs).replace(/^\./, "").toLowerCase() || "png"
+    const picked = await dialog.showSaveDialog(parent, {
+      title: "下载到本地",
+      defaultPath: path.join(app.getPath("downloads"), path.basename(abs)),
+      filters: [{ name: "图片", extensions: [ext] }],
+    })
+    if (picked.canceled || !picked.filePath) return { saved: false }
+    let dest = picked.filePath
+    if (!path.extname(dest)) dest = `${dest}.${ext}`
+    fs.copyFileSync(abs, dest)
+    return { saved: true }
+  })
   ipcMain.handle("film-tasks:list", () => refreshFilmTasks())
   ipcMain.handle("film-subs:presets", () => subtitleCatalog())
   ipcMain.handle("film-subs:burn", (event, id, input) => confirmSubtitles(String(id || ""), input || {}, (status) => {
@@ -293,6 +437,37 @@ function registerIpc() {
       throw error
     }
   })
+  function collectFreeImagePaths(paths) {
+    const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"])
+    const found = []
+    const seen = new Set()
+    const addFile = (file) => {
+      if (!file || seen.has(file)) return
+      if (!allowed.has(path.extname(file).toLowerCase())) return
+      seen.add(file)
+      found.push(file)
+    }
+    for (const raw of Array.isArray(paths) ? paths : []) {
+      const abs = path.resolve(String(raw || ""))
+      if (!abs) continue
+      let stat
+      try { stat = fs.statSync(abs) } catch { continue }
+      if (stat.isDirectory()) {
+        let names = []
+        try { names = fs.readdirSync(abs) } catch { continue }
+        names.forEach((name) => {
+          if (name.startsWith(".")) return
+          const child = path.join(abs, name)
+          let childStat
+          try { childStat = fs.statSync(child) } catch { return }
+          if (childStat.isFile()) addFile(child)
+        })
+        continue
+      }
+      if (stat.isFile()) addFile(abs)
+    }
+    return found
+  }
   function copyImages(dir, filePaths) {
     const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"])
     const refs = path.join(dir, "refs")

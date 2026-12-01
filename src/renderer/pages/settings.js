@@ -7,6 +7,9 @@ const panels = {
   account: document.querySelector("#settings-account"),
 }
 const keyInput = document.querySelector("#ark-key")
+const speechKeyInput = document.querySelector("#speech-key")
+const speechCloneKeyInput = document.querySelector("#speech-clone-key")
+const speechSpeakerInput = document.querySelector("#speech-speaker")
 const hypitInput = document.querySelector("#hypit-path")
 const libraryInput = document.querySelector("#library-path")
 const keyState = document.querySelector("#key-state")
@@ -58,9 +61,100 @@ function showPanel(name) {
 }
 
 function showHome() {
+  maskKeyFields()
   for (const panel of Object.values(panels)) panel.hidden = true
   home.hidden = false
 }
+
+function maskKey(input) {
+  input.type = "password"
+  const button = input.parentElement && input.parentElement.querySelector(".key-peek")
+  if (!button) return
+  button.textContent = "查看"
+  button.setAttribute("aria-pressed", "false")
+  button.setAttribute("aria-label", "查看 Key")
+}
+
+function revealKey(input) {
+  input.type = "text"
+  const button = input.parentElement && input.parentElement.querySelector(".key-peek")
+  if (!button) return
+  button.textContent = "隐藏"
+  button.setAttribute("aria-pressed", "true")
+  button.setAttribute("aria-label", "隐藏 Key")
+}
+
+function maskKeyFields() {
+  for (const input of [keyInput, speechKeyInput, speechCloneKeyInput]) {
+    if (input) maskKey(input)
+  }
+}
+
+function askLoginPassword() {
+  const dialog = document.querySelector("#key-peek-dialog")
+  const form = dialog.querySelector("form")
+  const field = dialog.querySelector("#key-peek-pass")
+  const error = dialog.querySelector("#key-peek-error")
+  const cancel = dialog.querySelector("[data-cancel]")
+  error.hidden = true
+  field.value = ""
+  dialog.hidden = false
+  window.requestAnimationFrame(() => dialog.classList.add("is-open"))
+  field.focus()
+  return new Promise((resolve) => {
+    let settled = false
+    function close(ok) {
+      if (settled) return
+      settled = true
+      form.removeEventListener("submit", onSubmit)
+      cancel.removeEventListener("click", onCancel)
+      dialog.removeEventListener("click", onBackdrop)
+      document.removeEventListener("keydown", onKey)
+      dialog.classList.remove("is-open")
+      const finish = () => {
+        dialog.hidden = true
+        field.value = ""
+        resolve(ok)
+      }
+      if (motionReduced) finish()
+      else window.setTimeout(finish, 280)
+    }
+    function onSubmit(event) {
+      event.preventDefault()
+      const typed = field.value
+      const account = window.liulangAccount.read()
+      if (!typed || typed !== account.password) {
+        error.hidden = false
+        error.textContent = typed ? "密码不对。" : "先输入登录密码。"
+        field.focus()
+        field.select()
+        return
+      }
+      close(true)
+    }
+    function onCancel() { close(false) }
+    function onBackdrop(event) { if (event.target === dialog) onCancel() }
+    function onKey(event) { if (event.key === "Escape") onCancel() }
+    form.addEventListener("submit", onSubmit)
+    cancel.addEventListener("click", onCancel)
+    dialog.addEventListener("click", onBackdrop)
+    document.addEventListener("keydown", onKey)
+  })
+}
+
+document.querySelector("#settings-key").addEventListener("click", async (event) => {
+  const button = event.target.closest(".key-peek")
+  if (!button) return
+  event.preventDefault()
+  const input = button.parentElement.querySelector("input")
+  if (!input) return
+  if (input.type === "text") {
+    maskKey(input)
+    return
+  }
+  const ok = await askLoginPassword()
+  if (ok) revealKey(input)
+})
 
 function shortPath(value) {
   const text = String(value || "").trim()
@@ -776,7 +870,12 @@ document.querySelector("#save-key").addEventListener("click", async () => {
     return
   }
   try {
-    settings = await window.pianxi.saveSettings({ arkKey })
+    settings = await window.pianxi.saveSettings({
+      arkKey,
+      speechKey: speechKeyInput.value.trim(),
+      speechCloneKey: speechCloneKeyInput.value.trim(),
+      speechSpeaker: speechSpeakerInput.value.trim(),
+    })
     document.querySelector("#key-saved").textContent = "已保存在本机。"
     paintSummary()
   } catch (error) {
@@ -874,6 +973,9 @@ async function load() {
   roles = cast && Array.isArray(cast.roles) ? cast.roles : []
   hypitInput.value = settings.hypitPath || ""
   keyInput.value = settings.arkKey || ""
+  speechKeyInput.value = settings.speechKey || ""
+  speechCloneKeyInput.value = settings.speechCloneKey || ""
+  speechSpeakerInput.value = settings.speechSpeaker || ""
   paintSummary()
   if (typeof mountIcons === "function") mountIcons(document)
 }

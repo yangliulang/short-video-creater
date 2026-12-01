@@ -140,7 +140,7 @@ function beginFilmTask(input) {
     status: "submitting",
     label: "正在提交",
     duration: Number(input && input.duration) || 0,
-    resolution: ["480p", "720p", "1080p"].includes(input && input.resolution) ? input.resolution : "720p",
+    resolution: ["480p", "720p", "1080p", "4k"].includes(input && input.resolution) ? input.resolution : "720p",
     ratio: ["16:9", "1:1", "9:16", "4:3", "3:4", "21:9"].includes(input && input.ratio) ? input.ratio : "9:16",
     refs: copyFilmRefs(input && input.refs),
     seedPath: String(input && input.seedPath || "").trim(),
@@ -187,7 +187,7 @@ function probeFilm(file) {
     ], { encoding: "utf8", timeout: 8000 })
     const stream = (JSON.parse(out).streams || [])[0] || {}
     const shortSide = Math.min(Number(stream.width) || 0, Number(stream.height) || 0)
-    const resolution = shortSide >= 1000 ? "1080p" : shortSide >= 600 ? "720p" : "480p"
+    const resolution = shortSide >= 2000 ? "4k" : shortSide >= 1000 ? "1080p" : shortSide >= 600 ? "720p" : "480p"
     const seconds = Math.round(Number(stream.duration) || 0)
     const lengths = [5, 10, 15, 20, 25, 30]
     const duration = lengths.reduce((best, item) => Math.abs(item - seconds) < Math.abs(best - seconds) ? item : best, lengths[0])
@@ -970,29 +970,13 @@ async function ensureAudio(bin, file, tempDir, index) {
 
 const mergingGroups = new Set()
 
-async function mergeGroupOriginals(groupKey) {
-  const key = String(groupKey || "")
-  if (!key) throw new Error("找不到这一组视频。")
-  if (mergingGroups.has(key)) throw new Error("这一组正在合并。")
-  const ready = tasksInGroup(key)
-    .map((task) => ({ task, file: originalFilm(task) }))
-    .filter((item) => item.file)
-  ready.sort((left, right) => {
-    const order = pieceOrder(left.task) - pieceOrder(right.task)
-    if (pieceOrder(left.task) && pieceOrder(right.task) && order) return order
-    return String(left.task.createdAt || "").localeCompare(String(right.task.createdAt || ""))
-  })
-  if (ready.length < 2) throw new Error("至少要有两段已经生成的原片。")
-  const bin = ffmpegBin()
-  if (!bin) throw new Error("这台电脑还没装好 FFmpeg，合并不了原片。")
-  mergingGroups.add(key)
+async function writeMergedFilm(bin, sources, dest) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pianxi-merge-"))
-  const dest = path.join(groupFilmDir(key), "合并原片.mp4")
   const tempOut = path.join(tempDir, "merged.mp4")
   try {
     const files = []
-    for (let index = 0; index < ready.length; index += 1) {
-      files.push(await ensureAudio(bin, ready[index].file, tempDir, index))
+    for (let index = 0; index < sources.length; index += 1) {
+      files.push(await ensureAudio(bin, sources[index], tempDir, index))
     }
     const shape = await runFile(ffprobeBin(), [
       "-v", "error",
@@ -1027,6 +1011,34 @@ async function mergeGroupOriginals(groupKey) {
     await runFile(bin, args, 480000)
     fs.copyFileSync(tempOut, dest)
     return { count: files.length, file: dest }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  }
+}
+
+function orderedOriginals(tasks) {
+  const ready = tasks
+    .map((task) => ({ task, file: originalFilm(task) }))
+    .filter((item) => item.file)
+  ready.sort((left, right) => {
+    const order = pieceOrder(left.task) - pieceOrder(right.task)
+    if (pieceOrder(left.task) && pieceOrder(right.task) && order) return order
+    return String(left.task.createdAt || "").localeCompare(String(right.task.createdAt || ""))
+  })
+  return ready
+}
+
+async function mergeGroupOriginals(groupKey) {
+  const key = String(groupKey || "")
+  if (!key) throw new Error("找不到这一组视频。")
+  if (mergingGroups.has(key)) throw new Error("这一组正在合并。")
+  const ready = orderedOriginals(tasksInGroup(key))
+  if (ready.length < 2) throw new Error("至少要有两段已经生成的原片。")
+  const bin = ffmpegBin()
+  if (!bin) throw new Error("这台电脑还没装好 FFmpeg，合并不了原片。")
+  mergingGroups.add(key)
+  try {
+    return await writeMergedFilm(bin, ready.map((item) => item.file), path.join(groupFilmDir(key), "合并原片.mp4"))
   } catch (error) {
     if (error && /ffmpeg|ffprobe|ENOENT/i.test(String(error.message || ""))) {
       throw new Error("原片没有合成。可以再试一次。")
@@ -1034,8 +1046,29 @@ async function mergeGroupOriginals(groupKey) {
     throw new Error("原片没有合成。可以再试一次。")
   } finally {
     mergingGroups.delete(key)
-    fs.rmSync(tempDir, { recursive: true, force: true })
   }
 }
 
-module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, publishFinishedFilm, openGroupFilms, mergeGroupOriginals, probeFilm, continueFilm, readContinuePack, editFilm, readEditPack }
+async function mergePickedOriginals(ids) {
+  const wanted = new Set((Array.isArray(ids) ? ids : []).map((id) => String(id || "")).filter(Boolean))
+  const tasks = readTasks().filter((task) => wanted.has(task.id))
+  if (!tasks.length) throw new Error("先勾选要合成的视频。")
+  const keys = new Set(tasks.map((task) => String(task.source || task.jobId || task.id)))
+  if (keys.size !== 1) throw new Error("要选同一个项目里的视频。")
+  const key = [...keys][0]
+  if (mergingGroups.has(key)) throw new Error("这一组正在合并。")
+  const ready = orderedOriginals(tasks)
+  if (ready.length < 2) throw new Error("至少要有两段已经生成的原片。")
+  const bin = ffmpegBin()
+  if (!bin) throw new Error("这台电脑还没装好 FFmpeg，合并不了原片。")
+  mergingGroups.add(key)
+  try {
+    return await writeMergedFilm(bin, ready.map((item) => item.file), path.join(groupFilmDir(key), "选中合成.mp4"))
+  } catch {
+    throw new Error("原片没有合成。可以再试一次。")
+  } finally {
+    mergingGroups.delete(key)
+  }
+}
+
+module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, publishFinishedFilm, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, probeFilm, continueFilm, readContinuePack, editFilm, readEditPack }

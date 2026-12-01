@@ -8,8 +8,8 @@ const INPUT_YUAN_PER_MILLION = 3.2
 const OUTPUT_YUAN_PER_MILLION = 16
 const IMAGE_OUTPUT_YUAN = 0.13
 const IMAGE_INPUT_YUAN = 0.05
-const VIDEO_RATE = { "480p": 70, "720p": 70, "1080p": 77 }
-const VIDEO_SIZE = { "480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920] }
+const VIDEO_RATE = { "480p": 70, "720p": 70, "1080p": 77, "4k": 31 }
+const VIDEO_SIZE = { "480p": [480, 854], "720p": [720, 1280], "1080p": [1080, 1920], "4k": [2160, 3840] }
 
 function billFile() {
   return path.join(app.getPath("userData"), "bill.json")
@@ -88,7 +88,7 @@ function probeFilm(file) {
     ], { encoding: "utf8", timeout: 8000 })
     const stream = (JSON.parse(out).streams || [])[0] || {}
     const shortSide = Math.min(Number(stream.width) || 0, Number(stream.height) || 0)
-    const resolution = shortSide >= 1000 ? "1080p" : shortSide >= 600 ? "720p" : "480p"
+    const resolution = shortSide >= 2000 ? "4k" : shortSide >= 1000 ? "1080p" : shortSide >= 600 ? "720p" : "480p"
     const seconds = Math.round(Number(stream.duration) || 0)
     const lengths = [5, 10, 15, 20, 25, 30]
     const duration = lengths.reduce((best, item) => Math.abs(item - seconds) < Math.abs(best - seconds) ? item : best, lengths[0])

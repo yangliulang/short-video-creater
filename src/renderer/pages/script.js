@@ -463,30 +463,14 @@ function textHasSpeech(text) {
   return bodies.some(Boolean)
 }
 
-const SPEAK_RULE = "花括号里的字是台词。画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。"
-const SILENT_RULE = "所有话术都是空的。整段不要让任何人说话，不要念稿，不要配旁白。按每一段的画面故事，轻轻模拟正在发生的自然声音，比如传送带运转、拿起或放下东西、脚步。声音要轻、要贴着动作，不要另外编一句台词。"
-const MIXED_RULE = "花括号里有字的段，画面里的人用普通话按顺序亲口说出来，一个字都不要改，人声要清楚，不要用音乐或环境声盖住。花括号是空的段，不要让任何人说话，不要念稿，不要配旁白，只按那一段的画面故事轻轻带出对应的自然声音，比如传送带运转、拿起东西。"
-const QUIET_SOUND = "声音：不要让任何人说话，不要念稿，不要配旁白。按这一段画面故事里正在发生的动作，轻轻带出对应的自然声音，比如传送带运转、拿起或放下东西、脚步。只要一点点，贴着动作。"
-
-function speechRule(segments) {
-  const list = Array.isArray(segments) ? segments : []
-  if (!list.length) return SPEAK_RULE
-  const spoken = list.filter(segmentHasSpeech).length
-  if (!spoken) return SILENT_RULE
-  if (spoken < list.length) return MIXED_RULE
-  return SPEAK_RULE
-}
-
 function segmentPromptBlock(segment, index) {
   const speech = spokenText(segment.script)
   const story = sceneCopy(segment).trim() || "（这一段还没有画面和故事）"
-  const lines = [
+  return [
     `第 ${index + 1} 段 ${spanText(segment)}`,
     speech ? `台词：{${speech}}` : "台词：{}",
     `画面与故事：${story}`,
-  ]
-  if (!speech) lines.push(QUIET_SOUND)
-  return lines.join("\n")
+  ].join("\n")
 }
 
 function wholePrompt() {
@@ -495,52 +479,14 @@ function wholePrompt() {
   const head = [
     mentioned ? "" : roleOpening(),
     "请按下面每一段的台词和对应的画面故事，生成一整段连续的视频。整段时长控制在 30 秒以内。",
-    speechRule(draft.segments),
     "不要在画面里写字幕，也不要出现任何文字。",
     orderLine(),
   ].filter(Boolean)
   return [...head, "", blocks.length ? blocks.join("\n\n") : "还没有口播段。"].join("\n")
 }
 
-function swapSpeechRule(text) {
-  const rule = speechRule(draft && draft.segments)
-  let next = String(text || "")
-    .replace(/花括号里的字是台词。[^\n]*\n?/g, "")
-    .replace(/所有话术都是空的。[^\n]*\n?/g, "")
-    .replace(/花括号里有字的段，画面里的人[^\n]*\n?/g, "")
-  const anchor = next.search(/不要在画面里写字幕/)
-  if (anchor >= 0) return `${next.slice(0, anchor)}${rule}\n${next.slice(anchor)}`
-  const duration = next.search(/整段时长/)
-  if (duration >= 0) {
-    const end = next.indexOf("\n", duration)
-    const cut = end < 0 ? next.length : end + 1
-    return `${next.slice(0, cut)}${rule}\n${next.slice(cut)}`
-  }
-  return `${rule}\n${next}`
-}
-
-function applyLiveSegments(prompt) {
-  const blocks = (draft.segments || []).map(segmentPromptBlock)
-  let text = String(prompt || "").trim()
-  const line = orderLine()
-  if (/按各段顺序来讲[^\n]*/.test(text)) text = text.replace(/按各段顺序来讲[^\n]*/, line)
-  else if (/按各段画面故事往下演[^\n]*/.test(text)) text = text.replace(/按各段画面故事往下演[^\n]*/, line)
-  else if (/按顺序来讲[^\n]*/.test(text)) text = text.replace(/按顺序来讲[^\n]*/, line)
-  else text = `${text}\n${line}`.trim()
-  text = swapSpeechRule(text)
-  if (!blocks.length) return text
-  const start = text.search(/第 \d+ 段 /)
-  const body = blocks.join("\n\n")
-  if (start < 0) return `${text}\n\n${body}`.trim()
-  return `${text.slice(0, start).replace(/\s+$/, "")}\n\n${body}`.trim()
-}
-
-function syncOpenPrompt() {
-  if (!wholeFilm || wholeFilm.hidden || filmBusy) return
-  const dirty = promptIsDirty()
-  wholePromptField.value = applyLiveSegments(wholePromptField.value)
-  if (!dirty) markPromptClean(wholePromptField.value)
-  else syncPromptDirty()
+function savedPrompt(version) {
+  return version && String(version.prompt || "").trim() ? version.prompt : wholePrompt()
 }
 
 function payload() {
@@ -1039,7 +985,6 @@ function renderSegment(segment, index) {
     preview.textContent = text || "还没有话术"
     preview.classList.toggle("is-empty", !text)
     refreshBriefs()
-    syncOpenPrompt()
     queueSave()
   })
   speech.append(script)
@@ -1054,7 +999,6 @@ function renderSegment(segment, index) {
     segment.story = story.value
     segment.visual = ""
     refreshBriefs()
-    syncOpenPrompt()
     queueSave()
   })
   bindMentionField(story)
@@ -1605,7 +1549,13 @@ const IDEA_WISH_HISTORY_KEY = "pianxi-idea-wish-history"
 const POLISH_MUST_HISTORY_KEY = "pianxi-polish-must-history"
 const BRIEF_HISTORY_MAX = 12
 
+function ideaWishHistoryKey() {
+  const id = draft && draft.id ? String(draft.id) : ""
+  return id ? `${IDEA_WISH_HISTORY_KEY}:${id}` : ""
+}
+
 function loadBriefHistory(key) {
+  if (!key) return []
   try {
     const data = JSON.parse(localStorage.getItem(key) || "[]")
     if (!Array.isArray(data)) return []
@@ -1616,6 +1566,7 @@ function loadBriefHistory(key) {
 }
 
 function rememberBriefHistory(key, text, maxLen) {
+  if (!key) return
   const value = String(text || "").trim().slice(0, maxLen || 800)
   if (!value) return
   const next = [value, ...loadBriefHistory(key).filter((item) => item !== value)].slice(0, BRIEF_HISTORY_MAX)
@@ -1805,13 +1756,13 @@ function openBriefIdea(anchor, segment) {
       wish.focus()
       return
     }
-    rememberBriefHistory(IDEA_WISH_HISTORY_KEY, brief, 800)
+    rememberBriefHistory(ideaWishHistoryKey(), brief, 800)
     closeConfirmPop()
     askBriefIdea(anchor, segment, brief)
   })
   choice.append(cancel, go)
   const wishHistory = mountBriefHistory(wish, {
-    key: IDEA_WISH_HISTORY_KEY,
+    key: ideaWishHistoryKey(),
     maxLen: 800,
     title: "历史建议",
   })
@@ -1963,7 +1914,7 @@ function openMaterialIdea(anchor, shots) {
       return
     }
     const brief = wish.value.trim()
-    if (brief) rememberBriefHistory(IDEA_WISH_HISTORY_KEY, brief, 800)
+    if (brief) rememberBriefHistory(ideaWishHistoryKey(), brief, 800)
     const pickedKind = kind
     const pickedSeconds = seconds
     closeConfirmPop()
@@ -1971,7 +1922,7 @@ function openMaterialIdea(anchor, shots) {
   })
   choice.append(cancel, go)
   const wishHistory = mountBriefHistory(wish, {
-    key: IDEA_WISH_HISTORY_KEY,
+    key: ideaWishHistoryKey(),
     maxLen: 800,
     title: "历史建议",
   })
@@ -3525,7 +3476,7 @@ async function togglePromptVersion(item) {
   const focus = picked.length === 1 ? picked[0] : item
   if (focus.id === currentPromptId) {
     if (picked.length === 1) {
-      wholePromptField.value = applyLiveSegments(focus.prompt)
+      wholePromptField.value = savedPrompt(focus)
       markPromptClean(wholePromptField.value)
     }
     paintPromptVersions()
@@ -3571,7 +3522,7 @@ async function dropPromptVersion(item) {
   }
   pickedPromptIds.delete(item.id)
   const current = currentPromptVersion()
-  wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  wholePromptField.value = savedPrompt(current)
   markPromptClean(wholePromptField.value)
   paintPromptVersions()
   showFilmStatus(`已删掉「${item.title}」。`, false)
@@ -3587,7 +3538,7 @@ async function choosePromptVersion(versionId) {
     return
   }
   const item = currentPromptVersion()
-  if (item) wholePromptField.value = applyLiveSegments(item.prompt)
+  if (item) wholePromptField.value = savedPrompt(item)
   markPromptClean(wholePromptField.value)
   paintPromptVersions()
 }
@@ -3613,7 +3564,7 @@ async function openWholeFilm() {
   }
   pickedPromptIds.clear()
   const current = currentPromptVersion()
-  wholePromptField.value = current ? applyLiveSegments(current.prompt) : wholePrompt()
+  wholePromptField.value = savedPrompt(current)
   markPromptClean(wholePromptField.value)
   paintPromptVersions()
   if (!filmBusy) {
@@ -3798,31 +3749,7 @@ function ensureSpoken(prompt) {
     const clean = spokenText(body)
     return clean ? `台词：{${clean}}` : "台词：{}"
   })
-  text = text.replace(/台词：\{\}\n(画面与故事：[^\n]*)(?!\n声音：)/g, (_all, story) => `台词：{}\n${story}\n${QUIET_SOUND}`)
-  const bodies = braceSpeech(text)
-  const spoken = bodies.filter(Boolean).length
-  const rule = (!bodies.length || spoken === bodies.length)
-    ? SPEAK_RULE
-    : spoken
-      ? MIXED_RULE
-      : SILENT_RULE
-  text = text.replace(/花括号里的字是台词。[^\n]*\n?/g, "")
-  text = text.replace(/所有话术都是空的。[^\n]*\n?/g, "")
-  text = text.replace(/花括号里有字的段，画面里的人[^\n]*\n?/g, "")
-  if (spoken === 0 && bodies.length) {
-    text = text.replace(/按各段顺序来讲[^\n]*/g, "按各段画面故事往下演，不要开口说话。人物、场景和素材用在这一整段里。")
-    text = text.replace(/按顺序来讲[^\n]*/g, "按各段画面故事往下演，不要开口说话。")
-    text = text.replace(/使用 @[^\s。]+ 的音色说话，整段不要换成别的声线。/g, "")
-    text = text.replace(/说话用 @[^\s。]+ 的音色，整段不要换成别的声线，也不要念录音里的原话。/g, "")
-    text = text.replace(/说话就用这个人自己的声线，不要念录音里的原话。/g, "")
-    text = text.replace(/台词只按花括号里的字说，不要念录音里的原话。/g, "")
-    text = text.replace(/台词只按花括号里的字说。/g, "")
-    text = text.replace(/按花括号里的台词亲口说。/g, "这一段没有台词，不要开口说话。")
-    text = text.replace(/使用 @音频\d+ 的音色说话，整段不要换成别的声线。/g, "这一段没有台词，不要开口说话。")
-    text = text.replace(/这个人开口就用这一段的声线，整段不要换成别的声音，也不要复读录音里的原话。/g, "这一段没有台词，不要用这个声音说话，也不要复读录音里的原话。")
-  }
-  if (!text.includes(rule.slice(0, 8))) text = `${rule}\n${text}`
-  if (!text.includes("不要在画面里写字幕")) text = `不要在画面里写字幕，也不要出现任何文字。\n${text}`
+  text = text.replace(/\n{3,}/g, "\n\n")
   return lead ? `${lead}\n\n${text}` : text
 }
 

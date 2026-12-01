@@ -184,22 +184,37 @@ function projectStage(dir, record, tasks) {
   }
 }
 
+function existingFilm(file) {
+  try {
+    if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return path.resolve(file)
+  } catch { /* 这个文件用不了 */ }
+  return ""
+}
+
 function coverFilm(dir, record, tasks) {
-  const films = path.join(dir, "films")
-  if (!fs.existsSync(films)) return ""
-  const files = fs.readdirSync(films).filter((name) => name.toLowerCase().endsWith(".mp4") && fs.statSync(path.join(films, name)).isFile())
-  if (!files.length) return ""
   const jobId = String(record.id || path.basename(dir))
-  const known = tasks.filter((task) => {
-    const video = task && task.video && path.resolve(task.video)
-    if (!video || !fs.existsSync(video) || !fs.statSync(video).isFile()) return false
-    return String(task.jobId || "") === jobId || video.startsWith(path.resolve(films) + path.sep)
-  })
-  known.sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
-  if (known[0]) return path.resolve(known[0].video)
-  const ranked = files.map((name) => path.join(films, name))
-  ranked.sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs)
-  return ranked[0] || ""
+  const owned = (Array.isArray(tasks) ? tasks : [])
+    .filter((task) => String(task && task.jobId || "") === jobId)
+    .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+  for (const task of owned) {
+    const video = existingFilm(task && task.video)
+    if (video) return video
+  }
+  for (const task of owned) {
+    const plain = existingFilm(task && task.plain)
+    if (plain) return plain
+  }
+  const files = []
+  for (const folder of [path.join(dir, "films"), path.join(dir, "subtitle-src")]) {
+    if (!fs.existsSync(folder)) continue
+    for (const name of fs.readdirSync(folder)) {
+      if (!name.toLowerCase().endsWith(".mp4")) continue
+      const file = existingFilm(path.join(folder, name))
+      if (file) files.push(file)
+    }
+  }
+  files.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+  return files[0] || ""
 }
 
 function postersRoot() {

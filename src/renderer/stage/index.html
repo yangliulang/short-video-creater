@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>直播画面</title>
+    <link rel="stylesheet" href="stage.css" />
+  </head>
+  <body>
+    <div id="desk">
+    <div id="stage">
+      <video id="film" muted loop playsinline autoplay disablepictureinpicture disableremoteplayback></video>
+      <div id="banner">
+        <div class="banner-frame movable" data-anchor="top" data-base="translate(-10.2px, 44.8px)">
+          <img class="banner-art" alt="" draggable="false" />
+        </div>
+      </div>
+      <div id="clock-slot" class="movable" data-style="led" data-anchor="bottom-left">
+        <div id="clock-shadow"></div>
+        <div id="clock-tilt"><div id="clock"></div></div>
+      </div>
+      <aside id="card" class="movable" data-style="seal" data-anchor="bottom-right">
+        <div class="rim">
+          <div class="body">
+            <div class="title"></div>
+            <div class="window"><div class="track"></div></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <aside id="cue">
+      <div id="cue-switch" class="cue-switch"></div>
+      <header class="cue-head">
+        <div class="cue-kicker">讲解</div>
+        <div class="cue-title"></div>
+      </header>
+      <div class="cue-list"></div>
+      <p class="cue-foot">分享直播时，只框左边这一屏。</p>
+    </aside>
+    </div>
+    <script src="stage.js"></script>
+  </body>
+</html>

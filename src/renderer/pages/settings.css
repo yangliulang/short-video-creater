@@ -90,6 +90,32 @@
   color: var(--muted);
 }
 
+.key-secret {
+  position: relative;
+  display: block;
+}
+
+.settings-panel .key-secret input {
+  padding: 10px 12px 10px 84px;
+}
+
+.key-peek {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  z-index: 1;
+  height: 28px;
+  padding: 0 12px;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#key-peek-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+
 .settings-panel input,
 .settings-panel textarea,
 .settings-panel select {

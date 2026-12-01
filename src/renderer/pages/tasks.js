@@ -13,6 +13,8 @@ const taskPlayer = document.querySelector("#task-player")
 const taskPlayerVideo = document.querySelector("#task-player-video")
 const taskPlayerTitle = document.querySelector("#task-player-title")
 const tasksById = new Map()
+const pickedFilms = new Set()
+let pickingMerge = false
 let firstPaint = true
 let pulling = false
 let latestJobs = []
@@ -87,6 +89,7 @@ function taskCard() {
     </div>
     <div class="film-task-media">
       <div class="film-task-plain" hidden>
+        <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
         <button class="film-task-clip" data-kind="plain" type="button" aria-label="预览无字幕">
           <video muted playsinline preload="metadata" tabindex="-1"></video>
           <span>无字幕</span>
@@ -95,6 +98,7 @@ function taskCard() {
         <button class="film-task-continue" type="button">接着创作</button>
       </div>
       <div class="film-task-shot" hidden>
+        <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
         <button class="film-task-clip" data-kind="video" type="button" aria-label="预览成片">
           <video muted playsinline preload="metadata" tabindex="-1"></video>
           <span>有字幕</span>
@@ -180,11 +184,16 @@ function paintProgress(card, task, now) {
   box.querySelector(".film-task-progress-note").textContent = view.note
 }
 
+function playableFilm(task) {
+  if (!task) return ""
+  return task.videoUrl || task.plainUrl || ""
+}
+
 function coverTask(tasks) {
   const sourced = tasks.find((task) => task.sourceUrl)
   if (sourced) return sourced
-  const finished = tasks.filter((task) => task.videoUrl)
-  finished.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+  const finished = tasks.filter((task) => playableFilm(task))
+  finished.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
   if (finished[0]) return finished[0]
   return tasks.find((task) => task.sourceStill) || tasks[0]
 }
@@ -194,8 +203,9 @@ function fillSource(group, task) {
   const source = group.querySelector(".task-group-source")
   const still = group.querySelector(".task-group-still")
   const blank = group.querySelector(".task-group-blank")
-  const cover = !task.sourceUrl && task.videoUrl ? `${task.videoUrl}#t=0.1` : ""
-  play.disabled = !(task.sourceUrl || task.videoUrl)
+  const film = playableFilm(task)
+  const cover = !task.sourceUrl && film ? `${film}#t=0.1` : ""
+  play.disabled = !(task.sourceUrl || film)
   if (task.sourceUrl) {
     showMedia(source, `${task.sourceUrl}#t=0.1`)
     source.hidden = false
@@ -264,7 +274,15 @@ function groupShell() {
       </div>
     </header>
     <div class="task-group-fold">
-      <div class="task-group-items"></div>
+      <div class="task-group-fold-body">
+        <div class="task-pick-bar" hidden>
+          <span>已选 0 条</span>
+          <button class="task-pick-merge" data-icon="film" type="button">合成视频</button>
+          <button class="task-pick-subs" data-icon="pencil" type="button">合成字幕</button>
+          <button class="task-pick-clear ghost" type="button">取消选择</button>
+        </div>
+        <div class="task-group-items"></div>
+      </div>
     </div>
   `
   if (typeof mountIcons === "function") mountIcons(group)
@@ -950,8 +968,45 @@ function paintTasks(tasks) {
   paintGroupLinks()
   noteReviews(items)
   refreshOpenPlayer(items)
+  syncPicks()
   firstPaint = false
   revealJob()
+}
+
+function pickedIds(group) {
+  if (!group || group.dataset.poster) return []
+  return [...group.querySelectorAll(".film-task")]
+    .map((card) => card.dataset.id)
+    .filter((id) => pickedFilms.has(id))
+}
+
+function syncPicks() {
+  const alive = new Set()
+  for (const card of taskList.querySelectorAll(".film-task")) {
+    const id = card.dataset.id || ""
+    if (id) alive.add(id)
+    const on = pickedFilms.has(id)
+    card.classList.toggle("is-picked", on)
+    for (const input of card.querySelectorAll(".film-task-pick input")) input.checked = on
+  }
+  for (const id of [...pickedFilms]) if (!alive.has(id)) pickedFilms.delete(id)
+  for (const group of taskList.querySelectorAll(".task-group")) {
+    const bar = group.querySelector(".task-pick-bar")
+    if (!bar) continue
+    const ids = pickedIds(group)
+    const wasHidden = bar.hidden
+    bar.hidden = ids.length === 0
+    const count = bar.querySelector("span")
+    if (count) count.textContent = `已选 ${ids.length} 条`
+    const merge = bar.querySelector(".task-pick-merge")
+    const subs = bar.querySelector(".task-pick-subs")
+    if (merge) merge.disabled = pickingMerge || ids.length < 2
+    if (subs) subs.disabled = ids.length < 1
+    if (wasHidden && !bar.hidden && !motionReduced()) {
+      bar.classList.add("is-entering")
+      bar.addEventListener("animationend", () => bar.classList.remove("is-entering"), { once: true })
+    }
+  }
 }
 
 function revealJob() {
@@ -1173,7 +1228,61 @@ taskLinkActions?.addEventListener("pointerleave", (event) => {
 })
 window.addEventListener("resize", () => paintLinkWires())
 taskBoard.addEventListener("scroll", () => paintLinkWires(), true)
+taskBoard.addEventListener("change", (event) => {
+  const input = event.target.closest(".film-task-pick input")
+  if (!input) return
+  const card = input.closest(".film-task")
+  const group = card && card.closest(".task-group")
+  const id = card && card.dataset.id
+  if (!id || !group || group.dataset.poster) {
+    input.checked = false
+    return
+  }
+  if (input.checked) pickedFilms.add(id)
+  else pickedFilms.delete(id)
+  syncPicks()
+})
 taskBoard.addEventListener("click", (event) => {
+  const pickClear = event.target.closest(".task-pick-clear")
+  if (pickClear) {
+    const group = pickClear.closest(".task-group")
+    for (const id of pickedIds(group)) pickedFilms.delete(id)
+    syncPicks()
+    return
+  }
+  const pickMerge = event.target.closest(".task-pick-merge")
+  if (pickMerge) {
+    const group = pickMerge.closest(".task-group")
+    const ids = pickedIds(group)
+    if (pickMerge.disabled || ids.length < 2) return
+    pickingMerge = true
+    syncPicks()
+    showToast("正在把选中的原片合成一条。")
+    window.pianxi.mergePickedFilms(ids).then((result) => {
+      const count = result && result.count ? result.count : ids.length
+      showToast(`已经把选中的 ${count} 段合成一条，放在这个项目的文件夹里。`)
+    }).catch((error) => {
+      const message = String(error && error.message || "").replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, "")
+      showToast(message || "原片没有合成。可以再试一次。")
+    }).finally(() => {
+      pickingMerge = false
+      syncPicks()
+    })
+    return
+  }
+  const pickSubs = event.target.closest(".task-pick-subs")
+  if (pickSubs) {
+    const group = pickSubs.closest(".task-group")
+    const chosen = pickedIds(group).map((id) => tasksById.get(id)).filter(Boolean)
+    if (!chosen.length || pickSubs.disabled) return
+    if (chosen.some((task) => !task.plainUrl || task.status === "subtitling" || burningIds.has(task.id))) {
+      showToast("选中的视频里还有没生成好的，先等它生成完。")
+      return
+    }
+    openReview(chosen[0], chosen.length > 1 ? chosen : undefined)
+    return
+  }
+  if (event.target.closest(".film-task-pick")) return
   const clear = event.target.closest(".task-group-clear")
   if (clear) {
     const group = clear.closest(".task-group")
@@ -1221,6 +1330,7 @@ taskBoard.addEventListener("click", (event) => {
     const task = coverTask(tasks)
     if (task && task.sourceUrl) openResult(task, "source")
     else if (task && task.videoUrl) openResult(task, "video")
+    else if (task && task.plainUrl) openResult(task, "plain")
     return
   }
   const toggle = event.target.closest(".task-group-toggle")

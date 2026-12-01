@@ -2,6 +2,9 @@ const thread = document.querySelector("#free-thread")
 const empty = document.querySelector("#free-empty")
 const log = document.querySelector("#free-log")
 const pending = document.querySelector("#free-pending")
+const ends = document.querySelector("#free-ends")
+const firstSlot = document.querySelector("#free-first")
+const lastSlot = document.querySelector("#free-last")
 const kindMenu = document.querySelector("#free-kind-menu")
 const kindButton = document.querySelector("#free-kind")
 const kindLabel = document.querySelector("#free-kind-label")
@@ -13,8 +16,10 @@ const specPop = document.querySelector("#free-spec-pop")
 const tierGroup = document.querySelector("#free-tier-group")
 const countGroup = document.querySelector("#free-count-group")
 const lengthGroup = document.querySelector("#free-length-group")
+const qualityGroup = document.querySelector("#free-quality-group")
 const secondsNode = document.querySelector("#free-seconds")
 const ratiosNode = document.querySelector("#free-ratios")
+const qualitiesNode = document.querySelector("#free-qualities")
 const tiersNode = document.querySelector("#free-tiers")
 const countsNode = document.querySelector("#free-counts")
 const costNode = document.querySelector("#free-cost")
@@ -31,19 +36,30 @@ const view = document.querySelector("#free-view")
 const viewImage = document.querySelector("#free-view-image")
 const viewVideo = document.querySelector("#free-view-video")
 const viewCaption = document.querySelector("#free-view-caption")
+const viewPrev = document.querySelector("#free-view-prev")
+const viewNext = document.querySelector("#free-view-next")
 
 const RATIO_LABELS = { "9:16": "竖版", "16:9": "横版", "1:1": "正方" }
+const RESOLUTION_LABELS = { "480p": "480p", "720p": "720p", "1080p": "1080p", "4k": "4K" }
 const LENGTHS = [5, 10, 15, 20, 25, 30]
 const RATIOS = ["9:16", "16:9", "1:1"]
+const RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
 const TIERS = ["1K", "1.5K", "2K"]
 const COUNTS = [1, 2, 3, 4]
 const PLACEHOLDERS = {
-  video: "写下想要的画面。也可以配上左边的图片。",
+  video: "写下想要的画面。参考图是过程，首帧和尾帧单独放在旁边。",
   image: "结合图片，写下想要的画面",
+  chat: "写下想说的话。可以带上图片让它看，也可以只写一段话。",
 }
+const CHAT_INPUT_YUAN = 3
+const CHAT_OUTPUT_YUAN = 15
+const CHAT_IMAGE_TOKENS = 1500
+const CHAT_OUTPUT_TOKENS = 500
 let videoQuote = { key: "", text: "" }
 let state = null
 let shots = []
+let endFrames = { first: null, last: null }
+let pageReady = false
 let holding = null
 let pollTimer = 0
 let painted = false
@@ -51,8 +67,46 @@ let sending = false
 let finishing = false
 let refTarget = null
 let viewPath = ""
+let viewGallery = []
+let viewIndex = 0
+let viewBaseCaption = ""
 let viewCloseTimer = 0
 const known = new Set()
+const enteringShots = new Set()
+const composer = document.querySelector("#free-composer")
+const chatList = document.querySelector("#free-chat-list")
+const chatNew = document.querySelector("#free-chat-new")
+const chatsAside = document.querySelector("#free-chats")
+const chatFold = document.querySelector("#free-chat-fold")
+const freeMain = document.querySelector("#free-main")
+const enteringChats = new Set()
+
+function chatsNarrow() {
+  return chatsAside.classList.contains("is-narrow")
+}
+
+function paintChatFold() {
+  const narrow = chatsNarrow()
+  chatFold.dataset.icon = narrow ? "forward" : "back"
+  chatFold.setAttribute("aria-expanded", narrow ? "false" : "true")
+  chatFold.setAttribute("aria-label", narrow ? "展开对话" : "收起对话")
+  const old = chatFold.querySelector(".icon")
+  if (old) old.remove()
+  if (typeof mountIcons === "function") mountIcons(chatFold)
+}
+
+function setChatsNarrow(narrow) {
+  chatsAside.classList.toggle("is-narrow", narrow)
+  paintChatFold()
+  try { localStorage.setItem("pianxi-free-chats-narrow", narrow ? "1" : "0") } catch { /* 记不住就只改这一次 */ }
+}
+
+try {
+  if (localStorage.getItem("pianxi-free-chats-narrow") === "1") chatsAside.classList.add("is-narrow")
+} catch { /* 用展开的宽度 */ }
+paintChatFold()
+let sendingChatId = ""
+let applyingComposer = false
 
 function ask(title, text, okLabel, cancelLabel) {
   askTitle.textContent = title
@@ -127,6 +181,24 @@ function imageCostText() {
   return formatYuan(each * (Number(state && state.count) || 1))
 }
 
+function textTokens(text) {
+  let count = 0
+  for (const char of String(text || "")) count += /[\u3400-\u9fff]/.test(char) ? 1 : 0.25
+  return Math.ceil(count)
+}
+
+function chatCostText() {
+  let input = 24
+  const turns = state && Array.isArray(state.turns) ? state.turns : []
+  for (const turn of turns) {
+    if (turn.kind !== "chat") continue
+    input += textTokens(turn.text) + textTokens(turn.reply)
+  }
+  input += textTokens(textField.value)
+  input += sendableShots().length * CHAT_IMAGE_TOKENS
+  return formatYuan((input * CHAT_INPUT_YUAN + CHAT_OUTPUT_TOKENS * CHAT_OUTPUT_YUAN) / 1000000)
+}
+
 function closeMenus() {
   for (const menu of [kindMenu, specMenu]) {
     menu.classList.remove("is-open")
@@ -157,11 +229,16 @@ function paintSpec(parts) {
   })
 }
 
+function resolutionLabel(value) {
+  return RESOLUTION_LABELS[value] || "720p"
+}
+
 function syncComposer() {
   if (!state) return
   const imageMode = state.kind === "image"
-  kindLabel.textContent = imageMode ? "图片生成" : "视频生成"
-  const nextIcon = imageMode ? "image" : "film"
+  const chatMode = state.kind === "chat"
+  kindLabel.textContent = chatMode ? "纯聊天" : imageMode ? "图片生成" : "视频生成"
+  const nextIcon = chatMode ? "chat" : imageMode ? "image" : "film"
   if (kindButton.dataset.icon !== nextIcon) {
     kindButton.dataset.icon = nextIcon
     const old = kindButton.querySelector(".icon")
@@ -171,33 +248,50 @@ function syncComposer() {
   for (const button of kindPop.querySelectorAll("button")) {
     button.classList.toggle("is-on", button.dataset.kind === state.kind)
   }
+  specMenu.hidden = chatMode
+  if (chatMode) {
+    specMenu.classList.remove("is-open")
+    specPop.hidden = true
+    specButton.setAttribute("aria-expanded", "false")
+  }
   tierGroup.hidden = !imageMode
   countGroup.hidden = !imageMode
-  lengthGroup.hidden = imageMode
+  qualityGroup.hidden = imageMode || chatMode
+  lengthGroup.hidden = imageMode || chatMode
   const tier = state.tier || "2K"
   const count = state.count || 1
+  const resolution = RESOLUTIONS.includes(state.resolution) ? state.resolution : "720p"
   markChips(ratiosNode, state.ratio)
+  markChips(qualitiesNode, resolution)
   markChips(tiersNode, tier)
   markChips(countsNode, count)
   markChips(secondsNode, state.seconds)
   paintSpec(imageMode
     ? [state.ratio, tier, `${count}张`]
-    : [state.ratio, `${state.seconds} 秒`])
-  if (document.activeElement !== textField) textField.placeholder = PLACEHOLDERS[imageMode ? "image" : "video"]
+    : [state.ratio, resolutionLabel(resolution), `${state.seconds} 秒`])
+  if (document.activeElement !== textField) textField.placeholder = PLACEHOLDERS[chatMode ? "chat" : imageMode ? "image" : "video"]
+  const goLabel = goButton.querySelector(".wait-label")
+  if (goLabel) goLabel.textContent = chatMode ? "发送" : "生成"
+  goButton.setAttribute("aria-label", chatMode ? "发送" : "生成")
+  paintEnds()
+  if (chatMode) {
+    costNode.textContent = `预计花费 ${chatCostText()}`
+    return
+  }
   if (imageMode) {
     costNode.textContent = `预计花费 ${imageCostText()}`
     return
   }
-  const key = `${state.seconds}|${state.ratio}`
+  const key = `${state.seconds}|${state.ratio}|${resolution}`
   costNode.textContent = videoQuote.key === key && videoQuote.text ? `预计花费 ${videoQuote.text}` : "预计花费"
   if (videoQuote.key !== key) refreshVideoQuote(key)
 }
 
 async function refreshVideoQuote(key) {
   try {
-    const estimate = await window.pianxi.estimateFilm({ seconds: state.seconds, ratio: state.ratio, resolution: "720p" })
+    const estimate = await window.pianxi.estimateFilm({ seconds: state.seconds, ratio: state.ratio, resolution: state.resolution || "720p" })
     videoQuote = { key, text: estimate.money }
-    if (state && state.kind !== "image" && `${state.seconds}|${state.ratio}` === key) {
+    if (state && state.kind === "video" && `${state.seconds}|${state.ratio}|${state.resolution || "720p"}` === key) {
       costNode.textContent = `预计花费 ${estimate.money}`
     }
   } catch { /* 报价失败时先留着原来的字 */ }
@@ -207,15 +301,49 @@ function running(turn) {
   return ["submitting", "queued", "running", "subtitling"].includes(turn.status)
 }
 
+function refCap() {
+  return state && state.kind === "video" ? 30 : 10
+}
+
+function capNotice() {
+  if (state && state.kind === "video") return "一次最多 30 张参考图。多出来的没有放进来。"
+  if (state && state.kind === "chat") return "一次最多 10 张图。多出来的没有放进来。"
+  return "一次最多 10 张参考图。多出来的没有放进来。"
+}
+
+function sendableShots() {
+  return shots.slice(0, refCap())
+}
+
 function paintShots() {
   pending.replaceChildren()
   pending.hidden = shots.length === 0
-  shots.forEach((shot) => {
+  shots.forEach((shot, index) => {
     const item = document.createElement("div")
     item.className = "free-shot"
+    item.dataset.path = shot.path
+    if (enteringShots.has(shot.path) && !motionReduced()) {
+      item.classList.add("is-entering")
+      item.addEventListener("animationend", () => {
+        item.classList.remove("is-entering")
+        enteringShots.delete(shot.path)
+      }, { once: true })
+    } else {
+      enteringShots.delete(shot.path)
+    }
+    const open = document.createElement("button")
+    open.type = "button"
+    open.className = "free-shot-open"
+    open.setAttribute("aria-label", shotOrderLabel(index))
     const img = document.createElement("img")
     img.src = shot.url
     img.alt = ""
+    img.draggable = false
+    open.append(img)
+    open.addEventListener("click", () => {
+      const gallery = shots.filter((item) => item && item.url)
+      openPreview("image", shot.url, "参考图", shot.path, gallery)
+    })
     const remove = document.createElement("button")
     remove.type = "button"
     remove.className = "free-shot-remove"
@@ -223,19 +351,367 @@ function paintShots() {
     remove.setAttribute("aria-label", "拿掉这张图")
     remove.addEventListener("click", async () => {
       askOk.classList.add("danger")
-      const ok = await ask("拿掉这张图", "这张图还没发给模型。拿掉之后，这一次生成不会用它。", "拿掉这张图", "先留着")
+      const chatMode = state && state.kind === "chat"
+      const ok = await ask("拿掉这张图", chatMode ? "这张图还没发出去。拿掉之后，这一次聊天不会带上它。" : "这张图还没发给模型。拿掉之后，这一次生成不会用它。", "拿掉这张图", "先留着")
       askOk.classList.remove("danger")
-      if (!ok) return
-      shots = shots.filter((item) => item.path !== shot.path)
-      paintShots()
+      if (!ok || !item.isConnected) return
+      const finish = () => {
+        if (!shots.some((current) => current.path === shot.path)) return
+        shots = shots.filter((current) => current.path !== shot.path)
+        enteringShots.delete(shot.path)
+        paintShots()
+      }
+      if (motionReduced()) {
+        finish()
+        return
+      }
+      item.classList.add("is-leaving")
+      item.addEventListener("animationend", finish, { once: true })
+      window.setTimeout(finish, 400)
     })
-    item.append(img, remove)
+    const order = document.createElement("span")
+    order.className = "free-shot-index"
+    order.textContent = String(index + 1)
+    item.append(open, order, remove)
     pending.append(item)
   })
   if (typeof mountIcons === "function") mountIcons(pending)
+  if (state && state.kind === "image") costNode.textContent = `预计花费 ${imageCostText()}`
+  if (state && state.kind === "chat") costNode.textContent = `预计花费 ${chatCostText()}`
+  rememberDraft()
 }
 
-function resultMedia(kind, url, caption, arrive, path) {
+function shotOrderLabel(index) {
+  return `第 ${index + 1} 张参考图，点击放大，拖动可以换位置`
+}
+
+function refreshShotIndexes() {
+  ;[...pending.querySelectorAll(".free-shot")].forEach((item, index) => {
+    const tag = item.querySelector(".free-shot-index")
+    if (tag) tag.textContent = String(index + 1)
+    const open = item.querySelector(".free-shot-open")
+    if (open) open.setAttribute("aria-label", shotOrderLabel(index))
+  })
+}
+
+function slideShots(card, next) {
+  const frames = [...pending.querySelectorAll(".free-shot")].filter((item) => item !== card).map((item) => [item, item.getBoundingClientRect()])
+  if (next) pending.insertBefore(card, next)
+  else pending.append(card)
+  if (motionReduced()) return
+  for (const [item, box] of frames) {
+    const now = item.getBoundingClientRect()
+    const dx = box.left - now.left
+    const dy = box.top - now.top
+    if (!dx && !dy) continue
+    item.style.transition = "none"
+    item.style.transform = `translate(${dx}px, ${dy}px)`
+    void item.offsetWidth
+    requestAnimationFrame(() => {
+      item.style.transition = ""
+      item.style.transform = ""
+    })
+  }
+}
+
+function placeShot(card, x) {
+  const items = [...pending.querySelectorAll(".free-shot")].filter((item) => !item.classList.contains("is-leaving"))
+  const boxes = new Map(items.map((item) => [item, item.getBoundingClientRect()]))
+  const cardBox = boxes.get(card)
+  if (!cardBox || items.length < 2) return
+  const row = items.filter((item) => Math.abs(boxes.get(item).top - cardBox.top) < 8)
+  const index = items.indexOf(card)
+  const rowIndex = row.indexOf(card)
+  if (rowIndex === 0 && x < cardBox.left && index > 0) {
+    slideShots(card, items[index - 1])
+    refreshShotIndexes()
+    return
+  }
+  if (rowIndex === row.length - 1 && x > cardBox.right && index < items.length - 1) {
+    slideShots(card, items[index + 1].nextElementSibling)
+    refreshShotIndexes()
+    return
+  }
+  let before = null
+  for (const item of row) {
+    if (item === card) continue
+    const box = boxes.get(item)
+    if (x < box.left + box.width / 2) {
+      before = item
+      break
+    }
+  }
+  if (!before) {
+    const last = row[row.length - 1]
+    if (card === last) return
+    slideShots(card, last.nextElementSibling)
+    refreshShotIndexes()
+    return
+  }
+  if (card.nextElementSibling === before) return
+  slideShots(card, before)
+  refreshShotIndexes()
+}
+
+function commitShotOrder() {
+  const paths = [...pending.querySelectorAll(".free-shot")].map((item) => item.dataset.path).filter(Boolean)
+  const byPath = new Map(shots.map((shot) => [shot.path, shot]))
+  const next = paths.map((path) => byPath.get(path)).filter(Boolean)
+  if (next.length !== shots.length) return
+  shots = next
+  refreshShotIndexes()
+  rememberDraft()
+}
+
+function bindShotOrder() {
+  let drag = null
+  let suppressCard = null
+  pending.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return
+    const card = event.target.closest(".free-shot")
+    if (!card || !pending.contains(card) || card.classList.contains("is-leaving")) return
+    if (event.target.closest(".free-shot-remove")) return
+    const box = card.getBoundingClientRect()
+    drag = {
+      pointer: event.pointerId,
+      card,
+      dx: event.clientX - box.left,
+      x: event.clientX,
+      active: false,
+    }
+    try { card.setPointerCapture(event.pointerId) } catch { /* 这次按下没有被系统接住 */ }
+  })
+  pending.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return
+    if (!drag.active && Math.abs(event.clientX - drag.x) < 5) return
+    if (!drag.active) {
+      drag.active = true
+      drag.card.classList.add("is-dragging")
+      pending.classList.add("is-sorting")
+    }
+    event.preventDefault()
+    placeShot(drag.card, event.clientX)
+    drag.card.style.transform = "none"
+    const box = drag.card.getBoundingClientRect()
+    drag.card.style.transform = `translateX(${event.clientX - drag.dx - box.left}px)`
+  })
+  const end = (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return
+    const card = drag.card
+    const active = drag.active
+    drag = null
+    pending.classList.remove("is-sorting")
+    card.classList.remove("is-dragging")
+    if (!active) {
+      card.style.transform = ""
+      return
+    }
+    suppressCard = card
+    if (motionReduced()) card.style.transform = ""
+    else requestAnimationFrame(() => { card.style.transform = "" })
+    card.classList.add("is-settled")
+    window.setTimeout(() => card.classList.remove("is-settled"), 360)
+    commitShotOrder()
+  }
+  pending.addEventListener("pointerup", end)
+  pending.addEventListener("pointercancel", end)
+  pending.addEventListener("click", (event) => {
+    if (!suppressCard) return
+    const card = event.target.closest(".free-shot")
+    if (card !== suppressCard) return
+    suppressCard = null
+    event.preventDefault()
+    event.stopPropagation()
+  }, true)
+}
+
+function paintEnds() {
+  const show = Boolean(state && state.kind === "video")
+  const reveal = show && ends.hidden && pageReady && !motionReduced()
+  ends.hidden = !show
+  if (!show) return
+  paintEndSlot(firstSlot, "first", "首帧")
+  paintEndSlot(lastSlot, "last", "尾帧")
+  if (reveal) {
+    for (const node of ends.querySelectorAll(".free-end")) {
+      node.classList.add("is-entering")
+      node.addEventListener("animationend", () => node.classList.remove("is-entering"), { once: true })
+    }
+  }
+  rememberDraft()
+}
+
+function paintEndSlot(node, key, label) {
+  const shot = endFrames[key]
+  const signature = shot ? shot.path : ""
+  if (node.dataset.signature === signature && node.firstChild) return
+  const had = node.dataset.signature !== undefined
+  node.dataset.signature = signature
+  node.replaceChildren()
+  if (!shot) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "free-upload free-end-pick"
+    button.dataset.icon = "image"
+    button.setAttribute("aria-label", `放入${label}`)
+    button.append(label)
+    button.addEventListener("click", () => pickEnd(key))
+    node.append(button)
+    if (typeof mountIcons === "function") mountIcons(node)
+    return
+  }
+  const item = document.createElement("div")
+  item.className = "free-shot"
+  if (had && pageReady && !motionReduced()) item.classList.add("is-entering")
+  const open = document.createElement("button")
+  open.type = "button"
+  open.className = "free-shot-open"
+  open.setAttribute("aria-label", `放大看${label}`)
+  const img = document.createElement("img")
+  img.src = shot.url
+  img.alt = label
+  open.append(img)
+  open.addEventListener("click", () => openPreview("image", shot.url, label, shot.path))
+  const tag = document.createElement("span")
+  tag.className = "free-end-tag"
+  tag.textContent = label
+  const remove = document.createElement("button")
+  remove.type = "button"
+  remove.className = "free-shot-remove"
+  remove.dataset.icon = "close"
+  remove.setAttribute("aria-label", `拿掉${label}`)
+  remove.addEventListener("click", () => clearEnd(key, label, item))
+  item.append(open, tag, remove)
+  node.append(item)
+  if (typeof mountIcons === "function") mountIcons(node)
+}
+
+async function pickEnd(key) {
+  let picked = []
+  try {
+    picked = await window.pianxi.pickFreeImages({ single: true })
+  } catch (error) {
+    toastError(error, "没有放进图片。")
+    return
+  }
+  const image = (Array.isArray(picked) ? picked : []).find((item) => item && item.path && item.url)
+  if (!image) return
+  endFrames[key] = { path: image.path, url: image.url }
+  paintEnds()
+}
+
+async function clearEnd(key, label, item) {
+  askOk.classList.add("danger")
+  const ok = await ask(`拿掉${label}`, "这张图还没发给模型。拿掉之后，这一次生成不会用它。", `拿掉${label}`, "先留着")
+  askOk.classList.remove("danger")
+  if (!ok || !item.isConnected) return
+  let done = false
+  const finish = () => {
+    if (done) return
+    done = true
+    endFrames[key] = null
+    paintEnds()
+  }
+  if (motionReduced()) {
+    finish()
+    return
+  }
+  item.classList.add("is-leaving")
+  item.addEventListener("animationend", finish, { once: true })
+  window.setTimeout(finish, 400)
+}
+
+async function acceptEndDrop(key, transfer) {
+  const paths = droppedPaths(transfer)
+  if (!paths.length) {
+    showToast("把图片拖到这里。")
+    return
+  }
+  let picked = []
+  try {
+    picked = await window.pianxi.importFreeImages(paths.slice(0, 1))
+  } catch (error) {
+    toastError(error, "没有放进图片。")
+    return
+  }
+  const image = (Array.isArray(picked) ? picked : []).find((item) => item && item.path && item.url)
+  if (!image) return
+  if (paths.length > 1) showToast("这一格只放一张。")
+  endFrames[key] = { path: image.path, url: image.url }
+  paintEnds()
+}
+
+function composerHasDraft() {
+  return Boolean(textField.value.trim() || shots.length || endFrames.first || endFrames.last)
+}
+
+function frameShot(image) {
+  if (!image || !image.path || !image.url) return null
+  return { path: image.path, url: image.url }
+}
+
+async function restoreTurn(turn) {
+  if (!turn) return
+  if (composerHasDraft()) {
+    const ok = await ask("放回这一条", "编辑框里还有没发出去的内容。放回去会换掉现在这些。", "放回这一条", "先留着")
+    if (!ok) return
+  }
+  const imageMode = turn.kind === "image"
+  const chatMode = turn.kind === "chat"
+  textField.value = turn.text || ""
+  shots = (Array.isArray(turn.images) ? turn.images : []).map(frameShot).filter(Boolean).slice(0, imageMode || chatMode ? 10 : 30)
+  enteringShots.clear()
+  shots.forEach((shot) => enteringShots.add(shot.path))
+  endFrames = {
+    first: imageMode || chatMode ? null : frameShot(turn.firstFrame),
+    last: imageMode || chatMode ? null : frameShot(turn.lastFrame),
+  }
+  firstSlot.dataset.signature = "restore"
+  lastSlot.dataset.signature = "restore"
+  const patch = { kind: chatMode ? "chat" : imageMode ? "image" : "video" }
+  if (!chatMode && RATIOS.includes(turn.ratio)) patch.ratio = turn.ratio
+  if (imageMode) {
+    if (TIERS.includes(turn.tier)) patch.tier = turn.tier
+    if (COUNTS.includes(Number(turn.count))) patch.count = Number(turn.count)
+  } else if (!chatMode && LENGTHS.includes(Number(turn.seconds))) {
+    patch.seconds = Number(turn.seconds)
+    if (RESOLUTIONS.includes(turn.resolution)) patch.resolution = turn.resolution
+  }
+  try {
+    state = await window.pianxi.saveFree(patch)
+  } catch (error) {
+    toastError(error, "没有放回编辑框。")
+    return
+  }
+  paintShots()
+  paint()
+  textField.focus()
+  const end = textField.value.length
+  textField.setSelectionRange(end, end)
+}
+
+function absorbShots(picked) {
+  const incoming = (Array.isArray(picked) ? picked : []).filter((image) => image && image.path && image.url)
+  if (!incoming.length) return
+  const cap = refCap()
+  let added = 0
+  let overflow = false
+  for (const image of incoming) {
+    if (shots.some((shot) => shot.path === image.path)) continue
+    if (shots.length >= cap) {
+      overflow = true
+      break
+    }
+    enteringShots.add(image.path)
+    shots.push(image)
+    added += 1
+  }
+  if (added) paintShots()
+  if (overflow) showToast(capNotice())
+  else if (!added) showToast("这些图已经在参考图里。")
+}
+
+function resultMedia(kind, url, caption, arrive, path, gallery) {
   const button = document.createElement("button")
   button.type = "button"
   button.className = "free-open"
@@ -253,42 +729,111 @@ function resultMedia(kind, url, caption, arrive, path) {
   }
   if (arrive) media.classList.add("is-arriving")
   button.append(media)
-  button.addEventListener("click", () => openPreview(kind, url, caption, path))
+  button.addEventListener("click", () => openPreview(kind, url, caption, path, gallery))
   if (kind === "image" && path) {
     button.addEventListener("contextmenu", (event) => openRefMenu(event, { path, url }))
   }
   return button
 }
 
+function attachedPictures(turn) {
+  const pictures = []
+  if (turn.firstFrame && turn.firstFrame.url) pictures.push({ ...turn.firstFrame, tag: "首帧" })
+  if (turn.lastFrame && turn.lastFrame.url) pictures.push({ ...turn.lastFrame, tag: "尾帧" })
+  ;(Array.isArray(turn.images) ? turn.images : []).forEach((image) => {
+    if (image && image.url) pictures.push(image)
+  })
+  return pictures
+}
+
 function fillTurn(node, turn, arrive) {
   node.replaceChildren()
   const say = document.createElement("div")
   say.className = "free-say"
-  if (turn.images.length) {
+  const pictures = attachedPictures(turn)
+  if (pictures.length) {
     const row = document.createElement("div")
     row.className = "free-shots"
-    turn.images.forEach((image) => {
+    pictures.forEach((image) => {
       const button = document.createElement("button")
       button.type = "button"
       button.className = "free-shot-open"
-      button.setAttribute("aria-label", "放大看这张参考图")
+      button.setAttribute("aria-label", image.tag ? `放大看${image.tag}` : "放大看这张参考图")
       const img = document.createElement("img")
       img.src = image.url
-      img.alt = ""
+      img.alt = image.tag || ""
       button.append(img)
-      button.addEventListener("click", () => openPreview("image", image.url, "参考图"))
+      if (image.tag) {
+        const tag = document.createElement("span")
+        tag.className = "free-end-tag"
+        tag.textContent = image.tag
+        button.append(tag)
+      }
+      button.addEventListener("click", () => openPreview("image", image.url, image.tag || "参考图"))
       row.append(button)
     })
     say.append(row)
   }
   const words = document.createElement("p")
   words.textContent = turn.text
-  say.append(words)
+  const edit = document.createElement("button")
+  edit.type = "button"
+  edit.className = "free-reedit ghost"
+  edit.textContent = "再次编辑"
+  edit.addEventListener("click", (event) => {
+    event.stopPropagation()
+    restoreTurn(turn)
+  })
+  say.append(words, edit)
   const back = document.createElement("div")
   back.className = "free-back"
   const shape = RATIO_LABELS[turn.ratio] || turn.ratio
   const urls = Array.isArray(turn.imageUrls) && turn.imageUrls.length ? turn.imageUrls : (turn.imageUrl ? [turn.imageUrl] : [])
-  if (turn.kind === "image" && urls.length) {
+  if (turn.kind === "chat") {
+    back.classList.add("is-chat")
+    if (running(turn)) {
+      back.setAttribute("aria-busy", "true")
+      const bones = document.createElement("div")
+      bones.className = "free-chat-bones"
+      bones.setAttribute("aria-label", "正在回复")
+      for (let index = 0; index < 3; index += 1) {
+        bones.append(document.createElement("span"))
+      }
+      back.append(bones)
+    } else if (turn.reply) {
+      const reply = document.createElement("p")
+      reply.className = "free-reply"
+      reply.textContent = turn.reply
+      if (arrive) reply.classList.add("is-arriving")
+      back.append(reply)
+    } else {
+      const note = document.createElement("p")
+      note.textContent = turn.label || "这次没有回上话。"
+      back.append(note)
+    }
+  } else if (turn.kind === "image" && running(turn)) {
+    const count = Math.max(urls.length, Number(turn.count) || 1)
+    const note = document.createElement("p")
+    const tier = turn.tier || "2K"
+    note.textContent = count > 1 ? `图片 · ${tier} · ${shape} · 正在生成` : `图片 · ${tier} · ${shape}`
+    const grid = document.createElement("div")
+    grid.className = count > 1 ? "free-results" : "free-results is-single"
+    const pictures = Array.isArray(turn.results) && turn.results.length
+      ? turn.results
+      : urls.map((url) => ({ path: "", url }))
+    pictures.forEach((picture) => grid.append(resultMedia("image", picture.url, note.textContent, arrive, picture.path, pictures)))
+    for (let index = pictures.length; index < count; index += 1) {
+      const bone = document.createElement("div")
+      bone.className = "free-skeleton"
+      bone.dataset.ratio = turn.ratio || "9:16"
+      bone.setAttribute("aria-label", "正在生成")
+      grid.append(bone)
+    }
+    back.setAttribute("aria-busy", "true")
+    const line = document.createElement("span")
+    line.className = "free-skeleton-line"
+    back.append(grid, line, note)
+  } else if (turn.kind === "image" && urls.length) {
     const note = document.createElement("p")
     const tier = turn.tier || "2K"
     note.textContent = urls.length > 1 ? `图片 · ${tier} · ${shape} · ${urls.length} 张` : `图片 · ${tier} · ${shape}`
@@ -297,11 +842,11 @@ function fillTurn(node, turn, arrive) {
     const pictures = Array.isArray(turn.results) && turn.results.length
       ? turn.results
       : urls.map((url) => ({ path: "", url }))
-    pictures.forEach((picture) => grid.append(resultMedia("image", picture.url, note.textContent, arrive, picture.path)))
+    pictures.forEach((picture) => grid.append(resultMedia("image", picture.url, note.textContent, arrive, picture.path, pictures)))
     back.append(grid, note)
   } else if (turn.videoUrl) {
     const note = document.createElement("p")
-    note.textContent = `视频 · ${turn.seconds} 秒 · ${shape}`
+    note.textContent = `视频 · ${turn.seconds} 秒 · ${resolutionLabel(turn.resolution)} · ${shape}`
     back.append(resultMedia("video", turn.videoUrl, note.textContent, arrive), note)
   } else if (running(turn)) {
     back.setAttribute("aria-busy", "true")
@@ -332,11 +877,17 @@ function closeRefMenu() {
   refTarget = null
 }
 
+function ratioFor(file) {
+  if (!state || !file) return ""
+  const turn = state.turns.find((item) => Array.isArray(item.results) && item.results.some((picture) => picture.path === file))
+  return turn && RATIOS.includes(turn.ratio) ? turn.ratio : ""
+}
+
 function openRefMenu(event, image) {
   event.preventDefault()
   event.stopPropagation()
   if (!image || !image.path) return
-  refTarget = { path: image.path, url: image.url }
+  refTarget = { path: image.path, url: image.url, ratio: image.ratio || ratioFor(image.path) }
   refMenu.hidden = false
   refMenu.classList.remove("is-open")
   const pad = 8
@@ -353,27 +904,73 @@ function useAsReference() {
   const image = refTarget
   closeRefMenu()
   if (!image) return
-  if (shots.some((shot) => shot.path === image.path)) {
-    showToast("这张图已经在参考图里。")
-    return
-  }
-  if (shots.length >= 6) {
-    showToast("一次最多 6 张参考图。")
-    return
-  }
-  shots.push({ path: image.path, url: image.url })
-  paintShots()
-  if (state && state.kind === "image") costNode.textContent = `预计花费 ${imageCostText()}`
+  absorbShots([{ path: image.path, url: image.url }])
 }
 
-function openPreview(kind, url, caption, path) {
+async function openInScript() {
+  const image = refTarget
+  closeRefMenu()
+  if (!image || !image.path) return
+  try {
+    const created = await window.pianxi.openFreeInScript({ path: image.path, ratio: image.ratio || "" })
+    location.assign(pageHref("script", { job: created.id }))
+  } catch (error) {
+    toastError(error, "没有打开视频创作。")
+  }
+}
+
+function syncViewNav() {
+  const many = viewGallery.length > 1
+  viewPrev.hidden = !many
+  viewNext.hidden = !many
+  if (!many) return
+  viewPrev.disabled = viewIndex <= 0
+  viewNext.disabled = viewIndex >= viewGallery.length - 1
+}
+
+function viewCaptionText() {
+  if (viewGallery.length < 2) return viewBaseCaption
+  const place = `第 ${viewIndex + 1} / ${viewGallery.length} 张`
+  return viewBaseCaption ? `${viewBaseCaption} · ${place}` : place
+}
+
+function applyViewPicture(direction) {
+  const picture = viewGallery[viewIndex]
+  if (picture) {
+    viewPath = String(picture.path || "")
+    viewImage.src = picture.url
+  }
+  viewCaption.textContent = viewCaptionText()
+  viewImage.alt = viewCaption.textContent
+  syncViewNav()
+  if (!direction || motionReduced()) return
+  viewImage.classList.remove("is-arrive", "is-step-next", "is-step-prev")
+  void viewImage.offsetWidth
+  viewImage.classList.add(direction > 0 ? "is-step-next" : "is-step-prev")
+}
+
+function stepPreview(direction) {
+  if (viewGallery.length < 2) return
+  const next = viewIndex + direction
+  if (next < 0 || next >= viewGallery.length) return
+  closeRefMenu()
+  viewIndex = next
+  applyViewPicture(direction)
+}
+
+function openPreview(kind, url, caption, path, gallery) {
   window.clearTimeout(viewCloseTimer)
   viewCloseTimer = 0
+  const list = kind === "image" && Array.isArray(gallery) ? gallery.filter((item) => item && item.url) : []
+  viewGallery = list.length > 1 ? list : []
+  viewIndex = Math.max(0, viewGallery.findIndex((item) => item.url === url))
+  viewBaseCaption = caption || ""
   viewPath = kind === "image" ? String(path || "") : ""
-  viewCaption.textContent = caption || ""
-  viewImage.classList.remove("is-arrive")
+  viewCaption.textContent = viewCaptionText()
+  viewImage.classList.remove("is-arrive", "is-step-next", "is-step-prev")
   viewVideo.classList.remove("is-arrive")
   if (kind === "video") {
+    syncViewNav()
     viewImage.hidden = true
     viewImage.removeAttribute("src")
     viewVideo.hidden = false
@@ -388,7 +985,9 @@ function openPreview(kind, url, caption, path) {
     viewVideo.hidden = true
     viewImage.hidden = false
     viewImage.src = url
-    viewImage.alt = caption || ""
+    viewImage.alt = viewCaption.textContent
+    if (viewGallery.length) applyViewPicture(0)
+    else syncViewNav()
     if (!motionReduced()) viewImage.classList.add("is-arrive")
   }
   view.hidden = false
@@ -416,10 +1015,229 @@ function closePreview() {
   else viewCloseTimer = window.setTimeout(finish, 280)
 }
 
+function ownHolding() {
+  return holding && state && holding.chatId === state.activeId ? holding : null
+}
+
 function shownTurns() {
   const turns = state.turns.slice()
-  if (holding && !turns.some((turn) => turn.id === holding.id)) turns.push(holding)
+  const pending = ownHolding()
+  if (pending && !turns.some((turn) => turn.id === pending.id)) turns.push(pending)
   return turns
+}
+
+function currentDraft() {
+  return {
+    text: textField.value,
+    images: shots.map((shot) => shot.path),
+    firstFrame: endFrames.first ? endFrames.first.path : "",
+    lastFrame: endFrames.last ? endFrames.last.path : "",
+  }
+}
+
+function draftSignature() {
+  return JSON.stringify(currentDraft())
+}
+
+function rememberDraft() {
+  if (applyingComposer || !state || !state.activeId) return
+  const signature = draftSignature()
+  if (signature === rememberDraft.signature) return
+  rememberDraft.signature = signature
+  const id = state.activeId
+  const draft = currentDraft()
+  window.clearTimeout(rememberDraft.timer)
+  rememberDraft.timer = window.setTimeout(() => {
+    if (!state || state.activeId !== id) return
+    window.pianxi.saveFree({ draft }).catch(() => {})
+  }, 400)
+}
+
+function applyComposer(draft) {
+  applyingComposer = true
+  const data = draft && typeof draft === "object" ? draft : {}
+  textField.value = data.text || ""
+  shots = (Array.isArray(data.images) ? data.images : []).map(frameShot).filter(Boolean)
+  endFrames = {
+    first: frameShot(data.firstFrame),
+    last: frameShot(data.lastFrame),
+  }
+  enteringShots.clear()
+  firstSlot.dataset.signature = "switch"
+  lastSlot.dataset.signature = "switch"
+  paintShots()
+  paintEnds()
+  applyingComposer = false
+  rememberDraft.signature = draftSignature()
+}
+
+function arriveMain() {
+  if (!pageReady || motionReduced()) return
+  freeMain.classList.remove("is-arriving")
+  void freeMain.offsetWidth
+  freeMain.classList.add("is-arriving")
+  freeMain.addEventListener("animationend", () => freeMain.classList.remove("is-arriving"), { once: true })
+}
+
+function showChat(next) {
+  const same = Boolean(state && next && state.activeId === next.activeId)
+  state = next
+  if (!same) {
+    log.replaceChildren()
+    for (const turn of state.turns || []) known.add(turn.id)
+    painted = true
+    applyComposer(state.draft)
+    arriveMain()
+  }
+  paint()
+  if (!same) thread.scrollTop = thread.scrollHeight
+}
+
+function paintChats() {
+  if (!chatList || !state) return
+  if (chatList.querySelector("input:focus")) return
+  const chats = Array.isArray(state.chats) ? state.chats : []
+  const signature = chats.map((chat) => `${chat.id}|${chat.title}|${chat.count}|${chat.live ? 1 : 0}|${chat.id === state.activeId ? 1 : 0}`).join("\n")
+  if (chatList.dataset.signature === signature && chatList.childElementCount) return
+  chatList.dataset.signature = signature
+  chatList.replaceChildren()
+  chats.forEach((chat) => {
+    const row = document.createElement("div")
+    row.className = "free-chat"
+    row.dataset.id = chat.id
+    if (chat.id === state.activeId) row.classList.add("is-on")
+    if (enteringChats.has(chat.id) && pageReady && !motionReduced()) {
+      row.classList.add("is-entering")
+      row.addEventListener("animationend", () => row.classList.remove("is-entering"), { once: true })
+    }
+    enteringChats.delete(chat.id)
+    const open = document.createElement("button")
+    open.type = "button"
+    open.className = "free-chat-open"
+    open.textContent = chat.title || "新对话"
+    open.title = chat.title || "新对话"
+    open.addEventListener("click", () => selectChat(chat.id))
+    open.addEventListener("dblclick", (event) => {
+      event.preventDefault()
+      renameChat(row, chat)
+    })
+    const meta = document.createElement("span")
+    meta.className = "free-chat-meta"
+    meta.textContent = chat.live ? "生成中" : ""
+    const remove = document.createElement("button")
+    remove.type = "button"
+    remove.className = "free-chat-drop"
+    remove.dataset.icon = "close"
+    remove.setAttribute("aria-label", "删掉这个对话")
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation()
+      removeChat(row, chat)
+    })
+    row.append(open, meta, remove)
+    chatList.append(row)
+  })
+  if (typeof mountIcons === "function") mountIcons(chatList)
+}
+
+async function selectChat(id) {
+  if (!state || id === state.activeId) return
+  window.clearTimeout(rememberDraft.timer)
+  try {
+    await window.pianxi.saveFree({ draft: currentDraft() })
+    const next = await window.pianxi.openFreeChat(id)
+    showChat(next)
+  } catch (error) {
+    toastError(error, "这个对话没有打开。")
+  }
+}
+
+async function createChat() {
+  if (sending) {
+    showToast("这一条还在生成，生成完再新建。")
+    return
+  }
+  window.clearTimeout(rememberDraft.timer)
+  const previous = state && state.activeId
+  try {
+    await window.pianxi.saveFree({ draft: currentDraft() })
+    const next = await window.pianxi.createFreeChat()
+    if (next.activeId !== previous) enteringChats.add(next.activeId)
+    showChat(next)
+    textField.focus()
+  } catch (error) {
+    toastError(error, "没有新建对话。")
+  }
+}
+
+function renameChat(row, chat) {
+  if (row.querySelector("input")) return
+  const open = row.querySelector(".free-chat-open")
+  const input = document.createElement("input")
+  input.className = "free-chat-name"
+  input.maxLength = 32
+  input.placeholder = "这个产品叫什么"
+  input.value = chat.title && chat.title !== "新对话" ? chat.title : ""
+  open.replaceWith(input)
+  input.focus()
+  input.select()
+  let done = false
+  const finish = async (save) => {
+    if (done) return
+    done = true
+    chatList.dataset.signature = ""
+    if (!save) {
+      paintChats()
+      return
+    }
+    try {
+      state = await window.pianxi.renameFreeChat(chat.id, input.value.trim())
+      paintChats()
+    } catch (error) {
+      toastError(error, "名字没有改成。")
+      paintChats()
+    }
+  }
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      finish(true)
+    } else if (event.key === "Escape") {
+      event.preventDefault()
+      finish(false)
+    }
+  })
+  input.addEventListener("blur", () => finish(true))
+}
+
+async function removeChat(row, chat) {
+  if (chat.live) {
+    showToast("这个对话还在生成，生成完再删。")
+    return
+  }
+  askOk.classList.add("danger")
+  const ok = await ask("删掉这个对话", "这个对话里的生成记录会从列表里去掉。", "删掉这个对话", "先留着")
+  askOk.classList.remove("danger")
+  if (!ok || !row.isConnected) return
+  let started = false
+  const run = async () => {
+    if (started) return
+    started = true
+    try {
+      const next = await window.pianxi.dropFreeChat(chat.id)
+      chatList.dataset.signature = ""
+      showChat(next)
+    } catch (error) {
+      toastError(error, "这个对话还在。")
+      row.classList.remove("is-leaving")
+    }
+  }
+  if (motionReduced()) {
+    run()
+    return
+  }
+  row.classList.add("is-leaving")
+  row.addEventListener("animationend", run, { once: true })
+  window.setTimeout(run, 400)
 }
 
 function paint() {
@@ -447,11 +1265,15 @@ function paint() {
       log.append(node)
     }
     const urls = Array.isArray(turn.imageUrls) ? turn.imageUrls.join(",") : (turn.imageUrl || "")
-    const signature = `${turn.kind}|${turn.status}|${turn.videoUrl}|${urls}|${turn.label}|${turn.count || ""}|${turn.tier || ""}`
+    const replyMark = turn.reply ? `${turn.reply.length}:${turn.reply.slice(0, 24).replace(/\|/g, "")}` : ""
+    const signature = `${turn.kind}|${turn.status}|${turn.videoUrl}|${urls}|${turn.label}|${turn.count || ""}|${turn.tier || ""}|${turn.resolution || ""}|${replyMark}`
     if (node.dataset.signature !== signature) {
       const previous = node.dataset.signature || ""
       const parts = previous.split("|")
-      const arrived = Boolean(previous) && !parts[2] && !parts[3] && (turn.videoUrl || turn.imageUrl)
+      const arrived = Boolean(previous) && (
+        (!parts[2] && !parts[3] && (turn.videoUrl || turn.imageUrl))
+        || (turn.kind === "chat" && !parts[8] && turn.reply)
+      )
       node.dataset.signature = signature
       fillTurn(node, turn, arrived && !motionReduced())
     }
@@ -464,19 +1286,23 @@ function paint() {
   if (added) thread.scrollTop = thread.scrollHeight
   schedule()
   syncWait()
+  paintChats()
 }
 
 function syncWait() {
-  const live = Boolean(holding) || (state && state.turns.some(running))
+  const pendingHold = ownHolding()
+  const live = Boolean(pendingHold) || (state && state.turns.some(running))
   if (live) {
     finishing = false
     goButton.disabled = true
     if (!goButton.classList.contains("is-waiting")) {
-      const imageMode = holding ? holding.kind === "image" : state.kind === "image"
-      const seconds = (holding && holding.seconds) || state.seconds || 15
+      const pending = pendingHold || state.turns.find(running)
+      const imageMode = pending ? pending.kind === "image" : state.kind === "image"
+      const chatMode = pending ? pending.kind === "chat" : state.kind === "chat"
+      const seconds = (pending && pending.seconds) || state.seconds || 15
       WaitFrame.start(goButton, {
-        expect: imageMode ? 18 : Math.max(30, seconds * 5),
-        linear: !imageMode,
+        expect: chatMode ? 12 : imageMode ? 18 : Math.max(30, seconds * 5),
+        linear: !imageMode && !chatMode,
       })
     }
     return
@@ -487,7 +1313,7 @@ function syncWait() {
     goButton.disabled = true
     WaitFrame.finish(goButton).then(() => {
       finishing = false
-      if (!holding && !(state && state.turns.some(running))) goButton.disabled = false
+      if (!ownHolding() && !(state && state.turns.some(running))) goButton.disabled = false
     })
     return
   }
@@ -495,7 +1321,7 @@ function syncWait() {
 }
 
 function claimHolding(next) {
-  if (!holding) return
+  if (!holding || !next || holding.chatId !== next.activeId) return
   const born = [...next.turns].reverse().find((turn) => turn.kind === holding.kind && turn.text === holding.text)
   const node = log.querySelector(`[data-id="${CSS.escape(holding.id)}"]`)
   if (node && born && born.id !== holding.id) {
@@ -532,15 +1358,19 @@ function dismissHolding() {
 
 function schedule() {
   window.clearInterval(pollTimer)
-  if (holding) return
+  if (ownHolding()) return
   if (!state || !state.turns.some(running)) return
   pollTimer = window.setInterval(refresh, 2500)
 }
 
 async function refresh() {
   try {
-    state = await window.pianxi.loadFree()
-    paint()
+    if (state && state.turns.some((turn) => turn.kind !== "image" && running(turn) && turn.taskId)) {
+      await window.pianxi.listFilmTasks()
+    }
+    const next = await window.pianxi.loadFree()
+    claimHolding(next)
+    showChat(next)
   } catch { /* 下一轮再问 */ }
 }
 
@@ -556,6 +1386,11 @@ async function chooseTier(tier) {
 
 async function chooseCount(count) {
   state = await window.pianxi.saveFree({ count })
+  paint()
+}
+
+async function chooseResolution(resolution) {
+  state = await window.pianxi.saveFree({ resolution })
   paint()
 }
 
@@ -577,45 +1412,79 @@ async function addImages() {
     toastError(error, "没有放进图片。")
     return
   }
-  if (!picked || !picked.length) return
-  for (const image of picked) {
-    if (shots.some((shot) => shot.path === image.path)) continue
-    if (shots.length >= 6) {
-      showToast("一次最多 6 张参考图。")
-      break
-    }
-    shots.push(image)
+  absorbShots(picked)
+}
+
+function droppedPaths(transfer) {
+  return [...(transfer && transfer.files || [])].map((file) => {
+    try { return window.pianxi.pathForFile(file) } catch { return "" }
+  }).filter(Boolean)
+}
+
+function fileDrag(event) {
+  return [...(event.dataTransfer && event.dataTransfer.types || [])].includes("Files")
+}
+
+async function acceptDropped(transfer) {
+  const paths = droppedPaths(transfer)
+  if (!paths.length) {
+    showToast("把图片拖到这里。")
+    return
   }
-  paintShots()
-  if (state && state.kind === "image") costNode.textContent = `预计花费 ${imageCostText()}`
+  let picked = []
+  try {
+    picked = await window.pianxi.importFreeImages(paths)
+  } catch (error) {
+    toastError(error, "没有放进图片。")
+    return
+  }
+  absorbShots(picked)
 }
 
 async function send(event) {
   event.preventDefault()
-  if (sending || holding || goButton.classList.contains("is-waiting")) return
+  if (sending || ownHolding() || (goButton.classList.contains("is-waiting") && state && state.turns.some(running))) return
   await new Promise((resolve) => window.setTimeout(resolve, 0))
   const text = textField.value.trim()
   if (!text) {
-    showToast("先写下想生成什么。有图也可以，但要说想让它生成什么。")
+    showToast(state.kind === "chat" ? "先写下想说的话。" : "先写下想生成什么。有图也可以，但要说想让它生成什么。")
     textField.focus()
     return
   }
   const imageMode = state.kind === "image"
-  const sentShots = shots.slice()
+  const chatMode = state.kind === "chat"
+  const sentShots = sendableShots()
+  const heldBack = shots.length - sentShots.length
+  const sentEnds = imageMode || chatMode ? { first: null, last: null } : { first: endFrames.first, last: endFrames.last }
   const draft = {
-    kind: imageMode ? "image" : "video",
+    kind: chatMode ? "chat" : imageMode ? "image" : "video",
     text,
     images: sentShots.map((shot) => shot.path),
+    firstFrame: sentEnds.first ? sentEnds.first.path : "",
+    lastFrame: sentEnds.last ? sentEnds.last.path : "",
     seconds: state.seconds,
     ratio: state.ratio,
+    resolution: state.resolution || "720p",
     tier: state.tier,
     count: state.count,
   }
   const shape = RATIO_LABELS[draft.ratio] || draft.ratio
-  const pictures = draft.images.length ? `会带上 ${draft.images.length} 张参考图。` : "这次不带参考图。"
+  const pictures = draft.images.length
+    ? `会带上 ${draft.images.length} 张参考图。${heldBack ? `后面 ${heldBack} 张这次不带。` : ""}`
+    : "这次不带参考图。"
+  const endNames = [draft.firstFrame ? "首帧" : "", draft.lastFrame ? "尾帧" : ""].filter(Boolean)
+  const endLine = endNames.length ? `会带上${endNames.join("和")}。` : ""
   let title = "生成这一条"
   let detail = ""
-  if (imageMode) {
+  if (chatMode) {
+    const prior = (state.turns || []).filter((turn) => turn.kind === "chat" && turn.reply).length
+    const follow = prior ? "会接着这个对话里已经说过的话。" : "这是这个对话里的第一句。"
+    const pictures = draft.images.length
+      ? `会带上 ${draft.images.length} 张图给它看。${heldBack ? `后面 ${heldBack} 张这次不带。` : ""}`
+      : "这次不带图。"
+    title = "发送这一条"
+    detail = `用 Doubao-Seed-2.1-turbo 回复，大约 ${chatCostText()}。${pictures}${follow}确认后才会发送。`
+  } else if (imageMode) {
     const money = imageCostText()
     const amount = draft.count > 1 ? `这 ${draft.count} 张` : "这一张"
     title = draft.count > 1 ? `生成这 ${draft.count} 张` : "生成这一张"
@@ -623,61 +1492,106 @@ async function send(event) {
   } else {
     let estimate
     try {
-      estimate = await window.pianxi.estimateFilm({ seconds: draft.seconds, ratio: draft.ratio, resolution: "720p" })
+      estimate = await window.pianxi.estimateFilm({ seconds: draft.seconds, ratio: draft.ratio, resolution: draft.resolution })
     } catch (error) {
       toastError(error, "还不能生成。")
       return
     }
-    detail = `这一条 ${draft.seconds} 秒、720p、${shape}，大约 ${estimate.money}。${pictures}确认后才会生成。`
+    const lockEnds = endNames.length && !draft.images.length && draft.firstFrame
+    const quality = resolutionLabel(draft.resolution)
+    detail = lockEnds
+      ? `这一条 ${draft.seconds} 秒、${quality}，大约 ${estimate.money}。${endLine}画面比例跟着首帧。确认后才会生成。`
+      : `这一条 ${draft.seconds} 秒、${quality}、${shape}，大约 ${estimate.money}。${endLine}${pictures}确认后才会生成。`
   }
   closeMenus()
-  const ok = await ask(title, detail)
+  const ok = await ask(title, detail, chatMode ? "发送这一条" : "生成这一条", chatMode ? "先不发送" : "先不生成")
   if (!ok) return
+  const chatId = state.activeId
   sending = true
+  sendingChatId = chatId
   holding = {
     id: `local-${Date.now().toString(36)}`,
+    chatId,
     kind: draft.kind,
     text: draft.text,
     images: sentShots.map((shot) => ({ url: shot.url })),
+    firstFrame: sentEnds.first,
+    lastFrame: sentEnds.last,
     seconds: draft.seconds,
     ratio: draft.ratio,
+    resolution: draft.resolution,
     tier: draft.tier,
     count: draft.count,
     status: "submitting",
-    label: "正在生成。",
+    reply: "",
+    label: chatMode ? "正在回复。" : "正在生成。",
     imageUrl: "",
     imageUrls: [],
     videoUrl: "",
   }
   textField.value = ""
   shots = []
+  endFrames = { first: null, last: null }
+  window.clearTimeout(rememberDraft.timer)
+  rememberDraft.signature = draftSignature()
   paintShots()
+  paintEnds()
   paint()
   thread.scrollTop = thread.scrollHeight
   try {
     const next = await window.pianxi.generateFree(draft)
+    if (!state || state.activeId !== chatId) {
+      if (holding && holding.chatId === chatId) holding = null
+      return
+    }
     if (next && next.warning) showToast(next.warning)
     claimHolding(next)
-    state = next
-    paint()
+    showChat(next)
     thread.scrollTop = thread.scrollHeight
   } catch (error) {
+    if (!state || state.activeId !== chatId) {
+      if (holding && holding.chatId === chatId) holding = null
+      toastError(error, "这一条没有提交。")
+      return
+    }
     const restoreText = textField.value.trim() ? "" : text
     const restoreShots = shots.length ? null : sentShots
+    const restoreEnds = endFrames.first || endFrames.last ? null : sentEnds
     await dismissHolding()
     if (restoreText) textField.value = restoreText
     if (restoreShots) shots = restoreShots
+    if (restoreEnds) endFrames = { first: restoreEnds.first, last: restoreEnds.last }
     paintShots()
+    paintEnds()
+    try {
+      const next = await window.pianxi.loadFree()
+      claimHolding(next)
+      showChat(next)
+    } catch { /* 失败的那一条下次打开还能看见 */ }
     WaitFrame.clear(goButton)
     finishing = false
     paint()
     toastError(error, "这一条没有提交。")
   } finally {
-    sending = false
+    if (sendingChatId === chatId) sending = false
+  }
+}
+
+async function downloadLocal() {
+  const image = refTarget
+  closeRefMenu()
+  if (!image || !image.path) return
+  try {
+    const saved = await window.pianxi.saveFreeImage(image.path)
+    if (saved && saved.saved) showToast("已经下载到本地。")
+  } catch (error) {
+    toastError(error, "没有下载到本地。")
   }
 }
 
 document.querySelector("#free-ref-use").addEventListener("click", useAsReference)
+document.querySelector("#free-ref-script").addEventListener("click", openInScript)
+document.querySelector("#free-ref-save").addEventListener("click", downloadLocal)
 viewImage.addEventListener("contextmenu", (event) => {
   if (!viewPath) return
   openRefMenu(event, { path: viewPath, url: viewImage.src })
@@ -688,10 +1602,28 @@ document.addEventListener("click", (event) => {
 })
 thread.addEventListener("scroll", closeRefMenu)
 document.querySelector("#free-view-close").addEventListener("click", closePreview)
+viewPrev.addEventListener("click", (event) => {
+  event.stopPropagation()
+  stepPreview(-1)
+})
+viewNext.addEventListener("click", (event) => {
+  event.stopPropagation()
+  stepPreview(1)
+})
 view.addEventListener("click", (event) => {
   if (event.target === view) closePreview()
 })
 document.addEventListener("keydown", (event) => {
+  if (!view.hidden && event.key === "ArrowLeft") {
+    event.preventDefault()
+    stepPreview(-1)
+    return
+  }
+  if (!view.hidden && event.key === "ArrowRight") {
+    event.preventDefault()
+    stepPreview(1)
+    return
+  }
   if (event.key !== "Escape") return
   if (!refMenu.hidden) {
     closeRefMenu()
@@ -701,6 +1633,7 @@ document.addEventListener("keydown", (event) => {
 })
 
 buildChips(ratiosNode, RATIOS, (value) => RATIO_LABELS[value] || value, chooseRatio)
+buildChips(qualitiesNode, RESOLUTIONS, (value) => resolutionLabel(value), chooseResolution)
 buildChips(tiersNode, TIERS, (value) => value, chooseTier)
 buildChips(countsNode, COUNTS, (value) => `${value}张`, chooseCount)
 buildChips(secondsNode, LENGTHS, (value) => `${value} 秒`, chooseSeconds)
@@ -726,11 +1659,49 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeMenus()
 })
 addButton.addEventListener("click", addImages)
-document.querySelector("#free-composer").addEventListener("submit", send)
+chatNew.addEventListener("click", createChat)
+chatFold.addEventListener("click", (event) => {
+  event.stopPropagation()
+  setChatsNarrow(!chatsNarrow())
+})
+chatList.addEventListener("click", () => {
+  if (chatsNarrow()) setChatsNarrow(false)
+})
+textField.addEventListener("input", () => {
+  rememberDraft()
+  if (state && state.kind === "chat") costNode.textContent = `预计花费 ${chatCostText()}`
+})
+bindShotOrder()
+composer.addEventListener("submit", send)
+document.addEventListener("dragover", (event) => {
+  if (!fileDrag(event)) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = "copy"
+  composer.classList.add("is-drop")
+})
+document.addEventListener("dragleave", (event) => {
+  if (event.relatedTarget) return
+  composer.classList.remove("is-drop")
+})
+document.addEventListener("drop", (event) => {
+  if (!fileDrag(event)) return
+  event.preventDefault()
+  composer.classList.remove("is-drop")
+  const node = event.target instanceof Element ? event.target : event.target && event.target.parentElement
+  if (node && node.closest("#free-view, #ask-dialog, #free-ref-menu")) return
+  const slot = node && node.closest(".free-end")
+  if (slot && state && state.kind === "video") {
+    acceptEndDrop(slot.dataset.slot === "last" ? "last" : "first", event.dataTransfer)
+    return
+  }
+  acceptDropped(event.dataTransfer)
+})
 window.pianxi.loadFree().then((loaded) => {
-  state = loaded
-  paint()
+  showChat(loaded)
+  pageReady = true
+  chatsAside.classList.add("is-ready")
   thread.scrollTop = thread.scrollHeight
+  if (loaded.turns.some(running)) refresh()
 }).catch((error) => {
   toastError(error, "这条对话没有打开。")
 })

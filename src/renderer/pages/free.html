@@ -12,14 +12,23 @@
     <div class="page-head">
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="film"></span>
-        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频或生成图片。参考图可加可不加。确认费用之后才会生成，结果出现在这条对话里。</span></button></h1>
+        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频、生成图片，或纯聊天。纯聊天用 Doubao-Seed-2.1-turbo，只回文字，同一段对话会接着往下聊。参考图可以从桌面或文件夹拖进来，拖动已经放上的图可以换顺序，也可以不带。选了视频之后，图片旁边可以单独放首帧和尾帧。左边可以新建对话，每条对话各自留着，换产品就新建一条。对话栏可以收窄。确认费用之后才会生成或发送，结果出现在这条对话里。</span></button></h1>
       </div>
     </div>
 
+    <div id="free-workspace">
+      <aside id="free-chats" aria-label="对话">
+        <div class="free-chat-head">
+          <button id="free-chat-new" class="free-chat-new" data-icon="plus" type="button"><span>新建对话</span></button>
+          <button id="free-chat-fold" type="button" data-icon="back" aria-expanded="true" aria-label="收起对话"></button>
+        </div>
+        <div id="free-chat-list"></div>
+      </aside>
+      <div id="free-main">
     <div id="free-thread">
       <div id="free-empty" class="list-empty">
         <span class="list-empty-mark" data-icon="film"></span>
-        <p>还没有内容。在下面写下想要的画面，选视频或图片。可以加参考图，也可以只写一段话。</p>
+        <p>还没有内容。在下面写下想要的画面，选视频、图片，或切成纯聊天。可以加参考图，也可以只写一段话。</p>
       </div>
       <div id="free-log" hidden></div>
     </div>
@@ -28,6 +37,10 @@
       <div class="free-compose-top">
         <div id="free-side" class="free-side">
           <button id="free-add" class="free-upload" data-icon="image" type="button">图片</button>
+          <div id="free-ends" class="free-ends" hidden>
+            <div id="free-first" class="free-end" data-slot="first"></div>
+            <div id="free-last" class="free-end" data-slot="last"></div>
+          </div>
           <div id="free-pending" class="free-shots" hidden></div>
         </div>
         <textarea id="free-text" rows="2" placeholder="结合图片，写下想要的画面"></textarea>
@@ -37,8 +50,9 @@
           <div id="free-kind-menu" class="free-menu">
             <button id="free-kind" data-icon="image" type="button" aria-expanded="false" aria-haspopup="true"><span id="free-kind-label">图片生成</span><span class="free-chevron" data-icon="chevron"></span></button>
             <div id="free-kind-pop" class="free-menu-pop" hidden>
-              <button type="button" data-kind="image">图片生成</button>
-              <button type="button" data-kind="video">视频生成</button>
+              <button type="button" data-kind="image" data-icon="image">图片生成</button>
+              <button type="button" data-kind="video" data-icon="film">视频生成</button>
+              <button type="button" data-kind="chat" data-icon="chat">纯聊天</button>
             </div>
           </div>
           <div id="free-spec-menu" class="free-menu">
@@ -47,6 +61,10 @@
               <div class="free-spec-group">
                 <span>画面</span>
                 <div id="free-ratios" class="free-choices"></div>
+              </div>
+              <div id="free-quality-group" class="free-spec-group" hidden>
+                <span>画质</span>
+                <div id="free-qualities" class="free-choices"></div>
               </div>
               <div id="free-tier-group" class="free-spec-group">
                 <span>尺寸</span>
@@ -69,6 +87,8 @@
         </div>
       </div>
     </form>
+      </div>
+    </div>
 
     <div id="ask-dialog" class="name-dialog" hidden>
       <form id="ask-form" class="name-dialog-card">
@@ -82,11 +102,15 @@
     </div>
 
     <div id="free-ref-menu" hidden>
-      <button id="free-ref-use" type="button">加入参考图</button>
+      <button id="free-ref-use" data-icon="image" type="button">加入参考图</button>
+      <button id="free-ref-script" data-icon="film" type="button">进入视频创作</button>
+      <button id="free-ref-save" data-icon="save" type="button">下载到本地</button>
     </div>
 
     <div id="free-view" hidden>
       <button id="free-view-close" data-icon="close" type="button">关闭</button>
+      <button id="free-view-prev" data-icon="back" type="button" aria-label="上一张" hidden></button>
+      <button id="free-view-next" data-icon="forward" type="button" aria-label="下一张" hidden></button>
       <figure class="free-view-sheet">
         <img id="free-view-image" alt="" hidden>
         <video id="free-view-video" controls playsinline hidden></video>

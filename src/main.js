@@ -33,7 +33,12 @@ app.on("web-contents-created", (_event, contents) => {
     if (kind === "window" && next) {
       try {
         const parsed = new URL(next)
-        if (parsed.protocol === "https:" && parsed.hostname === "ark.volcengine.com") shell.openExternal(parsed.href)
+        const allowed = parsed.protocol === "https:" && (
+          parsed.hostname === "ark.volcengine.com"
+          || parsed.hostname === "console.volcengine.com"
+          || parsed.hostname === "www.volcengine.com"
+        )
+        if (allowed) shell.openExternal(parsed.href)
       } catch { /* 地址不对就留在这一页 */ }
     }
     return { action: "deny" }

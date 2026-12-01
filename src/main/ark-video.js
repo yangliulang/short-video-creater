@@ -14,9 +14,9 @@ const FFPROBE = "/opt/homebrew/bin/ffprobe"
 const TASK_URL = "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
 const FILM_MODEL = "doubao-seedance-2-5-260628"
 const FILM_LENGTHS = [5, 10, 15, 20, 25, 30]
-const FILM_RESOLUTIONS = ["480p", "720p", "1080p"]
+const FILM_RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
 const FILM_FPS = 24
-const YUAN_PER_MILLION = { "480p": 70, "720p": 70, "1080p": 77 }
+const YUAN_PER_MILLION = { "480p": 70, "720p": 70, "1080p": 77, "4k": 31 }
 
 const PIXELS = {
   "480p": {
@@ -42,6 +42,14 @@ const PIXELS = {
     "3:4": [1248, 1664],
     "9:16": [1080, 1920],
     "21:9": [2206, 946],
+  },
+  "4k": {
+    "16:9": [3840, 2160],
+    "4:3": [3326, 2494],
+    "1:1": [2880, 2880],
+    "3:4": [2494, 3326],
+    "9:16": [2160, 3840],
+    "21:9": [4398, 1886],
   },
 }
 
@@ -526,27 +534,47 @@ async function generateFilm(id, input, onStatus) {
     const voiceRefs = refs.filter((ref) => ref && ref.type === "voice")
     const images = imageRefs.map((ref) => filmImage(dir, ref))
     const audios = voiceRefs.map((ref) => filmAudio(ref))
+    const firstRel = String(input && input.firstFrame || "").trim()
+    const lastRel = String(input && input.lastFrame || "").trim()
+    const firstRef = firstRel ? { type: "job", path: firstRel, label: "首帧", detail: "首帧" } : null
+    const lastRef = lastRel ? { type: "job", path: lastRel, label: "尾帧", detail: "尾帧" } : null
+    const firstUrl = firstRef ? filmImage(dir, firstRef) : ""
+    const lastUrl = lastRef ? filmImage(dir, lastRef) : ""
+    // 只有首帧、没有参考图时才能用首尾帧角色。带了参考图就不能混用，改走参考图并在提示词里标明首尾。
+    const strictEnds = Boolean(firstUrl) && !images.length && !audios.length
+    const endNote = [firstUrl ? "首帧" : "", lastUrl ? "尾帧" : ""].filter(Boolean).join("、")
+    const sentImages = []
+    if (firstRef) sentImages.push(sentFilmImage(dir, firstRef, 0))
+    imageRefs.forEach((ref, index) => sentImages.push(sentFilmImage(dir, ref, index)))
+    if (lastRef) sentImages.push(sentFilmImage(dir, lastRef, sentImages.length))
     return await trackRemote({
       name: "生成视频",
       model: FILM_MODEL,
       url: TASK_URL,
-      note: `${seconds} 秒 · ${resolution} · ${ratio} · ${images.length} 张参考图${audios.length ? ` · ${audios.length} 段声音` : ""}`,
+      note: `${seconds} 秒 · ${resolution} · ${strictEnds ? "按首帧" : ratio} · ${images.length} 张参考图${endNote ? ` · ${endNote}` : ""}${audios.length ? ` · ${audios.length} 段声音` : ""}`,
       sent: {
         prompt,
         quality: resolution,
-        images: imageRefs.map((ref, index) => sentFilmImage(dir, ref, index)),
+        images: sentImages,
       },
     }, async (patch) => {
     const content = [{ type: "text", text: prompt }]
-    images.forEach((url, index) => {
-      const ref = imageRefs[index]
+    const pushReference = (url, ref) => {
       if (ref && ref.type === "asset") {
         if (!String(url).startsWith("asset://")) throw new Error("角色的素材 ID 不对。")
       } else if (String(url).startsWith("asset://")) {
         throw new Error("产品图和场景图要按图片本身发送，不能用素材 ID。")
       }
       content.push({ type: "image_url", image_url: { url }, role: "reference_image" })
-    })
+    }
+    if (strictEnds) {
+      content.push({ type: "image_url", image_url: { url: firstUrl }, role: "first_frame" })
+      if (lastUrl) content.push({ type: "image_url", image_url: { url: lastUrl }, role: "last_frame" })
+    } else {
+      if (firstUrl) pushReference(firstUrl, firstRef)
+      images.forEach((url, index) => pushReference(url, imageRefs[index]))
+      if (lastUrl) pushReference(lastUrl, lastRef)
+    }
     audios.forEach((url) => {
       content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" })
     })
@@ -554,13 +582,13 @@ async function generateFilm(id, input, onStatus) {
       model: FILM_MODEL,
       content,
       resolution,
-      ratio,
+      ratio: strictEnds ? "adaptive" : ratio,
       duration: seconds,
       generate_audio: true,
       watermark: false,
       output_format: "mp4",
     }
-    if (images.length || audios.length) request.omni_reference_task_type = "reference"
+    if (!strictEnds && (firstUrl || lastUrl || images.length || audios.length)) request.omni_reference_task_type = "reference"
     const packed = JSON.stringify(request)
     if (packed.length > 60 * 1024 * 1024) throw new Error("参考图太大了。少 @ 几张再生成。")
     // 提交不设超时：多张参考图上传可能很久，一直等到方舟返回任务号。

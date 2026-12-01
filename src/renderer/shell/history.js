@@ -8,7 +8,7 @@ function atHome() {
   return location.pathname.endsWith(pageHref("home"))
 }
 
-const NAV_ROOTS = ["home", "tasks", "archive", "logs", "bills", "settings", "help", "about"]
+const NAV_ROOTS = ["home", "tasks", "archive", "logs", "bills", "settings", "help", "about", "live"]
 const CHILD_ROOTS = {
   watch: ["home"],
   posters: ["home"],
@@ -78,6 +78,7 @@ function placeLabel() {
   if (path.endsWith(pageHref("script"))) return "口播编辑"
   if (path.endsWith(pageHref("long"))) return "长视频流"
   if (path.endsWith(pageHref("free"))) return "自由创作"
+  if (path.endsWith(pageHref("live"))) return "直播助手"
   if (path.endsWith(pageHref("analysis"))) {
     return new URLSearchParams(location.search).get("job") ? "查看分析" : "新建复刻项目"
   }
@@ -122,6 +123,7 @@ function mountChrome() {
             <button type="button" data-go="${pageHref("settings")}" data-page="settings" data-icon="settings">设置</button>
           </nav>
           <nav class="app-nav app-nav-foot" aria-label="说明">
+            <button type="button" data-go="${pageHref("live")}" data-page="live" data-icon="mic">直播助手</button>
             <button type="button" data-go="${pageHref("help")}" data-page="help" data-icon="help">帮助</button>
             <button type="button" data-go="${pageHref("about")}" data-page="about" data-icon="info">简介</button>
             <button type="button" data-sign-out data-icon="exit">退出</button>
@@ -271,11 +273,46 @@ function closePageTips(except) {
   }
 }
 
+let tipCloseTimer = 0
+
+function cancelTipClose() {
+  clearTimeout(tipCloseTimer)
+}
+
+function openNoteOf(tip) {
+  return tip && tip._tipNote
+}
+
+function pointerOnOpenTip(target) {
+  const open = document.querySelector(".page-tip.is-hot")
+  if (!open || !target) return false
+  const note = openNoteOf(open)
+  return open.contains(target) || (note && (target === note || note.contains(target)))
+}
+
 document.addEventListener("pointerover", (event) => {
+  if (pointerOnOpenTip(event.target)) {
+    cancelTipClose()
+    return
+  }
   const tip = event.target.closest(".page-tip")
   const onMark = tip && !event.target.closest(".page-tip-text")
-  closePageTips(onMark ? tip : null)
-  if (!onMark) return
+  if (!onMark) {
+    const x = event.clientX
+    const y = event.clientY
+    const open = document.querySelector(".page-tip.is-hot")
+    const note = open && openNoteOf(open)
+    const boxes = []
+    if (open) boxes.push(open.getBoundingClientRect())
+    if (note) boxes.push(note.getBoundingClientRect())
+    const near = boxes.some((box) => x >= box.left - 28 && x <= box.right + 28 && y >= box.top - 28 && y <= box.bottom + 28)
+    cancelTipClose()
+    if (near) tipCloseTimer = setTimeout(() => closePageTips(null), 280)
+    else closePageTips(null)
+    return
+  }
+  cancelTipClose()
+  closePageTips(tip)
   tip.classList.add("is-hot")
   tip.setAttribute("aria-expanded", "true")
   placePageTip(tip)
@@ -297,6 +334,13 @@ document.addEventListener("pointerout", (event) => {
 })
 
 document.addEventListener("click", async (event) => {
+  const external = event.target.closest("[data-open]")
+  if (external) {
+    event.preventDefault()
+    event.stopPropagation()
+    window.open(external.dataset.open, "_blank", "noopener")
+    return
+  }
   const out = event.target.closest("[data-sign-out]")
   if (out) {
     try { sessionStorage.removeItem("liulang-gate") } catch { /* 清掉这次登录 */ }

@@ -459,11 +459,14 @@ button.task-group-clear:hover:not(:disabled):not(.ghost) .icon {
   margin-top: 0;
 }
 
+.task-group-fold-body {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .task-group-items {
   display: grid;
   gap: 8px;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .task-group.is-opening .film-task {
@@ -744,8 +747,83 @@ button.task-group-clear:hover:not(:disabled):not(.ghost) .icon {
   width: 96px;
 }
 
-.film-task-shot[hidden],
-.film-task-plain[hidden] { display: none; }
+.film-task-pick {
+  position: absolute;
+  z-index: 4;
+  top: 6px;
+  left: 6px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border-radius: 6px;
+  background: rgba(8, 7, 6, 0.78);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.film-task-pick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--violet);
+  cursor: pointer;
+}
+
+.film-task-plain:hover .film-task-pick,
+.film-task-shot:hover .film-task-pick,
+.film-task-pick:focus-within,
+.film-task-pick:has(input:checked),
+.task-group:has(.film-task.is-picked) .film-task-pick {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.task-group[data-poster] .film-task-pick { display: none; }
+
+.task-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.task-pick-bar[hidden] { display: none; }
+
+.task-pick-bar.is-entering {
+  animation: task-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.task-pick-bar > span {
+  color: var(--muted);
+  font-size: 13px;
+  margin-right: auto;
+}
+
+.task-pick-bar button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.task-pick-bar .ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.task-pick-bar button.ghost:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
 
 .film-task-shot .film-task-clip {
   width: 96px;
@@ -1465,6 +1543,8 @@ button.sub-color.is-chosen:hover:not(:disabled):not(.ghost) {
   .film-task.is-leaving,
   .task-group.is-leaving,
   .film-task-clip.is-entering video,
+  .film-task-pick,
+  .task-pick-bar.is-entering,
   button.film-task-resub,
   button.film-task-edit,
   button.film-task-continue,

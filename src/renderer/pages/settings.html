@@ -45,10 +45,46 @@
         <span class="field-title">
           方舟 API Key
           <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-            <span class="page-tip-text">分析、生图和生成视频都会用它。只留在这台电脑上。</span>
+            <span class="page-tip-text">分析、生图和生成视频都会用它。只留在这台电脑上。<span class="page-tip-link" data-open="https://console.volcengine.com/ark/region:cn-beijing/apikey">打开方舟 API Key 页面</span></span>
           </button>
         </span>
-        <input id="ark-key" type="password" autocomplete="off" spellcheck="false" />
+        <span class="key-secret">
+          <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
+          <input id="ark-key" type="password" autocomplete="off" spellcheck="false" />
+        </span>
+      </label>
+      <label>
+        <span class="field-title">
+          Agent Plan 专属 Key
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">通用音色读讲解用它。在「订阅 → Agent Plan → 使用配置」里复制专属 Key。<span class="page-tip-link" data-open="https://console.volcengine.com/ark/region:cn-beijing/openManagement?advancedActiveKey=agentPlan">打开 Agent Plan 页面</span></span>
+          </button>
+        </span>
+        <span class="key-secret">
+          <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
+          <input id="speech-key" type="password" autocomplete="off" spellcheck="false" />
+        </span>
+      </label>
+      <label>
+        <span class="field-title">
+          豆包语音 API Key
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">复刻音色用的。和上面的 Agent Plan 专属 Key 分开保存。<span class="page-tip-link" data-open="https://console.volcengine.com/speech/new/setting/apikeys">打开豆包语音 API Key 页面</span></span>
+          </button>
+        </span>
+        <span class="key-secret">
+          <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
+          <input id="speech-clone-key" type="password" autocomplete="off" spellcheck="false" />
+        </span>
+      </label>
+      <label>
+        <span class="field-title">
+          讲解音色
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">留空就用通用音色，走 Agent Plan。复刻好的 S_ 音色 ID 贴在这里，走上面的豆包语音 Key。<span class="page-tip-link" data-open="https://console.volcengine.com/speech/new/experience/clone">打开声音复刻页面</span></span>
+          </button>
+        </span>
+        <input id="speech-speaker" type="text" autocomplete="off" spellcheck="false" placeholder="留空就用通用音色" />
       </label>
       <button id="save-key" data-icon="save" type="button">保存</button>
       <span id="key-saved" class="settings-saved"></span>
@@ -124,6 +160,19 @@
         <img id="shot-view-image" alt="">
         <figcaption id="shot-view-caption"></figcaption>
       </figure>
+    </div>
+
+    <div id="key-peek-dialog" class="name-dialog" hidden>
+      <form class="name-dialog-card">
+        <strong>查看 Key</strong>
+        <p>输入登录密码，才能看见这把 Key。</p>
+        <input id="key-peek-pass" type="password" autocomplete="current-password" spellcheck="false" placeholder="登录密码" />
+        <p id="key-peek-error" hidden>密码不对。</p>
+        <div class="name-dialog-actions">
+          <button class="ghost" type="button" data-cancel>先不看</button>
+          <button type="submit">查看</button>
+        </div>
+      </form>
     </div>
 
     <script src="../shell/routes.js"></script>

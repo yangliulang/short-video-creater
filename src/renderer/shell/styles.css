@@ -210,7 +210,8 @@ body.posters,
 body.watch,
 body.listing,
 body.long-page,
-body.free-page {
+body.free-page,
+body.live-page {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
@@ -227,7 +228,8 @@ body.posters .page-head,
 body.watch .page-head,
 body.listing .page-head,
 body.long-page .page-head,
-body.free-page .page-head {
+body.free-page .page-head,
+body.live-page .page-head {
   order: -1;
   position: sticky;
   top: 0;
@@ -256,6 +258,7 @@ body.watch .page-head button,
 body.listing .page-head button,
 body.long-page .page-head button,
 body.free-page .page-head button,
+body.live-page .page-head button,
 body.tasks .page-head a,
 body.archive .page-head a,
 body.logs .page-head a,
@@ -267,7 +270,8 @@ body.posters .page-head a,
 body.watch .page-head a,
 body.listing .page-head a,
 body.long-page .page-head a,
-body.free-page .page-head a {
+body.free-page .page-head a,
+body.live-page .page-head a {
   -webkit-app-region: no-drag;
   position: relative;
   z-index: 1;
@@ -284,7 +288,8 @@ body.posters .app-chrome,
 body.watch .app-chrome,
 body.listing .app-chrome,
 body.long-page .app-chrome,
-body.free-page .app-chrome {
+body.free-page .app-chrome,
+body.live-page .app-chrome {
   order: 0;
   top: var(--page-head-h, 56px);
 }
@@ -577,6 +582,19 @@ p { color: var(--muted); line-height: 1.5; }
   opacity: 1;
   transform: none;
   pointer-events: none;
+}
+
+.page-tip-link {
+  display: block;
+  margin-top: 6px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.page-tip-text.is-floating:has(.page-tip-link) {
+  pointer-events: auto;
 }
 
 .page-tip-text.is-floating::before,
@@ -1623,7 +1641,7 @@ body.footer-away footer {
 
 #app-toast {
   position: fixed;
-  z-index: 20;
+  z-index: 40;
   top: 14px;
   left: 50%;
   max-width: min(420px, calc(100% - 32px));
@@ -3087,6 +3105,7 @@ body.records .project-delete,
   body.listing .page-head,
   body.long-page .page-head,
   body.free-page .page-head,
+  body.live-page .page-head,
   #app-toast {
     transition: none;
   }

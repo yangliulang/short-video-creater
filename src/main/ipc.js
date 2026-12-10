@@ -1,11 +1,11 @@
 const fs = require("fs")
 const path = require("path")
 const { execFile } = require("child_process")
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron")
+const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences } = require("electron")
 const { analyze } = require("../analysis/hypit")
 const { readSettings, writeSettings, presentSettings } = require("./settings-store")
 const { jobsRoot, resolveJob, presentImage, frameUrl, fileInside } = require("./files")
-const { allowSource } = require("./protocol")
+const { allowSource, readAllowedImage } = require("./protocol")
 const { presentRecord, latestRecord, listJobs, recordFromDir, renameJob, deleteJob } = require("./job-store")
 const { loadScript, createBlankJob, saveScript, restoreScript } = require("./script-store")
 const { generateCharacterImage } = require("./ark-images")
@@ -26,8 +26,10 @@ const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips"
 const { applyWindowTheme } = require("./window-theme")
 const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
-const { liveBoard, liveOpen, liveCreate, liveSave, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
-const { readLiveScript, readLiveMore, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking } = require("./live-speech")
+const { liveBoard, liveOpen, liveCreate, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
+const { readLiveScript, readLiveMore, speakAside, stopAside, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking, readVoiceBank, saveVoiceBank, stopVoiceBank, voiceBankDir, listAudioFolder, rememberAudioFolder, audioFolderPath } = require("./live-speech")
+const { presentGlobalBanner, keepGlobalBanner } = require("./live-global-banner")
+const { startShelfBridge, askShelf } = require("./live-shelf")
 
 function quitWebcastMate() {
   const appName = "Douyin Webcast Mate"
@@ -80,8 +82,63 @@ function openFilmFolder(dir) {
   })
 }
 
+function setStudioWindowLocked(win, locked) {
+  if (!win || win.isDestroyed()) return false
+  if (locked) {
+    const [width, height] = win.getContentSize()
+    win.setFullScreenable(false)
+    win.setMaximizable(false)
+    win.setMinimumSize(width, height)
+    win.setMaximumSize(width, height)
+    return true
+  }
+  const [width, height] = win.getSize()
+  const release = () => {
+    if (win.isDestroyed()) return
+    win.setMinimumSize(1280, 800)
+    win.setMaximumSize(16384, 16384)
+    win.setFullScreenable(true)
+    win.setMaximizable(true)
+    win.setResizable(true)
+    win.setSize(width, height + 1)
+    win.setSize(width, height)
+  }
+  release()
+  setTimeout(release, 80)
+  return false
+}
+
+function touchFailure(error) {
+  const message = String(error && error.message || error || "")
+  if (/cancel|取消/i.test(message)) return "canceled"
+  if (/available|unavailable|biometry|不支持|没有/i.test(message)) return "unavailable"
+  return "failed"
+}
+
 function registerIpc() {
+  startShelfBridge()
+  ipcMain.handle("auth:touch", async (event) => {
+    if (process.platform !== "darwin" || typeof systemPreferences.canPromptTouchID !== "function" || !systemPreferences.canPromptTouchID()) {
+      return { ok: false, reason: "unavailable" }
+    }
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (win && !win.isDestroyed()) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+    try {
+      await systemPreferences.promptTouchID("用指纹登录杨六郎Agent")
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, reason: touchFailure(error) }
+    }
+  })
   ipcMain.handle("theme:set", (_event, theme) => applyWindowTheme(theme))
+  ipcMain.handle("window:studio-size", (event, locked) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    return setStudioWindowLocked(win, !!locked)
+  })
   ipcMain.handle("settings:get", () => presentSettings())
   ipcMain.handle("settings:set", (_event, next) => writeSettings(next || {}))
   ipcMain.handle("settings:pick-library", async (event) => {
@@ -197,7 +254,7 @@ function registerIpc() {
     const ready = addFreeImages([])
     const dir = resolveJob(ready.jobId)
     if (!dir) throw new Error("还没准备好这次自由创作。")
-    const images = copyImages(dir, collectFreeImagePaths(paths))
+    const images = writePastedImages(dir, paths).concat(copyImages(dir, collectFreeImagePaths(paths)))
     if (!images.length) throw new Error("只能放入图片。")
     return images
   })
@@ -213,12 +270,16 @@ function registerIpc() {
   ipcMain.handle("live:write-continue", (_event, input) => writeLiveContinue(input || {}))
   ipcMain.handle("live:estimate-reply", (_event, input) => estimateLiveReply(input || {}))
   ipcMain.handle("live:write-reply", (_event, input) => writeLiveReply(input || {}))
+  ipcMain.handle("live:estimate-interact", (_event, input) => estimateLiveInteract(input || {}))
+  ipcMain.handle("live:write-interact", (_event, input) => writeLiveInteract(input || {}))
+  ipcMain.handle("live:estimate-qa", (_event, input) => estimateLiveQa(input || {}))
+  ipcMain.handle("live:write-qa", (_event, input) => writeLiveQa(input || {}))
   ipcMain.handle("live:estimate-phrases", (_event, input) => estimateLivePhrases(input || {}))
   ipcMain.handle("live:write-phrases", (_event, input) => writeLivePhrases(input || {}))
   ipcMain.handle("live:speak-reply", (_event, text) => speakReply(text))
   ipcMain.handle("live:estimate-banner", () => estimateLiveBanner())
   ipcMain.handle("live:design-banner", (_event, input) => designLiveBanner(input || {}))
-  ipcMain.handle("live:saved-speech", () => savedSpeech())
+  ipcMain.handle("live:saved-speech", (_event, productId) => savedSpeech(productId))
   ipcMain.handle("live:drop-played-speech", (_event, keep) => dropPlayedSpeech(keep))
   ipcMain.handle("live:read-script", (event, input) => readLiveScript(input || {}, (part) => {
     if (!event.sender.isDestroyed()) event.sender.send("live:speech-part", part)
@@ -226,9 +287,38 @@ function registerIpc() {
   ipcMain.handle("live:read-more", (event, input) => readLiveMore(input || {}, (part) => {
     if (!event.sender.isDestroyed()) event.sender.send("live:speech-part", part)
   }))
+  ipcMain.handle("live:read-aside", (_event, input) => speakAside(input && input.blocks, Number(input && input.token) || 0, input && input.productId))
+  ipcMain.handle("live:stop-aside", () => {
+    stopAside()
+    return true
+  })
   ipcMain.handle("live:stop-script", () => {
     stopSpeaking()
     return true
+  })
+  ipcMain.handle("settings:voice-bank", () => readVoiceBank())
+  ipcMain.handle("settings:save-voice-bank", (event, text) => saveVoiceBank(text, (part) => {
+    if (!event.sender.isDestroyed()) event.sender.send("settings:voice-bank-part", part)
+  }))
+  ipcMain.handle("settings:stop-voice-bank", () => {
+    stopVoiceBank()
+    return true
+  })
+  ipcMain.handle("settings:open-voice-bank", async () => {
+    const error = await shell.openPath(voiceBankDir())
+    if (error) throw new Error("这个文件夹打不开。")
+    return true
+  })
+  ipcMain.handle("live:audio-folder", () => listAudioFolder())
+  ipcMain.handle("live:pick-audio-folder", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择声音文件夹",
+      defaultPath: audioFolderPath(),
+      properties: ["openDirectory"],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return null
+    return rememberAudioFolder(picked.filePaths[0])
   })
   ipcMain.handle("live:quit-mate", () => quitWebcastMate())
   ipcMain.handle("live:choose-video", async (event) => {
@@ -242,12 +332,13 @@ function registerIpc() {
     allowSource(picked.filePaths[0])
     return picked.filePaths[0]
   })
+  ipcMain.handle("live:image-bytes", (_event, file) => readAllowedImage(file))
   ipcMain.handle("live:allow-media", (_event, files) => {
     const allowed = []
     for (const file of Array.isArray(files) ? files : []) {
       const resolved = path.resolve(String(file || ""))
       const ext = path.extname(resolved).toLowerCase()
-      if (![".mp4", ".mov", ".m4v"].includes(ext)) continue
+      if (![".mp4", ".mov", ".m4v", ".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(ext)) continue
       try {
         if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) continue
       } catch {
@@ -263,13 +354,17 @@ function registerIpc() {
     const picked = await dialog.showOpenDialog(parent, {
       title: "选择横幅",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
     })
     if (picked.canceled || !picked.filePaths.length) return []
     picked.filePaths.forEach((file) => allowSource(file))
     return picked.filePaths
   })
   ipcMain.handle("live:save", (_event, id, patch) => liveSave(id, patch || {}))
+  ipcMain.handle("live:global-banner", () => presentGlobalBanner())
+  ipcMain.handle("live:set-global-banner", (_event, file) => keepGlobalBanner(file))
+  ipcMain.handle("live:shelf", (_event, input) => askShelf(input || {}))
+  ipcMain.handle("live:reorder", (_event, ids) => liveReorder(Array.isArray(ids) ? ids : []))
   ipcMain.handle("live:remove", (_event, id) => liveRemove(id))
   ipcMain.handle("live:drop-banner", (_event, id, file) => liveDropBanner(id, file))
   ipcMain.handle("live:pick-video", async (event, id) => {
@@ -288,7 +383,7 @@ function registerIpc() {
     const picked = await dialog.showOpenDialog(parent, {
       title: "添加横幅",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
     })
     if (picked.canceled || !picked.filePaths.length) return null
     return liveAddBanners(id, picked.filePaths)
@@ -437,6 +532,28 @@ function registerIpc() {
       throw error
     }
   })
+  function writePastedImages(dir, items) {
+    const types = { "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp" }
+    const refs = path.join(dir, "refs")
+    fs.mkdirSync(refs, { recursive: true })
+    const images = []
+    ;(Array.isArray(items) ? items : []).forEach((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item) || item.data == null) return
+      let bytes
+      try { bytes = Buffer.from(item.data) } catch { return }
+      if (!bytes.length || bytes.length > 40 * 1024 * 1024) return
+      const typed = types[String(item.type || "").toLowerCase()]
+      const sniffed = bytes[0] === 0x89 && bytes[1] === 0x50 ? ".png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? ".jpg" : bytes.slice(0, 4).toString() === "RIFF" && bytes.slice(8, 12).toString() === "WEBP" ? ".webp" : ""
+      const ext = typed || sniffed
+      if (!ext) return
+      const name = `${Date.now().toString(36)}-paste-${index}${ext}`
+      const dest = path.join(refs, name)
+      fs.writeFileSync(dest, bytes)
+      const image = presentImage(dir, path.relative(dir, dest))
+      if (image) images.push(image)
+    })
+    return images
+  }
   function collectFreeImagePaths(paths) {
     const allowed = new Set([".png", ".jpg", ".jpeg", ".webp"])
     const found = []

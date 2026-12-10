@@ -47,8 +47,11 @@
           <section class="gate-card">
             <h2>欢迎登录杨六郎Agent</h2>
             <p>开启你的口播创作。</p>
-            <div class="gate-mode">账号登录</div>
-            <form id="gate-form">
+            <div class="gate-modes" role="tablist" aria-label="登录方式">
+              <button id="gate-mode-touch" class="gate-mode is-on" type="button" role="tab" aria-selected="true">指纹登录</button>
+              <button id="gate-mode-account" class="gate-mode" type="button" role="tab" aria-selected="false">账号登录</button>
+            </div>
+            <form id="gate-form" class="gate-panel" hidden>
               <label class="gate-field">
                 <span data-icon="user"></span>
                 <input id="gate-user" name="username" autocomplete="username" placeholder="账号" />
@@ -65,6 +68,14 @@
               <p id="gate-error" class="gate-error" role="alert"></p>
               <button id="gate-go" type="submit">登录 ›</button>
             </form>
+            <section id="gate-touch" class="gate-panel gate-touch">
+              <button id="gate-touch-go" type="button">
+                <span data-icon="fingerprint"></span>
+                <span id="gate-touch-label">摸一下触控 ID</span>
+              </button>
+              <p id="gate-touch-note">认过这台 Mac，就用现在的账号进去。</p>
+              <p id="gate-touch-error" class="gate-error" role="alert"></p>
+            </section>
           </section>
         </div>
       </div>

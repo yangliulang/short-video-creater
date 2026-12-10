@@ -862,25 +862,48 @@ document.querySelector("#save-account").addEventListener("click", () => {
   }
 })
 
-document.querySelector("#save-key").addEventListener("click", async () => {
-  const arkKey = keyInput.value.trim()
-  if (!arkKey) {
-    showToast("先填上方舟 API Key。")
-    keyInput.focus()
+const keySaves = {
+  ark: {
+    input: () => keyInput,
+    empty: "先填上方舟 API Key。",
+    patch: (value) => ({ arkKey: value }),
+  },
+  speech: {
+    input: () => speechKeyInput,
+    patch: (value) => ({ speechKey: value }),
+  },
+  clone: {
+    input: () => speechCloneKeyInput,
+    patch: (value) => ({ speechCloneKey: value }),
+  },
+  speaker: {
+    input: () => speechSpeakerInput,
+    patch: (value) => ({ speechSpeaker: value }),
+  },
+}
+
+document.querySelector("#settings-key").addEventListener("click", async (event) => {
+  const button = event.target.closest(".field-save")
+  if (!button || button.disabled) return
+  const spec = keySaves[button.dataset.save]
+  if (!spec) return
+  const input = spec.input()
+  const value = input.value.trim()
+  if (spec.empty && !value) {
+    showToast(spec.empty)
+    input.focus()
     return
   }
+  button.disabled = true
   try {
-    settings = await window.pianxi.saveSettings({
-      arkKey,
-      speechKey: speechKeyInput.value.trim(),
-      speechCloneKey: speechCloneKeyInput.value.trim(),
-      speechSpeaker: speechSpeakerInput.value.trim(),
-    })
-    document.querySelector("#key-saved").textContent = "已保存在本机。"
+    settings = await window.pianxi.saveSettings(spec.patch(value))
     paintSummary()
+    showToast("已保存在本机。")
   } catch (error) {
-    document.querySelector("#key-saved").textContent = ""
     showToast(spokenError(error))
+    input.focus()
+  } finally {
+    button.disabled = false
   }
 })
 
@@ -937,10 +960,6 @@ document.querySelector("#save-library").addEventListener("click", async () => {
   }
 })
 
-keyInput.addEventListener("input", () => {
-  document.querySelector("#key-saved").textContent = ""
-})
-
 document.querySelector("#add-role").addEventListener("click", () => {
   if (roles.some((role) => !role.id)) {
     showToast("先把正在写的这个角色保存下来。")
@@ -963,6 +982,104 @@ document.querySelector("#add-role").addEventListener("click", () => {
   const field = card.querySelector('[aria-label="角色名称"]')
   if (field) field.focus()
 })
+
+let bankRunning = false
+
+document.querySelector("#speech-bank-open").addEventListener("click", () => {
+  if (bankRunning) return
+  const box = document.querySelector("#speech-bank")
+  const opening = box.hidden
+  if (!opening) {
+    box.hidden = true
+    box.classList.remove("is-in")
+    return
+  }
+  box.hidden = false
+  if (!motionReduced) {
+    box.classList.remove("is-in")
+    void box.offsetWidth
+    box.classList.add("is-in")
+  }
+  document.querySelector("#speech-bank-text").focus()
+})
+
+document.querySelector("#speech-bank-folder").addEventListener("click", async () => {
+  try {
+    await window.pianxi.openVoiceBank()
+  } catch (error) {
+    showToast(spokenError(error))
+  }
+})
+
+document.querySelector("#speech-bank-go").addEventListener("click", async () => {
+  const button = document.querySelector("#speech-bank-go")
+  const status = document.querySelector("#speech-bank-status")
+  if (bankRunning) {
+    button.disabled = true
+    await window.pianxi.stopVoiceBank()
+    return
+  }
+  const text = document.querySelector("#speech-bank-text").value
+  if (!text.trim()) {
+    showToast("先写下要读的话。")
+    document.querySelector("#speech-bank-text").focus()
+    return
+  }
+  const speaker = speechSpeakerInput.value.trim()
+  if (!speaker.startsWith("S_")) {
+    showToast("讲解音色要填复刻好的 S_ 音色 ID。")
+    speechSpeakerInput.focus()
+    return
+  }
+  if (!speechCloneKeyInput.value.trim()) {
+    showToast("还没有豆包语音 API Key。")
+    return
+  }
+  bankRunning = true
+  button.disabled = true
+  try {
+    settings = await window.pianxi.saveSettings({
+      arkKey: keyInput.value.trim(),
+      speechKey: speechKeyInput.value.trim(),
+      speechCloneKey: speechCloneKeyInput.value.trim(),
+      speechSpeaker: speaker,
+    })
+    paintSummary()
+  } catch (error) {
+    bankRunning = false
+    button.disabled = false
+    showToast(spokenError(error))
+    return
+  }
+  button.disabled = false
+  labelBankGo("先停下", "stop")
+  const total = text.split(/\n/).map((line) => line.trim()).filter(Boolean).length
+  status.textContent = total > 1 ? `当前第 1 / ${total} 段` : "当前第 1 段"
+  const off = window.pianxi.onVoiceBank((part) => {
+    const batch = part.batch || part.index
+    const all = part.total || total
+    status.textContent = batch < all ? `当前第 ${batch + 1} / ${all} 段` : `当前第 ${batch} / ${all} 段`
+  })
+  try {
+    const result = await window.pianxi.saveVoiceBank(text)
+    status.textContent = result.kept ? `这次 ${result.count} 段存好了。之前的声音还在。` : `${result.count} 段都存好了。`
+  } catch (error) {
+    const message = spokenError(error)
+    status.textContent = message === "已经停下。" ? "已经停下。前面存好的还在。" : message
+  } finally {
+    off()
+    bankRunning = false
+    button.disabled = false
+    labelBankGo("生成并保存", "save")
+  }
+})
+
+function labelBankGo(text, icon) {
+  const button = document.querySelector("#speech-bank-go")
+  button.dataset.icon = icon
+  button.textContent = text
+  decorateIcon(button)
+}
 
 async function load() {
   const [saved, cast] = await Promise.all([

@@ -6,6 +6,9 @@ files:
   - src/**/*
   - package.json
   - build/icon.png
+extraResources:
+  - from: build/app-seed
+    to: seed
 mac:
   icon: build/icon.png
   identity: null
@@ -16,3 +19,16 @@ mac:
     CFBundleDisplayName: 杨六郎Agent
 dmg:
   title: 杨六郎Agent
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 杨六郎Agent

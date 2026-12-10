@@ -90,16 +90,22 @@
   color: var(--muted);
 }
 
-.key-secret {
+.key-secret,
+.speech-speaker-field {
   position: relative;
   display: block;
 }
 
 .settings-panel .key-secret input {
-  padding: 10px 12px 10px 84px;
+  padding: 10px 96px 10px 84px;
 }
 
-.key-peek {
+.settings-panel .speech-speaker-field input {
+  padding: 10px 96px 10px 158px;
+}
+
+.key-peek,
+#speech-bank-open {
   position: absolute;
   left: 6px;
   top: 50%;
@@ -109,6 +115,27 @@
   transform: translateY(-50%);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+}
+
+#speech-bank-open .icon,
+.field-save .icon {
+  width: 14px;
+  height: 14px;
+  color: #1a1408;
+}
+
+.field-save {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  z-index: 1;
+  height: 28px;
+  padding: 0 12px;
+  transform: translateY(-50%);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 #key-peek-error {
@@ -153,7 +180,38 @@
   cursor: default;
 }
 
-#save-key,
+.speech-bank {
+  display: grid;
+  gap: 10px;
+}
+
+.speech-bank:has(#speech-bank[hidden]) {
+  display: none;
+}
+
+#speech-bank {
+  display: grid;
+  gap: 10px;
+}
+
+.speech-bank-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#speech-bank.is-in {
+  animation: speech-bank-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes speech-bank-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+#speech-bank-folder,
+#speech-bank-go,
 #save-hypit,
 #save-library,
 #pick-library,
@@ -164,8 +222,9 @@
   border: 1px solid var(--line);
 }
 
+#speech-bank-folder .icon,
+#speech-bank-go .icon,
 #add-role .icon,
-#save-key .icon,
 #save-library .icon,
 #pick-library .icon,
 #save-hypit .icon { color: var(--accent); }
@@ -811,6 +870,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .settings-panel.is-entering,
+  #speech-bank.is-in,
   .role-card.is-entering,
   .role-card.is-leaving,
   .role-card,

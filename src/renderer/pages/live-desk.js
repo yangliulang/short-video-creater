@@ -37,20 +37,234 @@ const placeWindowDrag = () => {
   const cue = document.getElementById("cue");
   if (!drag || !cue) return;
   const box = cue.getBoundingClientRect();
-  const scale = box.height / DESK_H || 1;
-  const band = Math.max(32, Math.round(64 * scale));
+  const popped = document.body.classList.contains("is-stage-out");
+  const scale = popped ? 1 : (box.height / DESK_H || 1);
+  const band = popped ? 28 : Math.max(32, Math.round(64 * scale));
   drag.style.left = `${box.left}px`;
   drag.style.top = `${box.top}px`;
   drag.style.width = `${box.width}px`;
   drag.style.height = `${band}px`;
 };
 
+let stagePop = null;
+let stageDocking = false;
+
+const stageDoc = () => (stagePop && !stagePop.closed ? stagePop.document : null);
+
+const installStageLookup = () => {
+  if (Document.prototype.__liulangStage) return;
+  Document.prototype.__liulangStage = true;
+  const getById = Document.prototype.getElementById;
+  const query = Document.prototype.querySelector;
+  const queryAll = Document.prototype.querySelectorAll;
+  Document.prototype.getElementById = function (id) {
+    const found = getById.call(this, id);
+    if (found || this !== document) return found;
+    const other = stageDoc();
+    return other ? getById.call(other, id) : null;
+  };
+  Document.prototype.querySelector = function (selector) {
+    const found = query.call(this, selector);
+    if (found || this !== document) return found;
+    const other = stageDoc();
+    return other ? query.call(other, selector) : null;
+  };
+  Document.prototype.querySelectorAll = function (selector) {
+    const found = queryAll.call(this, selector);
+    if (this !== document) return found;
+    const other = stageDoc();
+    if (!other) return found;
+    const more = queryAll.call(other, selector);
+    if (!more.length) return found;
+    if (!found.length) return more;
+    return [...found, ...more];
+  };
+};
+
+const fitPopStage = () => {
+  const other = stageDoc();
+  const stage = other && other.getElementById("stage");
+  if (!stage || !stagePop) return;
+  const width = stagePop.innerWidth;
+  const height = stagePop.innerHeight;
+  if (width < 2 || height < 2) return;
+  const scale = Math.min(width / STAGE_W, height / DESK_H);
+  stage.style.position = "absolute";
+  stage.style.left = "50%";
+  stage.style.top = "50%";
+  stage.style.margin = "0";
+  stage.style.transformOrigin = "center center";
+  stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+};
+
+const labelStagePop = (open) => {
+  const button = document.getElementById("live-stage-pop");
+  if (!button) return;
+  button.dataset.icon = open ? "fit" : "expand";
+  button.setAttribute("aria-pressed", open ? "true" : "false");
+  button.textContent = open ? "收回画面" : "弹出画面";
+  if (typeof decorateIcon === "function") decorateIcon(button);
+};
+
+const copyStageStyles = (doc) => {
+  const base = doc.createElement("base");
+  base.href = location.href;
+  doc.head.append(base);
+  const baked = doc.createElement("style");
+  const parts = [];
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; }
+    for (const rule of rules) parts.push(rule.cssText);
+  }
+  baked.textContent = parts.join("\n");
+  doc.head.append(baked);
+  const layout = doc.createElement("style");
+  layout.textContent = "html,body.live-page.is-studio{position:relative !important;margin:0 !important;width:100% !important;height:100% !important;min-height:0 !important;padding:0 !important;background:#000 !important;overflow:hidden !important}body.live-page::before{content:none !important;display:none !important}#stage{width:1080px !important;height:1920px !important;overflow:hidden !important;flex:none !important}#film,#film-still{position:absolute !important}#stage-pop-drag{position:absolute;z-index:8;top:0;left:0;right:0;height:44px;background:rgba(0,0,0,.01);-webkit-app-region:drag;cursor:grab}";
+  doc.head.append(layout);
+};
+
+const resumeStagePlayback = (stage) => {
+  if (!stage) return;
+  stage.querySelectorAll("video").forEach((video) => {
+    if (video.ended) return;
+    if (!video.currentSrc && !video.getAttribute("src")) return;
+    video.play().catch(() => {});
+  });
+  if (!stage.getAnimations) return;
+  stage.getAnimations({ subtree: true }).forEach((anim) => {
+    if (anim.playState === "paused") anim.play();
+  });
+};
+
+const dockStage = () => {
+  if (stageDocking) return;
+  stageDocking = true;
+  const stage = document.getElementById("stage");
+  const desk = document.getElementById("desk");
+  const cue = document.getElementById("cue");
+  if (stage && desk && cue && stage.parentElement !== desk) {
+    stage.style.transform = "";
+    stage.style.transformOrigin = "";
+    stage.style.position = "";
+    stage.style.left = "";
+    stage.style.top = "";
+    stage.style.margin = "";
+    desk.insertBefore(stage, cue);
+  }
+  document.body.classList.remove("is-stage-out");
+  const pop = stagePop;
+  stagePop = null;
+  labelStagePop(false);
+  fitStage();
+  resumeStagePlayback(stage);
+  if (pop && !pop.closed) pop.close();
+  stageDocking = false;
+};
+
+const stagePopFrame = () => {
+  const dpr = window.devicePixelRatio || 1;
+  const film = document.getElementById("film");
+  const still = document.getElementById("film-still");
+  let width = 0;
+  let height = 0;
+  if (still && !still.hidden && still.naturalWidth && still.naturalHeight) {
+    width = still.naturalWidth / dpr;
+    height = still.naturalHeight / dpr;
+  } else if (film && film.videoWidth && film.videoHeight) {
+    width = film.videoWidth / dpr;
+    height = film.videoHeight / dpr;
+  }
+  if (!(width >= 2 && height >= 2) || Math.abs(width / height - 9 / 16) > 0.02) {
+    width = STAGE_W / dpr;
+    height = DESK_H / dpr;
+  }
+  const margin = 72;
+  const maxH = Math.min(820, Math.max(480, (screen.availHeight || 900) - margin * 2));
+  const maxW = Math.max(270, (screen.availWidth || 600) - margin * 2);
+  height = Math.min(Math.round(width * 16 / 9), maxH);
+  width = Math.round(height * 9 / 16);
+  if (width > maxW) {
+    width = maxW;
+    height = Math.round(width * 16 / 9);
+  }
+  return { width, height };
+};
+
+const popStage = () => {
+  if (stagePop && !stagePop.closed) {
+    dockStage();
+    return;
+  }
+  const stage = document.getElementById("stage");
+  const desk = document.getElementById("desk");
+  if (!stage || !desk) return;
+  const frame = stagePopFrame();
+  const pop = window.open("", "liulang-stage", `popup=yes,width=${frame.width},height=${frame.height}`);
+  if (!pop) {
+    if (typeof showToast === "function") showToast("画面没有弹出来。");
+    return;
+  }
+  stagePop = pop;
+  try {
+    copyStageStyles(pop.document);
+    pop.document.title = "直播画面";
+    pop.document.body.className = "live-page is-studio";
+    const drag = pop.document.createElement("div");
+    drag.id = "stage-pop-drag";
+    pop.document.body.append(drag, stage);
+    resumeStagePlayback(stage);
+  } catch {
+    stagePop = null;
+    if (!pop.closed) pop.close();
+    if (typeof showToast === "function") showToast("画面没有弹出来。");
+    return;
+  }
+  document.body.classList.add("is-stage-out");
+  labelStagePop(true);
+  fitStage();
+  const settle = () => {
+    if (stagePop !== pop || pop.closed) return;
+    fitPopStage();
+    if (typeof window.fitLiveFilm === "function") window.fitLiveFilm();
+    if (pop.innerWidth < 2) {
+      requestAnimationFrame(settle);
+      return;
+    }
+    resumeStagePlayback(document.getElementById("stage"));
+  };
+  requestAnimationFrame(settle);
+  pop.addEventListener("resize", fitPopStage);
+  const onPopGone = () => {
+    if (stagePop === pop) dockStage();
+  };
+  pop.addEventListener("beforeunload", onPopGone);
+  pop.addEventListener("pagehide", onPopGone);
+};
+
+installStageLookup();
+
 const fitStage = () => {
   const desk = document.getElementById("desk");
   const view = document.getElementById("live-viewport");
   if (!desk || !view) return;
-  const scale = Math.min(view.clientWidth / DESK_W, view.clientHeight / DESK_H);
-  desk.style.transform = `translate(-50%, -50%) scale(${Math.max(scale, 0)})`;
+  const popped = document.body.classList.contains("is-stage-out");
+  if (popped) {
+    desk.style.left = "0";
+    desk.style.top = "0";
+    desk.style.width = "100%";
+    desk.style.height = "100%";
+    desk.style.transform = "none";
+  } else {
+    desk.style.left = "";
+    desk.style.top = "";
+    desk.style.width = "";
+    desk.style.height = "";
+    const scale = Math.min(view.clientWidth / DESK_W, view.clientHeight / DESK_H);
+    desk.style.transform = `translate(-50%, -50%) scale(${Math.max(scale, 0)})`;
+  }
+  fitFilm();
+  fitPopStage();
   placeWindowDrag();
   if (typeof window.placeCueLayer === "function") window.placeCueLayer();
 };
@@ -134,12 +348,29 @@ const edgeOverflow = (box, stage) => ({
   bottom: Math.max(0, box.bottom - stage.bottom),
 });
 
+const stageFrame = () => {
+  const stage = document.getElementById("stage");
+  const rect = stage.getBoundingClientRect();
+  const style = getComputedStyle(stage);
+  const scale = rect.width / STAGE_W || 1;
+  const x = (Number.parseFloat(style.getPropertyValue("--safe-x")) || 0) * scale;
+  const y = (Number.parseFloat(style.getPropertyValue("--safe-y")) || 0) * scale;
+  return {
+    left: rect.left + x,
+    top: rect.top + y,
+    right: rect.right - x,
+    bottom: rect.bottom - y,
+    width: rect.width - x * 2,
+    height: rect.height - y * 2,
+  };
+};
+
 const dragLimit = (el) => {
-  const stage = document.getElementById("stage").getBoundingClientRect();
+  const stage = stageFrame();
   const box = contentRect(el);
   const limit = edgeOverflow(box, stage);
   if (el.dataset.anchor === "top") {
-    const keep = 180 * (stage.width / STAGE_W || 1);
+    const keep = 180 * stageScale();
     const height = box.bottom - box.top;
     limit.top = Math.max(limit.top, height - keep);
   }
@@ -148,7 +379,7 @@ const dragLimit = (el) => {
 
 const keepInside = (el, limit, scale) => {
   const state = motionOf(el);
-  const stage = document.getElementById("stage").getBoundingClientRect();
+  const stage = stageFrame();
   const over = edgeOverflow(contentRect(el), stage);
   if (over.left > limit.left) state.x += (over.left - limit.left) / scale;
   else if (over.right > limit.right) state.x -= (over.right - limit.right) / scale;
@@ -162,7 +393,7 @@ const bindDrag = (el) => {
   el.dataset.drag = "1";
   let drag = null;
   el.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || event.target.closest(".panel, .handle, .stretch")) return;
+    if (event.button !== 0 || event.target.closest(".panel, .handle, .stretch, .stage-off")) return;
     const state = motionOf(el);
     drag = {
       pointerId: event.pointerId,
@@ -189,6 +420,7 @@ const bindDrag = (el) => {
     if (!drag || event.pointerId !== drag.pointerId) return;
     drag = null;
     el.classList.remove("dragging");
+    if (el.id === "clock-slot") rememberClockPlace();
     rememberDesk();
   };
   el.addEventListener("pointerup", end);
@@ -224,6 +456,7 @@ const bindResize = (el) => {
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
       el.classList.remove("resizing");
+      if (el.id === "clock-slot") rememberClockPlace();
       rememberDesk();
     };
     handle.addEventListener("pointermove", move);
@@ -262,7 +495,20 @@ const mountPanel = (el, {label, items, onPick}) => {
   handle.type = "button";
   handle.className = "handle";
   handle.setAttribute("aria-label", "调整大小");
-  hud.append(panel, handle);
+  const off = document.createElement("button");
+  off.type = "button";
+  off.className = "stage-off";
+  off.textContent = "关掉";
+  off.setAttribute("aria-label", el.id === "card" ? "关掉卡片" : "关掉时钟");
+  off.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+  });
+  off.addEventListener("click", (event) => {
+    event.stopPropagation();
+    hideStagePiece(el);
+  });
+  hud.append(panel, handle, off);
   el.appendChild(hud);
   const refresh = () => {
     for (const button of buttons) button.classList.toggle("on", button.dataset.pick === el.dataset.style);
@@ -478,6 +724,629 @@ let clockReady = false;
 let cardReady = false;
 let filmReady = false;
 
+const stageOffKey = () => (liveProduct && liveProduct.id ? `pianxi-stage-off-${liveProduct.id}` : "");
+const clockOffKey = "pianxi-stage-clock-off";
+const bannerOffKey = "pianxi-stage-banner-off";
+const clockPlaceKey = "pianxi-stage-clock-place";
+let clockAnchored = false;
+
+const readStageOff = () => {
+  const key = stageOffKey();
+  if (!key) return {};
+  try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch { return {}; }
+};
+
+const writeStageOff = (patch) => {
+  const key = stageOffKey();
+  if (!key) return;
+  const next = Object.assign(readStageOff(), patch);
+  localStorage.setItem(key, JSON.stringify(next));
+};
+
+const readClockOff = () => {
+  try { return localStorage.getItem(clockOffKey) === "1"; } catch { return false; }
+};
+
+const writeClockOff = (off) => {
+  try {
+    if (off) localStorage.setItem(clockOffKey, "1");
+    else localStorage.removeItem(clockOffKey);
+  } catch { /* 这一次先按画面上的来 */ }
+};
+
+const readBannerOff = () => {
+  try { return localStorage.getItem(bannerOffKey) === "1"; } catch { return false; }
+};
+
+const writeBannerOff = (off) => {
+  try {
+    if (off) localStorage.setItem(bannerOffKey, "1");
+    else localStorage.removeItem(bannerOffKey);
+  } catch { /* 这一次先按画面上的来 */ }
+};
+
+const readClockPlace = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(clockPlaceKey) || "null");
+    if (!raw || typeof raw !== "object") return null;
+    const x = Number(raw.x);
+    const y = Number(raw.y);
+    const size = Number(raw.size);
+    const z = Number(raw.z);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return {
+      x,
+      y,
+      size: Number.isFinite(size) && size > 0 ? size : 1,
+      z: Number.isFinite(z) ? z : 0,
+    };
+  } catch { return null; }
+};
+
+const rememberClockPlace = () => {
+  const el = document.getElementById("clock-slot");
+  if (!el) return;
+  const place = placeOf(el);
+  clockAnchored = true;
+  try { localStorage.setItem(clockPlaceKey, JSON.stringify(place)); } catch { /* 这一次先留在画面上 */ }
+};
+
+const syncStageRestore = () => {
+  const clock = document.getElementById("clock-slot");
+  const card = document.getElementById("card");
+  const clockBtn = document.getElementById("live-clock-show");
+  const cardBtn = document.getElementById("live-card-show");
+  const bannerBtn = document.getElementById("live-banner-show");
+  const banner = document.getElementById("banner");
+  if (clockBtn) clockBtn.hidden = !(clock && clock.dataset.off === "1");
+  if (cardBtn) cardBtn.hidden = !(card && card.dataset.off === "1");
+  if (bannerBtn) bannerBtn.hidden = !(banner && banner.dataset.off === "1");
+  const clockToggle = document.getElementById("live-clock-toggle");
+  const bannerToggle = document.getElementById("live-banner-toggle");
+  if (clockToggle) clockToggle.setAttribute("aria-pressed", clock && clock.dataset.off === "1" ? "false" : "true");
+  if (bannerToggle) {
+    const shown = banner && banner.dataset.off !== "1" && !banner.hidden && !!banner.querySelector(".banner-art")?.getAttribute("src");
+    bannerToggle.setAttribute("aria-pressed", shown ? "true" : "false");
+  }
+};
+
+const applyStageOff = () => {
+  const saved = readStageOff();
+  const clock = document.getElementById("clock-slot");
+  const card = document.getElementById("card");
+  if (clock) {
+    const off = readClockOff();
+    clock.dataset.off = off ? "1" : "";
+    clock.hidden = off;
+  }
+  if (card) {
+    card.dataset.off = saved.card ? "1" : "";
+    if (saved.card) card.hidden = true;
+  }
+  const banner = document.getElementById("banner");
+  if (banner && banner.querySelector(".banner-art")?.getAttribute("src")) {
+    const off = readBannerOff();
+    banner.dataset.off = off ? "1" : "";
+    banner.hidden = off;
+  }
+  syncStageRestore();
+};
+
+window.stagePieceOff = (id) => document.getElementById(id)?.dataset.off === "1";
+
+const hideStagePiece = (el) => {
+  if (!el || el.dataset.off === "1") return;
+  const finish = () => {
+    el.classList.remove("is-closing");
+    el.hidden = true;
+    el.dataset.off = "1";
+    if (el.id === "clock-slot") writeClockOff(true);
+    else if (el.id === "banner") writeBannerOff(true);
+    else writeStageOff({ card: true });
+    syncStageRestore();
+  };
+  const reduced = typeof motionReduced === "function" && motionReduced();
+  if (reduced) {
+    finish();
+    return;
+  }
+  el.classList.add("is-closing");
+  const done = (event) => {
+    if (event.target !== el) return;
+    el.removeEventListener("animationend", done);
+    finish();
+  };
+  el.addEventListener("animationend", done);
+};
+
+const showStagePiece = (el) => {
+  if (!el) return;
+  el.dataset.off = "";
+  el.hidden = false;
+  if (el.id === "clock-slot") writeClockOff(false);
+  else if (el.id === "banner") writeBannerOff(false);
+  else writeStageOff({ card: false });
+  syncStageRestore();
+  if (typeof motionReduced === "function" && motionReduced()) return;
+  el.classList.remove("is-returning");
+  void el.offsetWidth;
+  el.classList.add("is-returning");
+  const done = (event) => {
+    if (event.target !== el) return;
+    el.removeEventListener("animationend", done);
+    el.classList.remove("is-returning");
+  };
+  el.addEventListener("animationend", done);
+};
+
+const bindStageRestore = () => {
+  const clockBtn = document.getElementById("live-clock-show");
+  const cardBtn = document.getElementById("live-card-show");
+  if (clockBtn && clockBtn.dataset.bound !== "1") {
+    clockBtn.dataset.bound = "1";
+    clockBtn.addEventListener("click", () => showStagePiece(document.getElementById("clock-slot")));
+  }
+  if (cardBtn && cardBtn.dataset.bound !== "1") {
+    cardBtn.dataset.bound = "1";
+    cardBtn.addEventListener("click", () => showStagePiece(document.getElementById("card")));
+  }
+  const bannerBtn = document.getElementById("live-banner-show");
+  if (bannerBtn && bannerBtn.dataset.bound !== "1") {
+    bannerBtn.dataset.bound = "1";
+    bannerBtn.addEventListener("click", () => showStagePiece(document.getElementById("banner")));
+  }
+  const clockToggle = document.getElementById("live-clock-toggle");
+  const bannerToggle = document.getElementById("live-banner-toggle");
+  if (clockToggle && clockToggle.dataset.bound !== "1") {
+    clockToggle.dataset.bound = "1";
+    clockToggle.addEventListener("click", () => toggleStagePiece("clock-slot"));
+  }
+  if (bannerToggle && bannerToggle.dataset.bound !== "1") {
+    bannerToggle.dataset.bound = "1";
+    bannerToggle.addEventListener("click", () => toggleStagePiece("banner"));
+  }
+  bindStageGame();
+  bindCueAudio();
+};
+
+let cueClips = [];
+let cueClipAt = 0;
+let cueOrder = [];
+let cueOrderAt = 0;
+let cueRunning = false;
+let cueGapTimer = 0;
+let cueFail = 0;
+let cuePlayGen = 0;
+let cueLiveGen = -1;
+let cueGapFor = -1;
+let cueProgressAt = 0;
+let cueProgressTime = -1;
+let cueStallTimer = 0;
+let cueSeekValue = "";
+
+const cueClock = (seconds) => {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const minute = Math.floor(total / 60);
+  const second = total % 60;
+  return `${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}`;
+};
+
+const cueChecked = (id) => {
+  const input = document.getElementById(id);
+  return !!(input && input.checked);
+};
+
+const cueGapSeconds = () => {
+  const input = document.getElementById("cue-audio-gap");
+  const value = Math.floor(Number(input && input.value));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+};
+
+const paintCuePlay = (running) => {
+  const button = document.getElementById("cue-audio-play");
+  if (!button) return;
+  button.dataset.icon = running ? "stop" : "play";
+  button.setAttribute("aria-label", running ? "停止" : "播放");
+  button.textContent = running ? "停止" : "播放";
+  if (typeof mountIcons === "function") mountIcons(button);
+};
+
+const paintCueCount = (left, times, base) => {
+  const count = document.getElementById("cue-audio-count");
+  if (!count) return;
+  if (left == null) {
+    count.textContent = "倒计时";
+    return;
+  }
+  count.textContent = times > 1 ? `${times} × ${base}，倒计时 ${left}` : `倒计时 ${left}`;
+};
+
+const paintCueClip = () => {
+  const name = document.getElementById("cue-audio-name");
+  const clip = cueClips[cueClipAt];
+  if (name) name.textContent = clip ? clip.name : "还没有音频";
+};
+
+const applyCueVolume = () => {
+  const audio = document.getElementById("cue-audio-el");
+  const input = document.getElementById("cue-audio-volume");
+  if (!audio || !input) return;
+  const value = Number(input.value);
+  audio.volume = Number.isFinite(value) ? Math.min(1, Math.max(0, value / 100)) : 1;
+};
+
+const clearCueGap = () => {
+  if (cueGapTimer) window.clearTimeout(cueGapTimer);
+  cueGapTimer = 0;
+};
+
+const stopCueCycle = () => {
+  cueRunning = false;
+  cuePlayGen += 1;
+  cueLiveGen = -1;
+  cueGapFor = -1;
+  clearCueGap();
+  paintCueCount(null);
+  const audio = document.getElementById("cue-audio-el");
+  if (audio) audio.pause();
+  paintCuePlay(false);
+};
+
+const cueClipHeard = (audio) => {
+  if (!audio) return false;
+  if (audio.ended) return true;
+  const duration = audio.duration;
+  const time = audio.currentTime || 0;
+  return Number.isFinite(duration) && duration > 0.3 && time >= duration - 0.35;
+};
+
+const finishCueClip = () => {
+  if (!cueRunning || cuePlayGen !== cueLiveGen) return;
+  cueLiveGen = -1;
+  const audio = document.getElementById("cue-audio-el");
+  if (audio && !audio.paused && !audio.ended) {
+    try { audio.pause(); } catch { /* 已经停在结尾 */ }
+  }
+  armCueGap();
+};
+
+const watchCueStall = () => {
+  if (cueStallTimer) return;
+  cueStallTimer = window.setInterval(() => {
+    if (!cueRunning || cuePlayGen !== cueLiveGen) return;
+    const audio = document.getElementById("cue-audio-el");
+    if (!audio || audio.paused) return;
+    const time = audio.currentTime || 0;
+    if (Math.abs(time - cueProgressTime) > 0.04) {
+      cueProgressTime = time;
+      cueProgressAt = Date.now();
+      return;
+    }
+    if (!cueProgressAt || Date.now() - cueProgressAt < 900 || time < 0.4) return;
+    const duration = audio.duration;
+    const nearEnd = Number.isFinite(duration) && duration > 0 && time >= duration - 0.45;
+    const stuckOpen = !Number.isFinite(duration);
+    if (nearEnd || stuckOpen) finishCueClip();
+  }, 400);
+};
+
+const shuffleCueOrder = (avoid) => {
+  const order = cueClips.map((_, index) => index);
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    const hold = order[index];
+    order[index] = order[swap];
+    order[swap] = hold;
+  }
+  if (order.length > 1 && order[0] === avoid) {
+    const swap = 1 + Math.floor(Math.random() * (order.length - 1));
+    const hold = order[0];
+    order[0] = order[swap];
+    order[swap] = hold;
+  }
+  cueOrder = order;
+  cueOrderAt = 0;
+};
+
+const nextCueIndex = () => {
+  if (!cueOrder.length || cueOrderAt >= cueOrder.length) shuffleCueOrder(cueClipAt);
+  const index = cueOrder[cueOrderAt];
+  cueOrderAt += 1;
+  return index;
+};
+
+const playCueAt = (index) => {
+  const audio = document.getElementById("cue-audio-el");
+  if (!audio || !cueClips.length || !cueRunning) return;
+  clearCueGap();
+  paintCueCount(null);
+  cuePlayGen += 1;
+  cueGapFor = -1;
+  const gen = cuePlayGen;
+  cueClipAt = ((index % cueClips.length) + cueClips.length) % cueClips.length;
+  const clip = cueClips[cueClipAt];
+  paintCueClip();
+  applyCueVolume();
+  if (audio.dataset.cueSrc !== clip.url) {
+    audio.dataset.cueSrc = clip.url;
+    audio.src = clip.url;
+    const seek = document.querySelector("#cue-audio .cue-audio-transport .cue-audio-slider");
+    const time = document.getElementById("cue-audio-time");
+    cueSeekValue = "0";
+    if (seek) seek.value = "0";
+    if (time) time.textContent = "00:00";
+  } else {
+    try { audio.currentTime = 0; } catch { /* 还没准备好就直接放 */ }
+  }
+  cueProgressAt = Date.now();
+  cueProgressTime = 0;
+  audio.dataset.cueGen = String(gen);
+  audio.play().then(() => {
+    if (!cueRunning || cuePlayGen !== gen) return;
+    cueLiveGen = gen;
+    cueProgressAt = Date.now();
+    cueProgressTime = audio.currentTime || 0;
+    paintCuePlay(true);
+  }).catch(() => {
+    if (!cueRunning || cuePlayGen !== gen) return;
+    cueFail += 1;
+    if (cueFail >= cueClips.length) {
+      stopCueCycle();
+      if (typeof showToast === "function") showToast("这段声音读不出来。");
+      return;
+    }
+    armCueGap();
+  });
+};
+
+const armCueGap = () => {
+  if (!cueRunning || !cueClips.length) return;
+  if (cueGapFor === cuePlayGen) return;
+  cueGapFor = cuePlayGen;
+  const base = cueChecked("cue-audio-gap-on") ? cueGapSeconds() : 0;
+  const times = base > 0 && cueChecked("cue-audio-random") ? 2 + Math.floor(Math.random() * 4) : 1;
+  const wait = base > 0 ? times * base : 0;
+  if (wait <= 0) {
+    window.setTimeout(() => {
+      if (!cueRunning || cueGapFor !== cuePlayGen) return;
+      playCueAt(nextCueIndex());
+    }, 0);
+    return;
+  }
+  const until = Date.now() + wait * 1000;
+  const tick = () => {
+    if (!cueRunning || cueGapFor !== cuePlayGen) return;
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left <= 0) {
+      cueGapTimer = 0;
+      playCueAt(nextCueIndex());
+      return;
+    }
+    paintCueCount(left, times, base);
+    cueGapTimer = window.setTimeout(tick, 200);
+  };
+  tick();
+};
+
+const startCueCycle = () => {
+  if (!cueClips.length) {
+    if (typeof showToast === "function") showToast("这个文件夹里还没有声音。");
+    return;
+  }
+  cueRunning = true;
+  cueFail = 0;
+  paintCuePlay(true);
+  shuffleCueOrder(-1);
+  cueOrderAt = cueOrder.length ? 1 : 0;
+  playCueAt(cueOrder.length ? cueOrder[0] : 0);
+};
+
+const paintCueFolder = (pack, files) => {
+  const folder = document.getElementById("cue-audio-folder-name");
+  const count = pack && pack.count ? pack.count : files.length;
+  const label = pack && pack.label ? pack.label : "讲解声音";
+  if (folder) folder.textContent = count ? `${label} · ${count} 段` : label;
+};
+
+const applyCueFolder = (pack) => {
+  const files = pack && Array.isArray(pack.files) ? pack.files : [];
+  paintCueFolder(pack, files);
+  if (cueRunning && files.length) {
+    const playing = cueClips[cueClipAt];
+    cueClips = files;
+    cueOrder = [];
+    cueOrderAt = 0;
+    if (playing) {
+      const at = files.findIndex((file) => file.url === playing.url);
+      if (at >= 0) cueClipAt = at;
+    }
+    paintCueClip();
+    return;
+  }
+  stopCueCycle();
+  const audio = document.getElementById("cue-audio-el");
+  if (audio) {
+    delete audio.dataset.cueSrc;
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  cueClips = files;
+  cueClipAt = 0;
+  cueOrder = [];
+  cueOrderAt = 0;
+  cueFail = 0;
+  paintCueClip();
+  const seek = document.querySelector("#cue-audio .cue-audio-transport .cue-audio-slider");
+  const time = document.getElementById("cue-audio-time");
+  cueSeekValue = "0";
+  if (seek) seek.value = "0";
+  if (time) time.textContent = "00:00";
+};
+
+let cueFolderToken = 0;
+
+const loadCueFolder = () => {
+  if (!window.pianxi || typeof window.pianxi.audioFolder !== "function") return;
+  const token = ++cueFolderToken;
+  window.pianxi.audioFolder().then((pack) => {
+    if (token !== cueFolderToken) return;
+    applyCueFolder(pack);
+  }).catch((error) => {
+    if (token !== cueFolderToken) return;
+    if (typeof showToast === "function") showToast(error && error.message ? error.message : "声音文件夹没有打开。");
+  });
+};
+
+const bindCueAudio = () => {
+  const button = document.getElementById("cue-audio-play");
+  const audio = document.getElementById("cue-audio-el");
+  const seek = document.getElementById("cue-audio-seek");
+  const pick = document.getElementById("cue-audio-pick");
+  if (!button || button.dataset.bound === "1") return;
+  button.dataset.bound = "1";
+  button.addEventListener("click", () => {
+    if (cueRunning) {
+      stopCueCycle();
+      return;
+    }
+    startCueCycle();
+  });
+  if (pick) {
+    pick.addEventListener("click", async () => {
+      try {
+        const pack = await window.pianxi.pickAudioFolder();
+        if (pack) applyCueFolder(pack);
+      } catch (error) {
+        if (typeof showToast === "function") showToast(error && error.message ? error.message : "这个文件夹没法用。");
+      }
+    });
+  }
+  if (audio) {
+    audio.addEventListener("timeupdate", () => {
+      const now = audio.currentTime || 0;
+      if (Math.abs(now - cueProgressTime) > 0.04) {
+        cueProgressTime = now;
+        cueProgressAt = Date.now();
+      }
+      const time = document.getElementById("cue-audio-time");
+      if (time) time.textContent = cueClock(now);
+      if (!seek || document.activeElement === seek || !audio.duration) return;
+      cueSeekValue = String(Math.round((now / audio.duration) * 1000));
+      seek.value = cueSeekValue;
+    });
+    audio.addEventListener("playing", () => {
+      if (!cueRunning || audio.dataset.cueGen !== String(cuePlayGen)) return;
+      cueFail = 0;
+      cueLiveGen = cuePlayGen;
+      cueProgressAt = Date.now();
+      cueProgressTime = audio.currentTime || 0;
+    });
+    audio.addEventListener("ended", () => finishCueClip());
+    audio.addEventListener("pause", () => {
+      if (cueClipHeard(audio)) finishCueClip();
+    });
+    audio.addEventListener("error", () => {
+      if (!cueRunning) return;
+      const code = audio.error && audio.error.code;
+      if (code === 1) return;
+      if (cuePlayGen === cueLiveGen && ((audio.currentTime || 0) > 0.3 || audio.ended)) {
+        finishCueClip();
+        return;
+      }
+      if (cuePlayGen === cueLiveGen) return;
+      cueFail += 1;
+      if (cueFail >= cueClips.length) {
+        stopCueCycle();
+        if (typeof showToast === "function") showToast("这段声音读不出来。");
+        return;
+      }
+      armCueGap();
+    });
+    watchCueStall();
+  }
+  if (seek) {
+    seek.addEventListener("input", () => {
+      if (!audio || !audio.duration || seek.value === cueSeekValue) return;
+      cueSeekValue = seek.value;
+      audio.currentTime = (Number(seek.value) / 1000) * audio.duration;
+    });
+  }
+  const volume = document.getElementById("cue-audio-volume");
+  if (volume) volume.addEventListener("input", applyCueVolume);
+  loadCueFolder();
+};
+
+const paintStageGame = () => {
+  const stage = document.getElementById("stage");
+  const on = !!(stage && stage.classList.contains("is-game"));
+  if (typeof window.syncLiveGame === "function") window.syncLiveGame(on, liveProduct);
+};
+
+const setStageGame = (on) => {
+  const stage = document.getElementById("stage");
+  const board = document.getElementById("stage-game");
+  const button = document.getElementById("live-game-toggle");
+  if (!stage || !board) return;
+  const desk = document.getElementById("desk");
+  if (desk) desk.classList.toggle("is-game", on);
+  if (button) button.setAttribute("aria-pressed", on ? "true" : "false");
+  if (on) {
+    loadCueFolder();
+    board.hidden = false;
+    stage.classList.add("is-game");
+    if (typeof window.holdStageVoice === "function") window.holdStageVoice();
+    paintStageGame();
+    if (typeof mountIcons === "function") mountIcons(board);
+    if (typeof motionReduced === "function" && motionReduced()) return;
+    board.classList.remove("is-out");
+    board.classList.remove("is-in");
+    void board.offsetWidth;
+    board.classList.add("is-in");
+    return;
+  }
+  stopCueCycle();
+  if (typeof window.releaseStageVoice === "function") window.releaseStageVoice();
+  if (typeof window.syncLiveGame === "function") window.syncLiveGame(false, liveProduct);
+  const finish = () => {
+    if (stage.classList.contains("is-game") && button && button.getAttribute("aria-pressed") === "true") return;
+    board.hidden = true;
+    board.classList.remove("is-in", "is-out");
+    stage.classList.remove("is-game");
+  };
+  if (board.hidden || (typeof motionReduced === "function" && motionReduced())) {
+    finish();
+    return;
+  }
+  board.classList.remove("is-in");
+  board.classList.add("is-out");
+  board.addEventListener("animationend", (event) => {
+    if (event.target !== board) return;
+    finish();
+  }, { once: true });
+  window.setTimeout(finish, 400);
+};
+
+const bindStageGame = () => {
+  const button = document.getElementById("live-game-toggle");
+  if (!button || button.dataset.bound === "1") return;
+  button.dataset.bound = "1";
+  button.addEventListener("click", () => {
+    const stage = document.getElementById("stage");
+    setStageGame(!(stage && stage.classList.contains("is-game")));
+  });
+};
+
+const toggleStagePiece = (id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (id === "banner" && !el.querySelector(".banner-art")?.getAttribute("src")) {
+    if (typeof showToast === "function") showToast("还没有横幅。");
+    return;
+  }
+  if (el.dataset.off === "1" || el.hidden) showStagePiece(el);
+  else hideStagePiece(el);
+};
+
 const rememberLook = (key, value) => {
   if (!liveProduct || !liveProduct.id || typeof window.pianxi?.saveLive !== "function") return;
   liveProduct[key] = value;
@@ -527,7 +1396,15 @@ const applyPlace = (el, place, withHeight) => {
 
 const applyDesk = (product) => {
   const desk = product && product.desk;
-  applyPlace(document.getElementById("clock-slot"), desk && desk.clock, false);
+  const clock = document.getElementById("clock-slot");
+  const shared = readClockPlace();
+  if (shared) {
+    applyPlace(clock, shared, false);
+    clockAnchored = true;
+  } else if (!clockAnchored) {
+    applyPlace(clock, desk && desk.clock, false);
+    clockAnchored = true;
+  }
   applyPlace(document.getElementById("card"), desk && desk.card, true);
   const banner = document.getElementById("banner");
   if (banner) banner.style.zIndex = desk && desk.banner && desk.banner.z ? String(desk.banner.z) : "";
@@ -540,6 +1417,131 @@ const rememberDesk = () => {
   rememberLook("desk", desk);
 };
 
+const fitFilm = () => {
+  const video = document.getElementById("film");
+  const stage = document.getElementById("stage");
+  if (!video || !stage) return;
+  const width = video.videoWidth;
+  const height = video.videoHeight;
+  if (!width || !height) return;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = width / dpr;
+  const cssH = height / dpr;
+  const cover = Math.max(stage.clientWidth / cssW, stage.clientHeight / cssH);
+  const lens = window.liveLens || {};
+  const zoom = Math.max(1, Number(lens.zoom) || 1);
+  const spanX = stage.clientWidth * (zoom - 1) / 2;
+  const spanY = stage.clientHeight * (zoom - 1) / 2;
+  const panX = Math.max(-spanX, Math.min(spanX, Number(lens.x) || 0));
+  const panY = Math.max(-spanY, Math.min(spanY, Number(lens.y) || 0));
+  video.classList.add("is-source");
+  const nextWidth = `${cssW}px`;
+  const nextHeight = `${cssH}px`;
+  if (video.style.width !== nextWidth) video.style.width = nextWidth;
+  if (video.style.height !== nextHeight) video.style.height = nextHeight;
+  video.style.transform = `translate(calc(-50% + ${panX}px), calc(-50% + ${panY}px)) scale(${cover * zoom})`;
+  const pad = document.getElementById("live-lens-stick");
+  if (pad) pad.classList.toggle("is-locked", zoom <= 1.02);
+  if (typeof window.fitStageStill === "function") window.fitStageStill();
+};
+
+function landFilmRandom(video, assignSrc) {
+  if (!video) return;
+  const token = (video._landToken = (video._landToken || 0) + 1);
+  const held = video.dataset.hold === "1";
+  video.autoplay = false;
+  try { video.pause(); } catch {}
+  video.dataset.hold = "1";
+  let started = false;
+  const release = () => {
+    if (token !== video._landToken) return;
+    video.autoplay = true;
+    video.dataset.hold = held ? "1" : "";
+    if (typeof applyFilmRate === "function") applyFilmRate(video, video.dataset.src || "");
+    if (held) return;
+    if (video._playLive) video._playLive();
+    else video.play().catch(() => {});
+  };
+  const go = () => {
+    if (started || token !== video._landToken) return;
+    started = true;
+    const duration = Number(video.duration);
+    if (!Number.isFinite(duration) || duration <= 0.2) {
+      release();
+      return;
+    }
+    const at = Math.random() * Math.max(0, duration - 0.05);
+    if (at < 0.04) {
+      release();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      release();
+    };
+    const timer = window.setTimeout(done, 800);
+    video.addEventListener("seeked", () => {
+      window.clearTimeout(timer);
+      done();
+    }, { once: true });
+    try { video.currentTime = at; } catch { window.clearTimeout(timer); done(); }
+  };
+  video.addEventListener("loadedmetadata", go, { once: true });
+  if (typeof assignSrc === "function") assignSrc();
+  if (video.readyState >= 1 && Number.isFinite(video.duration) && video.duration > 0) go();
+}
+
+function landFilmFromStart(video, assignSrc) {
+  if (!video) return;
+  const token = (video._landToken = (video._landToken || 0) + 1);
+  const held = video.dataset.hold === "1";
+  video.autoplay = false;
+  try { video.pause(); } catch {}
+  video.dataset.hold = "1";
+  let started = false;
+  const release = () => {
+    if (token !== video._landToken) return;
+    video.autoplay = true;
+    video.dataset.hold = held ? "1" : "";
+    if (held) return;
+    const play = () => {
+      if (token !== video._landToken) return;
+      if (typeof applyFilmRate === "function") applyFilmRate(video, video.dataset.src || "");
+      if (video._playLive) video._playLive();
+      else video.play().catch(() => {});
+    };
+    if (video.currentTime <= 0.05) {
+      play();
+      return;
+    }
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      play();
+    };
+    const timer = window.setTimeout(done, 800);
+    video.addEventListener("seeked", () => {
+      window.clearTimeout(timer);
+      done();
+    }, { once: true });
+    try { video.currentTime = 0; } catch { window.clearTimeout(timer); done(); }
+  };
+  const go = () => {
+    if (started || token !== video._landToken) return;
+    started = true;
+    release();
+  };
+  video.addEventListener("loadedmetadata", go, { once: true });
+  if (typeof assignSrc === "function") assignSrc();
+  if (video.readyState >= 1) go();
+}
+
+window.landFilmRandom = landFilmRandom;
+window.landFilmFromStart = landFilmFromStart;
+
 const mountFilm = () => {
   const video = document.getElementById("film");
   if (!filmReady) {
@@ -548,10 +1550,14 @@ const mountFilm = () => {
     video.draggable = false;
     let holding = false;
     const play = () => {
-      if (!video.getAttribute("src") || !video.paused || holding) return;
+      if (!video.getAttribute("src") || !video.paused || holding || video.dataset.hold === "1") return;
+      if (typeof applyFilmSound === "function") applyFilmSound(video, video.dataset.src || "");
       holding = true;
       video.play().catch(() => {}).finally(() => { holding = false; });
     };
+    video.addEventListener("loadedmetadata", fitFilm);
+    video.addEventListener("loadeddata", fitFilm);
+    video.addEventListener("resize", fitFilm);
     video.addEventListener("canplay", play);
     video.addEventListener("pause", play);
     video.addEventListener("ended", play);
@@ -561,6 +1567,7 @@ const mountFilm = () => {
   const src = liveProduct && liveProduct.videoUrl || "";
   if ((video.dataset.src || "") === src) {
     if (src) video._playLive();
+    fitFilm();
     return;
   }
   video.dataset.src = src;
@@ -569,8 +1576,8 @@ const mountFilm = () => {
     try { video.load(); } catch {}
     return;
   }
-  video.src = src;
-  video._playLive();
+  landFilmFromStart(video, () => { video.src = src; });
+  fitFilm();
 };
 
 const mountBanners = () => {
@@ -581,11 +1588,21 @@ const mountBanners = () => {
   frame.querySelectorAll(".hud").forEach((node) => node.remove());
   if (!found.length) {
     host.hidden = true;
+    host.dataset.off = "";
     art.removeAttribute("src");
+    art.dataset.path = "";
+    art.dataset.name = "";
+    syncStageRestore();
     return;
   }
-  host.hidden = false;
-  const show = (item) => { art.src = item.url; };
+  const bannerOff = readBannerOff();
+  host.dataset.off = bannerOff ? "1" : "";
+  host.hidden = bannerOff;
+  const show = (item) => {
+    art.src = item.url;
+    art.dataset.path = item.path || "";
+    art.dataset.name = item.name || "";
+  };
   show(found[0]);
   const hud = document.createElement("div");
   hud.className = "hud";
@@ -618,11 +1635,142 @@ const mountBanners = () => {
   handle.type = "button";
   handle.className = "handle";
   handle.setAttribute("aria-label", "调整大小");
-  hud.appendChild(handle);
+  const off = document.createElement("button");
+  off.type = "button";
+  off.className = "stage-off";
+  off.textContent = "关掉";
+  off.setAttribute("aria-label", "关掉横幅");
+  off.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+    event.preventDefault();
+  });
+  off.addEventListener("click", (event) => {
+    event.stopPropagation();
+    hideStagePiece(host);
+  });
+  hud.append(handle, off);
   frame.appendChild(hud);
+  syncStageRestore();
   bindDrag(frame);
   bindResize(frame);
+  bindBannerGlobal(frame);
 };
+
+function bannerShown(art, host) {
+  if (!host || host.hidden || !art) return null;
+  const src = art.getAttribute("src") || "";
+  if (!src) return null;
+  let file = art.dataset.path || "";
+  if (!file) {
+    const matched = src.match(/[?&]path=([^&]+)/);
+    if (matched) {
+      try { file = decodeURIComponent(matched[1]); } catch { file = ""; }
+    }
+  }
+  if (!file) return null;
+  art.dataset.path = file;
+  return { path: file, name: art.dataset.name || "横幅", url: src };
+}
+
+function bindBannerGlobal(frame) {
+  if (!frame || frame.dataset.globalMenu === "1") return;
+  frame.dataset.globalMenu = "1";
+  frame.addEventListener("contextmenu", (event) => {
+    if (event.target.closest(".handle, .panel, .stage-off")) return;
+    const host = document.getElementById("banner");
+    const art = frame.querySelector(".banner-art");
+    const banner = bannerShown(art, host);
+    if (!banner) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openBannerGlobalMenu(event, banner);
+  });
+}
+
+function openBannerGlobalMenu(event, banner) {
+  let menu = document.getElementById("live-banner-menu");
+  if (!menu) {
+    menu = document.createElement("div");
+    menu.id = "live-banner-menu";
+    menu.className = "live-banner-menu";
+    menu.hidden = true;
+    document.body.append(menu);
+    document.addEventListener("click", (press) => {
+      if (press.target.closest("#live-banner-menu")) return;
+      closeBannerGlobalMenu();
+    });
+    document.addEventListener("keydown", (press) => {
+      if (press.key === "Escape") closeBannerGlobalMenu();
+    });
+  }
+  bannerMenuToken += 1;
+  menu.replaceChildren();
+  const action = document.createElement("button");
+  action.type = "button";
+  action.textContent = "应用到全局";
+  action.addEventListener("click", () => {
+    closeBannerGlobalMenu();
+    keepBannerGlobal(banner);
+  });
+  menu.append(action);
+  menu.hidden = false;
+  menu.classList.remove("is-leaving");
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8));
+  let top = event.clientY + 6;
+  if (top + rect.height > window.innerHeight - 8) top = Math.max(8, event.clientY - rect.height - 6);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+let bannerMenuToken = 0;
+
+function closeBannerGlobalMenu() {
+  const menu = document.getElementById("live-banner-menu");
+  if (!menu || menu.hidden) return;
+  const token = bannerMenuToken + 1;
+  bannerMenuToken = token;
+  if (typeof motionReduced === "function" && motionReduced()) {
+    menu.hidden = true;
+    menu.classList.remove("is-leaving");
+    return;
+  }
+  menu.classList.add("is-leaving");
+  const hide = () => {
+    if (token !== bannerMenuToken) return;
+    menu.hidden = true;
+    menu.classList.remove("is-leaving");
+  };
+  menu.addEventListener("animationend", hide, { once: true });
+  window.setTimeout(hide, 280);
+}
+
+async function keepBannerGlobal(banner) {
+  if (!banner || !banner.path) {
+    if (typeof showToast === "function") showToast("这张横幅还不能用到全局。");
+    return;
+  }
+  const saved = { path: banner.path, name: banner.name || "横幅", url: banner.url || "" };
+  const remember = (item) => {
+    try { localStorage.setItem("liulang-global-banner", JSON.stringify(item)); } catch { /* 主进程里已经记下 */ }
+  };
+  try {
+    if (window.pianxi && window.pianxi.setGlobalBanner) {
+      const fresh = await window.pianxi.setGlobalBanner(banner.path);
+      remember(fresh && fresh.path ? fresh : saved);
+    } else if (window.pianxi && window.pianxi.saveLive) {
+      const fresh = await window.pianxi.saveLive("__global_banner__", saved);
+      remember(fresh && fresh.path ? fresh : saved);
+    } else {
+      remember(saved);
+    }
+  } catch (error) {
+    if (typeof toastError === "function") toastError(error, "没有应用到全局。");
+    else if (typeof showToast === "function") showToast("没有应用到全局。");
+    return;
+  }
+  if (typeof showToast === "function") showToast("这张横幅会用在一起直播的画面上。");
+}
 
 const pointsFromBrief = (brief) => {
   const lines = String(brief || "").split(/\n|\\n/).map((line) => line.trim().replace(/^[0-9]+[.、)\]]\s*/, "")).filter(Boolean);
@@ -661,7 +1809,7 @@ const fillCard = (content) => {
     card.hidden = true;
     return;
   }
-  card.hidden = false;
+  card.hidden = card.dataset.off === "1";
   card.classList.add("is-points");
   card.querySelector(".title").textContent = content.title || "";
   const block = content.items.map((item) => `<div>
@@ -728,9 +1876,13 @@ function openLiveDesk(product) {
   mountCard(product ? { title: product.name || product.title, items: cardItems(product) } : null);
   mountCue(product ? { name: product.name, title: product.name || product.title, blocks: product.script || [] } : null);
   applyDesk(product);
+  bindStageRestore();
+  applyStageOff();
+  paintStageGame();
 }
 
 function pauseLiveDesk() {
+  dockStage();
   const video = document.getElementById("film");
   if (video) video.pause();
 }
@@ -746,6 +1898,7 @@ const raiseStagePiece = (node) => {
     return Number.isFinite(level) ? Math.max(max, level) : max;
   }, 0);
   piece.style.zIndex = String(top + 1);
+  if (piece.id === "clock-slot") rememberClockPlace();
   rememberDesk();
 };
 
@@ -756,8 +1909,16 @@ if (stage && stage.dataset.raise !== "1") {
 }
 
 window.addEventListener("resize", fitStage);
+window.addEventListener("pagehide", () => {
+  const pop = stagePop;
+  stagePop = null;
+  if (pop && !pop.closed) pop.close();
+});
+const stagePopButton = document.getElementById("live-stage-pop");
+if (stagePopButton) stagePopButton.addEventListener("click", () => { popStage(); });
 
 window.openLiveDesk = openLiveDesk;
 window.pauseLiveDesk = pauseLiveDesk;
 window.fitLiveDesk = fitStage;
+window.fitLiveFilm = fitFilm;
 })();

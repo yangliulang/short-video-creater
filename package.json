@@ -6,7 +6,8 @@
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/brand-electron-host.js && electron .",
-    "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg"
+    "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg",
+    "dist:win": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "electron": "^33.4.11",
@@ -23,6 +24,20 @@
       "package.json",
       "build/icon.png"
     ],
+    "extraResources": [
+      {
+        "from": "build/app-seed",
+        "to": "seed"
+      },
+      {
+        "from": "chrome-extension/live-shelf",
+        "to": "live-shelf/extension"
+      },
+      {
+        "from": "src/main/shelf-host.js",
+        "to": "live-shelf/shelf-host.js"
+      }
+    ],
     "mac": {
       "icon": "build/icon.png",
       "category": "public.app-category.video",
@@ -30,6 +45,25 @@
       "target": [
         "dmg"
       ]
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "杨六郎Agent"
     }
   }
 }

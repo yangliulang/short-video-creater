@@ -1749,6 +1749,25 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
 
 .poster-quality[hidden] { display: none; }
 
+.poster-count-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.poster-count-row label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.poster-count-row input {
+  width: 100%;
+}
+
+#poster-counts[hidden] { display: none; }
+
 .poster-quality-choices {
   display: flex;
   flex-wrap: wrap;

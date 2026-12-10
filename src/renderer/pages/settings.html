@@ -51,6 +51,7 @@
         <span class="key-secret">
           <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
           <input id="ark-key" type="password" autocomplete="off" spellcheck="false" />
+          <button class="field-save" type="button" data-icon="save" data-save="ark">保存</button>
         </span>
       </label>
       <label>
@@ -63,6 +64,7 @@
         <span class="key-secret">
           <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
           <input id="speech-key" type="password" autocomplete="off" spellcheck="false" />
+          <button class="field-save" type="button" data-icon="save" data-save="speech">保存</button>
         </span>
       </label>
       <label>
@@ -75,6 +77,7 @@
         <span class="key-secret">
           <button class="key-peek" type="button" aria-pressed="false" aria-label="查看 Key">查看</button>
           <input id="speech-clone-key" type="password" autocomplete="off" spellcheck="false" />
+          <button class="field-save" type="button" data-icon="save" data-save="clone">保存</button>
         </span>
       </label>
       <label>
@@ -84,10 +87,22 @@
             <span class="page-tip-text">留空就用通用音色，走 Agent Plan。复刻好的 S_ 音色 ID 贴在这里，走上面的豆包语音 Key。<span class="page-tip-link" data-open="https://console.volcengine.com/speech/new/experience/clone">打开声音复刻页面</span></span>
           </button>
         </span>
-        <input id="speech-speaker" type="text" autocomplete="off" spellcheck="false" placeholder="留空就用通用音色" />
+        <span class="speech-speaker-field">
+          <button id="speech-bank-open" type="button" data-icon="mic">写下要读的话</button>
+          <input id="speech-speaker" type="text" autocomplete="off" spellcheck="false" placeholder="留空就用通用音色" />
+          <button class="field-save" type="button" data-icon="save" data-save="speaker">保存</button>
+        </span>
       </label>
-      <button id="save-key" data-icon="save" type="button">保存</button>
-      <span id="key-saved" class="settings-saved"></span>
+      <div class="speech-bank">
+        <div id="speech-bank" hidden>
+          <textarea id="speech-bank-text" rows="8" placeholder="一行一段。行首的序号会自动拿掉。"></textarea>
+          <div class="speech-bank-actions">
+            <button id="speech-bank-folder" type="button" data-icon="folder">打开声音文件夹</button>
+            <button id="speech-bank-go" type="button" data-icon="save">生成并保存</button>
+          </div>
+          <p id="speech-bank-status" class="settings-saved"></p>
+        </div>
+      </div>
     </section>
 
     <section id="settings-hypit" class="settings-panel" hidden>

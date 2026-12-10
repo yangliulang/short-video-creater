@@ -1,7 +1,9 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron")
 
 contextBridge.exposeInMainWorld("pianxi", {
+  touchLogin: () => ipcRenderer.invoke("auth:touch"),
   setAppTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
+  setStudioSizeLocked: (locked) => ipcRenderer.invoke("window:studio-size", !!locked),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:set", settings),
   pickLibraryPath: () => ipcRenderer.invoke("settings:pick-library"),
@@ -43,26 +45,48 @@ contextBridge.exposeInMainWorld("pianxi", {
   writeLiveContinue: (input) => ipcRenderer.invoke("live:write-continue", input || {}),
   estimateLiveReply: (input) => ipcRenderer.invoke("live:estimate-reply", input || {}),
   writeLiveReply: (input) => ipcRenderer.invoke("live:write-reply", input || {}),
+  estimateLiveInteract: (input) => ipcRenderer.invoke("live:estimate-interact", input || {}),
+  writeLiveInteract: (input) => ipcRenderer.invoke("live:write-interact", input || {}),
+  estimateLiveQa: (input) => ipcRenderer.invoke("live:estimate-qa", input || {}),
+  writeLiveQa: (input) => ipcRenderer.invoke("live:write-qa", input || {}),
   estimateLivePhrases: (input) => ipcRenderer.invoke("live:estimate-phrases", input || {}),
   writeLivePhrases: (input) => ipcRenderer.invoke("live:write-phrases", input || {}),
   speakLiveReply: (text) => ipcRenderer.invoke("live:speak-reply", String(text || "")),
   estimateLiveBanner: () => ipcRenderer.invoke("live:estimate-banner"),
   designLiveBanner: (input) => ipcRenderer.invoke("live:design-banner", input || {}),
-  savedLiveSpeech: () => ipcRenderer.invoke("live:saved-speech"),
+  savedLiveSpeech: (productId) => ipcRenderer.invoke("live:saved-speech", productId || ""),
   dropPlayedSpeech: (keep) => ipcRenderer.invoke("live:drop-played-speech", Array.isArray(keep) ? keep : []),
   readLiveScript: (input) => ipcRenderer.invoke("live:read-script", input || {}),
   readLiveMore: (input) => ipcRenderer.invoke("live:read-more", input || {}),
+  readLiveAside: (input) => ipcRenderer.invoke("live:read-aside", input || {}),
+  stopLiveAside: () => ipcRenderer.invoke("live:stop-aside"),
   stopLiveScript: () => ipcRenderer.invoke("live:stop-script"),
+  listVoiceBank: () => ipcRenderer.invoke("settings:voice-bank"),
+  saveVoiceBank: (text) => ipcRenderer.invoke("settings:save-voice-bank", String(text || "")),
+  stopVoiceBank: () => ipcRenderer.invoke("settings:stop-voice-bank"),
+  openVoiceBank: () => ipcRenderer.invoke("settings:open-voice-bank"),
+  onVoiceBank: (listener) => {
+    const wrapped = (_event, part) => listener(part)
+    ipcRenderer.on("settings:voice-bank-part", wrapped)
+    return () => ipcRenderer.removeListener("settings:voice-bank-part", wrapped)
+  },
   quitWebcastMate: () => ipcRenderer.invoke("live:quit-mate"),
   onLiveSpeech: (listener) => {
     const wrapped = (_event, part) => listener(part)
     ipcRenderer.on("live:speech-part", wrapped)
     return () => ipcRenderer.removeListener("live:speech-part", wrapped)
   },
+  audioFolder: () => ipcRenderer.invoke("live:audio-folder"),
+  pickAudioFolder: () => ipcRenderer.invoke("live:pick-audio-folder"),
   chooseLiveVideo: () => ipcRenderer.invoke("live:choose-video"),
   allowLiveMedia: (files) => ipcRenderer.invoke("live:allow-media", Array.isArray(files) ? files : []),
+  readLiveImage: (file) => ipcRenderer.invoke("live:image-bytes", String(file || "")),
   chooseLiveBanners: () => ipcRenderer.invoke("live:choose-banners"),
   saveLive: (id, patch) => ipcRenderer.invoke("live:save", String(id || ""), patch || {}),
+  globalBanner: () => ipcRenderer.invoke("live:global-banner"),
+  setGlobalBanner: (file) => ipcRenderer.invoke("live:set-global-banner", String(file || "")),
+  liveShelf: (input) => ipcRenderer.invoke("live:shelf", input || {}),
+  reorderLive: (ids) => ipcRenderer.invoke("live:reorder", Array.isArray(ids) ? ids : []),
   removeLive: (id) => ipcRenderer.invoke("live:remove", String(id || "")),
   pickLiveVideo: (id) => ipcRenderer.invoke("live:pick-video", String(id || "")),
   clearLiveVideo: (id) => ipcRenderer.invoke("live:clear-video", String(id || "")),

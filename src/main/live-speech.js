@@ -346,15 +346,25 @@ function openSocket(headers, job, requestPath) {
   })
 }
 
-function savedSpeech() {
+function speechProductKey(id) {
+  const clean = String(id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80)
+  return clean
+}
+
+function savedSpeech(productId) {
+  const want = speechProductKey(productId)
   const dir = speechDir()
-  if (!fs.existsSync(dir)) return []
+  if (!want || !fs.existsSync(dir)) return []
   const newest = new Map()
   for (const name of fs.readdirSync(dir)) {
-    const match = /^read-(\d+)-(\d+)\.mp3$/.exec(name)
-    if (!match) continue
+    if (/^read-\d+-\d+\.mp3$/.test(name)) {
+      try { fs.unlinkSync(path.join(dir, name)) } catch { /* 旧的混用声音删掉 */ }
+      continue
+    }
+    const match = /^read-(\d+)-([a-zA-Z0-9_-]+)-(\d+)\.mp3$/.exec(name)
+    if (!match || match[2] !== want) continue
     const stamp = Number(match[1])
-    const index = Number(match[2])
+    const index = Number(match[3])
     if (!Number.isInteger(index) || index < 0 || index > 799) continue
     const prev = newest.get(index)
     if (!prev || stamp > prev.stamp) newest.set(index, { stamp, file: path.join(dir, name) })
@@ -364,10 +374,19 @@ function savedSpeech() {
     .map(([index, item]) => ({ index, url: publish(item.file) }))
 }
 
-function clearOldSpeech() {
+function clearOldSpeech(productId) {
+  const want = speechProductKey(productId)
   const dir = speechDir()
+  if (!fs.existsSync(dir)) return
   for (const name of fs.readdirSync(dir)) {
-    if (/^read-.*\.mp3$/.test(name)) fs.unlinkSync(path.join(dir, name))
+    if (/^read-\d+-\d+\.mp3$/.test(name)) {
+      try { fs.unlinkSync(path.join(dir, name)) } catch { /* 旧的混用声音删掉 */ }
+      continue
+    }
+    if (!want) continue
+    const match = /^read-\d+-([a-zA-Z0-9_-]+)-\d+\.mp3$/.exec(name)
+    if (!match || match[1] !== want) continue
+    try { fs.unlinkSync(path.join(dir, name)) } catch { /* 正在读的文件下一轮再删 */ }
   }
 }
 
@@ -380,7 +399,7 @@ function speechFileFromUrl(url) {
   const file = path.resolve(raw)
   const dir = path.resolve(speechDir())
   if (file !== dir && !file.startsWith(dir + path.sep)) return ""
-  if (!/^read-\d+-\d+\.mp3$/.test(path.basename(file))) return ""
+  if (!/^(?:read|aside)-\d+-[a-zA-Z0-9_-]+-\d+\.mp3$/.test(path.basename(file))) return ""
   return file
 }
 
@@ -439,7 +458,7 @@ function normalizeBlocks(input) {
     if (!item || typeof item !== "object") continue
     const text = String(item.text || "").replace(/\s+\n/g, "\n").trim()
     const index = Number(item.index)
-    if (!text || !Number.isInteger(index) || index < 0 || index > 799) continue
+    if (!text || !Number.isInteger(index) || index < 0 || index > 998) continue
     blocks.push({ index, text: text.slice(0, 2000) })
     if (blocks.length >= 800) break
   }
@@ -535,9 +554,10 @@ async function speakBlocks(blocks, onPart, options = {}) {
   const prepared = normalizeBlocks(blocks)
   if (!prepared.length) throw new Error("还没有讲解。")
   const token = Number(options.token) || 0
+  const productId = options.productId || ""
   if (options.follow && current && !current.stopped) {
     const group = createGroup(prepared.length)
-    for (const block of prepared) speechFollowers.push({ ...block, token, group, onPart })
+    for (const block of prepared) speechFollowers.push({ ...block, token, productId, group, onPart })
     return group.promise
   }
   const { speaker, cloned, key } = speechReady()
@@ -545,10 +565,10 @@ async function speakBlocks(blocks, onPart, options = {}) {
   const job = { stopped: false, socket: null, cloned, speaker }
   current = job
   const root = createGroup(prepared.length)
-  const queue = prepared.map((block) => ({ ...block, token, group: root, onPart }))
+  const queue = prepared.map((block) => ({ ...block, token, productId, group: root, onPart }))
   let socket = null
   try {
-    if (!options.keep) clearOldSpeech()
+    if (!options.keep) clearOldSpeech(productId)
     socket = await openSocket({
       "X-Api-Key": key,
       "X-Api-Resource-Id": cloned ? "seed-icl-2.0" : "seed-tts-2.0",
@@ -565,7 +585,7 @@ async function speakBlocks(blocks, onPart, options = {}) {
       if (!block) break
       const audio = await speakLine(job, socket, block.text)
       if (job.stopped || current !== job) throw stoppedError()
-      const file = path.join(speechDir(), `read-${Date.now()}-${block.index}.mp3`)
+      const file = path.join(speechDir(), `read-${Date.now()}-${speechProductKey(block.productId) || "loose"}-${block.index}.mp3`)
       fs.writeFileSync(file, audio)
       const emit = block.onPart || onPart
       if (emit) emit({ token: block.token, index: block.index, url: publish(file) })
@@ -588,9 +608,66 @@ async function speakBlocks(blocks, onPart, options = {}) {
   }
 }
 
-async function speakMore(blocks, onPart, token) {
-  if (current && !current.stopped) return speakBlocks(blocks, onPart, { follow: true, token })
-  return speakBlocks(blocks, onPart, { keep: true, token })
+async function speakMore(blocks, onPart, token, productId) {
+  if (current && !current.stopped) return speakBlocks(blocks, onPart, { follow: true, token, productId })
+  return speakBlocks(blocks, onPart, { keep: true, token, productId })
+}
+
+let asideJob = null
+let asideEpoch = 0
+let asideChain = Promise.resolve()
+
+function stopAside() {
+  asideEpoch += 1
+  if (!asideJob) return
+  asideJob.stopped = true
+  if (asideJob.socket) asideJob.socket.destroy()
+}
+
+async function speakAsideNow(blocks, token, productId) {
+  const prepared = normalizeBlocks(blocks)
+  if (!prepared.length) throw new Error("还没有讲解。")
+  const epoch = asideEpoch
+  const { speaker, cloned, key } = speechReady()
+  const job = { stopped: false, socket: null, cloned, speaker }
+  asideJob = job
+  let socket = null
+  const parts = []
+  try {
+    socket = await openSocket({
+      "X-Api-Key": key,
+      "X-Api-Resource-Id": cloned ? "seed-icl-2.0" : "seed-tts-2.0",
+      "X-Api-Connect-Id": crypto.randomUUID(),
+      "X-Control-Require-Usage-Tokens-Return": "*",
+    }, job, cloned ? CLONE_PATH : PLAN_PATH)
+    job.socket = socket
+    if (job.stopped || asideJob !== job || epoch !== asideEpoch) throw stoppedError()
+    socket.sendEvent(1, "", "{}")
+    await waitFor(job, socket, 50)
+    for (const block of prepared) {
+      if (job.stopped || asideJob !== job || epoch !== asideEpoch) throw stoppedError()
+      const audio = await speakLine(job, socket, block.text)
+      if (job.stopped || asideJob !== job || epoch !== asideEpoch) throw stoppedError()
+      const file = path.join(speechDir(), `aside-${Date.now()}-${speechProductKey(productId) || "loose"}-${block.index}.mp3`)
+      fs.writeFileSync(file, audio)
+      parts.push({ token, index: block.index, url: publish(file) })
+    }
+    if (!job.stopped && asideJob === job) socket.sendEvent(2, "", "{}")
+    return parts
+  } finally {
+    if (socket) socket.destroy()
+    if (asideJob === job) asideJob = null
+  }
+}
+
+function speakAside(blocks, token, productId) {
+  const epoch = asideEpoch
+  const run = asideChain.then(() => {
+    if (epoch !== asideEpoch) throw stoppedError()
+    return speakAsideNow(blocks, token, productId)
+  })
+  asideChain = run.then(() => {}, () => {})
+  return run
 }
 
 function clearOldReplies() {
@@ -643,20 +720,278 @@ async function speakReply(text) {
 }
 
 async function readLiveScript(input, onPart) {
-  return speakBlocks(input && input.blocks, onPart, { token: Number(input && input.token) || 0 })
+  return speakBlocks(input && input.blocks, onPart, { token: Number(input && input.token) || 0, productId: input && input.productId })
 }
 
 async function readLiveMore(input, onPart) {
-  return speakMore(input && input.blocks, onPart, Number(input && input.token) || 0)
+  return speakMore(input && input.blocks, onPart, Number(input && input.token) || 0, input && input.productId)
+}
+
+function bankDir() {
+  const dir = path.join(speechDir(), "bank")
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+function playerFolderFile() {
+  return path.join(speechDir(), "player-folder.json")
+}
+
+function readPlayerFolder() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(playerFolderFile(), "utf8"))
+    const folder = path.resolve(String(saved.folder || ""))
+    if (folder && fs.existsSync(folder) && fs.statSync(folder).isDirectory()) return folder
+  } catch { /* 还没选过，用生成声音的文件夹 */ }
+  return bankDir()
+}
+
+function rememberAudioFolder(folder) {
+  const resolved = path.resolve(String(folder || ""))
+  if (!resolved || !fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+    throw new Error("这个文件夹没法用。")
+  }
+  fs.writeFileSync(playerFolderFile(), JSON.stringify({ folder: resolved }))
+  return listAudioFolder()
+}
+
+function listAudioFolder() {
+  settleNumberedBank()
+  const dir = readPlayerFolder()
+  const { allowSource } = require("./protocol")
+  const { frameUrl } = require("./files")
+  const files = []
+  const seen = new Set()
+  const collect = (folder) => {
+    let resolved = ""
+    try { resolved = fs.realpathSync(folder) } catch { return }
+    if (seen.has(resolved)) return
+    seen.add(resolved)
+    let names = []
+    try { names = fs.readdirSync(resolved) } catch { return }
+    for (const name of names) {
+      if (name.startsWith(".")) continue
+      const full = path.join(resolved, name)
+      let stat = null
+      try { stat = fs.lstatSync(full) } catch { continue }
+      if (stat.isSymbolicLink() || stat.isDirectory()) {
+        collect(full)
+        continue
+      }
+      const ext = path.extname(name).toLowerCase()
+      if (![".mp3", ".m4a", ".wav"].includes(ext)) continue
+      allowSource(full)
+      files.push({
+        name: path.basename(name, ext),
+        url: frameUrl(full),
+      })
+    }
+  }
+  collect(dir)
+  files.sort((a, b) => a.name.localeCompare(b.name, "zh"))
+  const isBank = path.resolve(dir) === path.resolve(bankDir())
+  return {
+    label: isBank ? "讲解声音" : path.basename(dir),
+    count: files.length,
+    files,
+    folder: dir,
+  }
+}
+
+function randomToken(bytes) {
+  return crypto.randomBytes(bytes).toString("hex")
+}
+
+function bankManifest() {
+  return path.join(speechDir(), "voice-bank.json")
+}
+
+function freshBatchDir() {
+  const root = bankDir()
+  let id = randomToken(4)
+  let dir = path.join(root, id)
+  while (fs.existsSync(dir)) {
+    id = randomToken(4)
+    dir = path.join(root, id)
+  }
+  fs.mkdirSync(dir)
+  return { id, dir }
+}
+
+function freshAudioName(dir) {
+  let name = `${randomToken(8)}.mp3`
+  while (fs.existsSync(path.join(dir, name))) name = `${randomToken(8)}.mp3`
+  return name
+}
+
+function stripVoiceIndex(line) {
+  const normalized = String(line || "").replace(/[０-９]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xfee0))
+  return normalized.replace(
+    /^\s*(?:[(（]\s*\d{1,3}\s*[)）]|[①-⑳]|[一二三四五六七八九十]{1,3}\s*[、.．]|\d{1,3}\s*[.、．)）:：]|\d{1,3}(?=\s))\s*/,
+    ""
+  ).trim()
+}
+
+function splitVoiceLines(text) {
+  const raw = String(text || "").replace(/\r\n/g, "\n").trim()
+  if (!raw) return []
+  return raw.split("\n").map((line) => stripVoiceIndex(line).replace(/\s+/g, " ").trim()).filter(Boolean)
+}
+
+function readVoiceManifest() {
+  const files = [bankManifest(), path.join(bankDir(), "bank.json")]
+  for (const file of files) {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, "utf8"))
+      const lines = Array.isArray(data.lines) ? data.lines : []
+      return {
+        speaker: String(data.speaker || ""),
+        lines: lines.map((line) => ({
+          text: String(line.text || ""),
+          file: String(line.file || ""),
+          index: Number(line.index) || 0,
+        })).filter((line) => line.text || line.file),
+      }
+    } catch { /* 下一处 */ }
+  }
+  return { speaker: "", lines: [] }
+}
+
+function readVoiceBank() {
+  settleNumberedBank()
+  const saved = readVoiceManifest()
+  const lines = saved.lines.filter((line) => line.text && line.file && !/^bank-\d+\.mp3$/.test(line.file))
+  return { count: lines.length, lines }
+}
+
+function writeVoiceBank(lines, speaker) {
+  const body = {
+    speaker: String(speaker || ""),
+    lines: lines.map((line) => ({
+      text: line.text,
+      file: line.file,
+    })),
+  }
+  fs.writeFileSync(bankManifest(), JSON.stringify(body, null, 2))
+}
+
+function settleNumberedBank() {
+  const root = bankDir()
+  const numbered = []
+  let names = []
+  try { names = fs.readdirSync(root) } catch { return }
+  for (const name of names) {
+    const match = /^bank-(\d+)\.mp3$/.exec(name)
+    if (match) numbered.push({ index: Number(match[1]), name })
+  }
+  if (!numbered.length) return
+  numbered.sort((a, b) => a.index - b.index)
+  const previous = readVoiceManifest()
+  const byIndex = new Map()
+  for (const line of previous.lines) {
+    if (line.index) byIndex.set(line.index, line.text)
+  }
+  const batch = freshBatchDir()
+  const moved = []
+  for (const item of numbered) {
+    const fileName = freshAudioName(batch.dir)
+    fs.renameSync(path.join(root, item.name), path.join(batch.dir, fileName))
+    const text = byIndex.get(item.index) || ""
+    if (text) moved.push({ text, file: `${batch.id}/${fileName}` })
+    else moved.push({ text: "", file: `${batch.id}/${fileName}` })
+  }
+  const kept = previous.lines.filter((line) => line.file && !/^bank-\d+\.mp3$/.test(path.basename(line.file)) && !/^bank-\d+\.mp3$/.test(line.file))
+  writeVoiceBank(kept.concat(moved).filter((line) => line.file), previous.speaker)
+  try { fs.unlinkSync(path.join(root, "bank.json")) } catch { /* 旧清单已经不用 */ }
+}
+
+let bankJob = null
+let bankStopWanted = false
+
+function stopVoiceBank() {
+  bankStopWanted = true
+  if (!bankJob) return
+  bankJob.stopped = true
+  if (bankJob.socket) bankJob.socket.destroy()
+}
+
+async function saveVoiceBank(text, onPart) {
+  const lines = splitVoiceLines(text)
+  if (!lines.length) throw new Error("先写下要读的话。")
+  const long = lines.findIndex((line) => line.length > 300)
+  if (long >= 0) throw new Error(`第 ${long + 1} 段太长了，拆开再生成。`)
+  const short = lines.findIndex((line) => line.length < 2)
+  if (short >= 0) throw new Error(`第 ${short + 1} 段太短了。`)
+  const { readSettings } = require("./settings-store")
+  const settings = readSettings()
+  const speaker = headerValue(settings.speechSpeaker)
+  if (!speaker.startsWith("S_")) throw new Error("讲解音色要填复刻好的 S_ 音色 ID。")
+  if (!/^[\w-]{2,80}$/.test(speaker)) throw new Error("音色 ID 只能是字母、数字、下划线或横线。")
+  const key = headerValue(settings.speechCloneKey)
+  if (!key) throw new Error("还没有豆包语音 API Key。到设置里，Agent Plan 专属 Key 下面填上。")
+  if (bankJob) {
+    bankJob.stopped = true
+    if (bankJob.socket) bankJob.socket.destroy()
+  }
+  bankStopWanted = false
+  const job = { stopped: false, socket: null, cloned: true, speaker }
+  bankJob = job
+  if (bankStopWanted) throw stoppedError()
+  let socket = null
+  const saved = readVoiceBank().lines.slice()
+  const batch = freshBatchDir()
+  const added = []
+  try {
+    socket = await openSocket({
+      "X-Api-Key": key,
+      "X-Api-Resource-Id": "seed-icl-2.0",
+      "X-Api-Connect-Id": crypto.randomUUID(),
+      "X-Control-Require-Usage-Tokens-Return": "*",
+    }, job, CLONE_PATH)
+    job.socket = socket
+    if (job.stopped || bankStopWanted || bankJob !== job) throw stoppedError()
+    socket.sendEvent(1, "", "{}")
+    await waitFor(job, socket, 50)
+    for (let index = 0; index < lines.length; index += 1) {
+      if (job.stopped || bankJob !== job) throw stoppedError()
+      const audio = await speakLine(job, socket, lines[index])
+      if (job.stopped || bankJob !== job) throw stoppedError()
+      const fileName = freshAudioName(batch.dir)
+      const rel = `${batch.id}/${fileName}`
+      fs.writeFileSync(path.join(batch.dir, fileName), audio)
+      const line = { text: lines[index], file: rel }
+      saved.push(line)
+      added.push(line)
+      writeVoiceBank(saved, speaker)
+      if (onPart) onPart({ batch: index + 1, total: lines.length, text: lines[index] })
+    }
+    if (!job.stopped && bankJob === job) socket.sendEvent(2, "", "{}")
+    return { count: added.length, kept: saved.length - added.length }
+  } finally {
+    if (socket) socket.destroy()
+    if (bankJob === job) bankJob = null
+  }
 }
 
 module.exports = {
   readLiveScript,
   readLiveMore,
+  speakAside,
+  stopAside,
   speakReply,
   savedSpeech,
   dropPlayedSpeech,
   stopSpeaking,
+  readVoiceBank,
+  saveVoiceBank,
+  stopVoiceBank,
+  voiceBankDir: () => {
+    settleNumberedBank()
+    return bankDir()
+  },
+  listAudioFolder,
+  rememberAudioFolder,
+  audioFolderPath: readPlayerFolder,
   encodeSpeech,
   decodeSpeech,
   DEFAULT_SPEAKER,

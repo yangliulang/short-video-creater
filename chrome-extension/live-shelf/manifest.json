@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "杨六郎直播货架",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmzU4/I8hKuAPsjH6fJrf9j7PwYOEclHxVaBWBzh0ExyWHfETXw4BMnExnmHAj0Wq2BIIwMDff/GGNCgt7VmfJx8x/ishxdTxI7MGS6mNwfcVjsrBRYZFUI6l0yYhetfk1/1piSt3/juNHvRD2GRvVrKYAvDwJfxEbhLbIX88YbcGrXL7H1y+fNRGJm9OT5utIlqbDn6rmlOendHKVgJb+9EURz9TlTCkEtI+KQX2FtYOuJmhAFOJrwerTTD/3s2vXSbtQAzZ+Hf0o8Bdmw2cdPytmT+gpRA53TMUfhKqw64SLg/qo0Q6fc7C/bUPb9U3ER9+9t7osa7B2WEd1tDoMQIDAQAB",
+  "description": "接收直播台发来的预热和上下架，转到已经打开的中控台。",
+  "permissions": ["nativeMessaging", "tabs", "scripting"],
+  "host_permissions": [
+    "https://buyin.jinritemai.com/*",
+    "https://eos.douyin.com/*",
+    "https://fxg.jinritemai.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://buyin.jinritemai.com/*",
+        "https://eos.douyin.com/*",
+        "https://fxg.jinritemai.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -24,6 +24,20 @@ function allowSource(file) {
   if (file) allowedSources.add(path.resolve(file))
 }
 
+function readAllowedImage(file) {
+  const resolved = path.resolve(String(file || ""))
+  if (!allowedSources.has(resolved)) return null
+  const type = FILE_TYPES[path.extname(resolved).toLowerCase()]
+  if (!type || !type.startsWith("image/")) return null
+  try {
+    const stat = fs.statSync(resolved)
+    if (!stat.isFile() || stat.size <= 0 || stat.size > 32 * 1024 * 1024) return null
+    return { mime: type, data: fs.readFileSync(resolved).toString("base64") }
+  } catch {
+    return null
+  }
+}
+
 function postersRoot() {
   return path.join(path.dirname(jobsRoot()), "posters")
 }
@@ -44,6 +58,39 @@ function registerProtocol() {
   })
 }
 
+function audioFileResponse(resolved, total, type, request) {
+  const data = fs.readFileSync(resolved)
+  const range = request.headers.get("range")
+  if (range) {
+    const match = /bytes=(\d*)-(\d*)/.exec(range) || []
+    let start = match[1] ? Number(match[1]) : 0
+    let end = match[2] ? Number(match[2]) : total - 1
+    if (!Number.isFinite(start) || start < 0) start = 0
+    if (!Number.isFinite(end) || end >= total) end = total - 1
+    if (start >= total || start > end) {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } })
+    }
+    const slice = data.subarray(start, end + 1)
+    return new Response(slice, {
+      status: 206,
+      headers: {
+        "Content-Type": type,
+        "Content-Length": String(slice.length),
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Accept-Ranges": "bytes",
+      },
+    })
+  }
+  return new Response(data, {
+    status: 200,
+    headers: {
+      "Content-Type": type,
+      "Content-Length": String(data.length),
+      "Accept-Ranges": "bytes",
+    },
+  })
+}
+
 function fileResponse(resolved, request) {
   let stat
   try { stat = fs.statSync(resolved) } catch {
@@ -52,6 +99,9 @@ function fileResponse(resolved, request) {
   if (!stat.isFile()) return new Response("missing", { status: 404 })
   const total = stat.size
   const type = FILE_TYPES[path.extname(resolved).toLowerCase()] || "application/octet-stream"
+  if (type.startsWith("audio/") && total > 0 && total <= 8 * 1024 * 1024) {
+    return audioFileResponse(resolved, total, type, request)
+  }
   const range = request.headers.get("range")
   if (range) {
     const match = /bytes=(\d*)-(\d*)/.exec(range) || []
@@ -82,4 +132,4 @@ function fileResponse(resolved, request) {
   })
 }
 
-module.exports = { registerProtocol, allowSource }
+module.exports = { registerProtocol, allowSource, readAllowedImage }

@@ -230,20 +230,131 @@ body.login::after {
   font-size: 14px;
 }
 
+.gate-modes {
+  display: flex;
+  gap: 22px;
+  margin-top: 22px;
+}
+
 .gate-mode {
   display: inline-flex;
-  margin-top: 22px;
-  padding-bottom: 8px;
-  color: #f3b94f;
+  margin: 0;
+  padding: 0 0 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #8b93a7;
   font-size: 15px;
   font-weight: 650;
-  border-bottom: 2px solid #f3b94f;
+  letter-spacing: 0;
+}
+
+button.gate-mode:hover:not(:disabled),
+button.gate-mode:hover:not(:disabled) .icon {
+  background: transparent;
+  color: #f4f6fb;
+}
+
+.gate-mode.is-on {
+  color: #f3b94f;
+  border-bottom-color: #f3b94f;
+}
+
+.gate-panel.is-leaving {
+  animation: gate-panel-out 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.gate-panel.is-entering {
+  border-radius: 16px;
+  animation: gate-panel-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 0 1px #f3b94f;
+}
+
+@keyframes gate-panel-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes gate-panel-out {
+  to { opacity: 0; transform: translateY(6px); }
 }
 
 #gate-form {
   display: grid;
   gap: 14px;
   margin-top: 28px;
+}
+
+#gate-form[hidden],
+.gate-touch[hidden] {
+  display: none;
+}
+
+.gate-touch {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin-top: 36px;
+  min-height: 196px;
+}
+
+#gate-touch-go {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  width: 168px;
+  height: auto;
+  margin: 0;
+  padding: 22px 16px 18px;
+  border: 1px solid #2c3344;
+  border-radius: 28px;
+  background: #0e121b;
+  color: #f3b94f;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+#gate-touch-go .icon {
+  width: 56px;
+  height: 56px;
+  color: #f3b94f;
+}
+
+#gate-touch-go:hover:not(:disabled),
+#gate-touch-go:hover:not(:disabled) .icon {
+  background: #141926;
+  color: #f3b94f;
+  border-color: #f3b94f;
+}
+
+#gate-touch-go:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.gate-touch.is-waiting #gate-touch-go {
+  border-color: #f3b94f;
+  box-shadow: 0 0 0 4px rgba(243, 185, 79, 0.16);
+  animation: gate-touch-wait 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes gate-touch-wait {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(243, 185, 79, 0.12); }
+  50% { box-shadow: 0 0 0 8px rgba(243, 185, 79, 0.22); }
+}
+
+#gate-touch-note {
+  margin: 4px 0 0;
+  color: #9aa3b5;
+  font-size: 13px;
+  text-align: center;
+}
+
+#gate-touch-error {
+  text-align: center;
 }
 
 .gate-field {
@@ -331,7 +442,10 @@ body.login::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gate-field.is-shaking { animation: none; }
+  .gate-field.is-shaking,
+  .gate-panel.is-leaving,
+  .gate-panel.is-entering,
+  .gate-touch.is-waiting #gate-touch-go { animation: none; }
 
   .gate-art svg,
   .film-holes,

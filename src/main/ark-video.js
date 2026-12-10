@@ -166,23 +166,38 @@ function referenceImage(dir, rel) {
   return `data:${mime};base64,${bytes.toString("base64")}`
 }
 
-function filmFailure(status, body) {
+function filmErrorParts(body) {
   let code = ""
   let message = ""
   try {
     const error = JSON.parse(body).error || {}
-    code = String(error.code || "")
-    message = String(error.message || "")
-  } catch { message = "" }
-  if (status === 401 || status === 403) return "这把 Key 没有通过。到设置里核对一下。"
-  if (status === 429) return "生成太频繁了。过一会儿再试。"
-  if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
-    return "视频模型还没开通。到方舟控制台打开 Seedance 2.5，再来生成。"
+    code = String(error.code || "").trim()
+    message = String(error.message || "").trim()
+  } catch {
+    message = String(body || "").replace(/<[^>]+>/g, " ").trim()
   }
-  if (/face|portrait|real.?person|真人|人脸|肖像/i.test(`${code} ${message}`)) {
-    return "参考图里有真人脸，Seedance 2.5 不接受。去掉人物图，只留场景和素材再试。"
+  message = message
+    .replace(/request id[:：]?\s*\S+/ig, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 600)
+  return { code, message }
+}
+
+function filmFailure(status, body) {
+  const { code, message } = filmErrorParts(body)
+  const detail = [code && code !== message ? code : "", message].filter(Boolean).join("：")
+  let lead = ""
+  if (status === 401 || status === 403) lead = "这把 Key 没有通过。到设置里核对一下。"
+  else if (status === 429) lead = "生成太频繁了。过一会儿再试。"
+  else if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
+    lead = "视频模型还没开通。到方舟控制台打开 Seedance 2.5，再来生成。"
+  } else if (/face|portrait|real.?person|真人|人脸|肖像/i.test(`${code} ${message}`)) {
+    lead = "参考图里有真人脸，Seedance 2.5 不接受。去掉人物图，只留场景和素材再试。"
   }
-  if (/[\u4e00-\u9fff]/.test(message)) return message
+  if (lead && detail && !lead.includes(message)) return `${lead}\n${detail}`
+  if (lead) return lead
+  if (detail) return detail
   return "视频没有生成。可以再试一次。"
 }
 
@@ -205,7 +220,7 @@ async function arkJson(url, key, options) {
   }
   const body = await response.text()
   if (!response.ok) throw new Error(filmFailure(response.status, body))
-  try { return JSON.parse(body) } catch { throw new Error("视频没有生成。可以再试一次。") }
+  try { return JSON.parse(body) } catch { throw new Error(filmFailure(response.status, body)) }
 }
 
 function delay(ms) {
@@ -385,9 +400,8 @@ function phasePatch(task, status, label) {
 
 function remoteFailure(task) {
   const error = task && task.error
-  const message = error && (error.message || error.code)
-  if (message && /[\u4e00-\u9fff]/.test(String(message))) return String(message)
-  return "没有生成"
+  if (!error || (!error.message && !error.code)) return "没有生成"
+  return filmFailure(400, JSON.stringify({ error }))
 }
 
 async function confirmSubtitles(id, input, onStatus) {

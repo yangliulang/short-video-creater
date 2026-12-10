@@ -21,6 +21,7 @@ function createWindow() {
       nodeIntegration: false,
       webviewTag: true,
       autoplayPolicy: "no-user-gesture-required",
+      backgroundThrottling: false,
     },
   })
   const login = path.join(__dirname, "..", "renderer", "pages", "login.html")

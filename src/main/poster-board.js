@@ -1398,6 +1398,7 @@ async function writeSpeech(board) {
     "你在写一条 15 秒的产品口播。只输出口播稿，不要解释，不要加标题。",
     `产品：${name}。${brief}`,
     "大约 60 个字，按每秒 4 个字。对着镜头做带货介绍，讲清这一个产品。",
+    "开头把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这盆是」再加产品名。",
     "不要编造疗效、认证和没有给出的精确数字。口语，像真人在说。",
   ].join("\n")
   return trackRemote({
@@ -2088,6 +2089,23 @@ function stopPosterRun(extra) {
   } catch { /* 停不住也不挡报错 */ }
 }
 
+function posterPictureBatch(options) {
+  const asked = options && (
+    Object.prototype.hasOwnProperty.call(options, "mainCount")
+    || Object.prototype.hasOwnProperty.call(options, "detailCount")
+  )
+  if (!asked) return { mains: MAINS, details: DETAILS }
+  const take = (value, list) => {
+    const count = Math.floor(Number(value))
+    const size = Number.isFinite(count) ? Math.max(0, Math.min(list.length, count)) : 0
+    return list.slice(0, size)
+  }
+  return {
+    mains: take(options.mainCount, MAINS),
+    details: take(options.detailCount, DETAILS),
+  }
+}
+
 async function runGeneratePoster(options) {
   try {
     return await runGeneratePosterBody(options)
@@ -2136,6 +2154,7 @@ async function runGeneratePosterBody(options) {
   }
   const tell = (status) => tellGenerate(status)
   const willRead = Boolean(String(board.brief || "").trim() || (board.files || []).length)
+  const pictureBatch = posterPictureBatch(options)
   const detailsReady = DETAILS.every((spec) => slotReady(board, "details", spec.id))
   const picturesReady = MAINS.every((spec) => slotReady(board, "mains", spec.id)) && detailsReady
   const videoOnly = withVideo && picturesReady && !fresh
@@ -2160,9 +2179,12 @@ async function runGeneratePosterBody(options) {
   }
   // videoOnly / 选了参考图 / 没有任务 / 上次失败：都要重新提交，才能再次生成。
   const needFilm = withVideo && (videoOnly || fresh || videoRefs.length > 0 || filmDead)
+  if (!videoOnly && !pictureBatch.mains.length && !pictureBatch.details.length) {
+    throw new Error("至少生成一张主图或详情图。两边都不填，就按原来的张数生成。")
+  }
   const steps = videoOnly
     ? (willRead ? 1 : 0) + Math.max(1, (needSpeech ? 1 : 0) + (needFilm ? 1 : 0))
-    : (willRead ? 1 : 0) + (needSeed ? 1 : 0) + (needSealPaint ? 1 : 0) + MAINS.length + DETAILS.length + (withVideo ? ((needSpeech ? 1 : 0) + (needFilm ? 1 : 0)) : 0)
+    : (willRead ? 1 : 0) + (needSeed ? 1 : 0) + (needSealPaint ? 1 : 0) + pictureBatch.mains.length + pictureBatch.details.length + (withVideo ? ((needSpeech ? 1 : 0) + (needFilm ? 1 : 0)) : 0)
   let done = 0
   let photoIndex = 0
   let painted = 0
@@ -2175,13 +2197,13 @@ async function runGeneratePosterBody(options) {
   let personSlots
   let nameSlots
   if (fresh || !board.run || !(board.run.personIds || []).length) {
-    personSlots = pickPersonSlots([...MAINS, ...DETAILS])
-    nameSlots = pickNameSlots(DETAILS)
+    personSlots = pickPersonSlots([...pictureBatch.mains, ...pictureBatch.details])
+    nameSlots = pickNameSlots(pictureBatch.details)
   } else {
     personSlots = new Set(board.run.personIds || [])
     nameSlots = new Set(board.run.nameIds || [])
-    if (!personSlots.size) personSlots = pickPersonSlots([...MAINS, ...DETAILS])
-    if (!nameSlots.size) nameSlots = pickNameSlots(DETAILS)
+    if (!personSlots.size) personSlots = pickPersonSlots([...pictureBatch.mains, ...pictureBatch.details])
+    if (!nameSlots.size) nameSlots = pickNameSlots(pictureBatch.details)
   }
   board.run = {
     active: true,
@@ -2242,7 +2264,7 @@ async function runGeneratePosterBody(options) {
     }
     useSeal = Boolean(normalizeSeal(board.seal))
   }
-  for (const spec of MAINS) {
+  for (const spec of pictureBatch.mains) {
     if (skipReady && slotReady(board, "mains", spec.id)) {
       const made = readySlot(board, "mains", spec.id)
       step(`主图「${spec.title}」已有。`, made ? { group: "mains", item: made } : null)
@@ -2256,7 +2278,7 @@ async function runGeneratePosterBody(options) {
     painted += 1
     step(`主图「${spec.title}」好了。`, { group: "mains", item: made })
   }
-  for (const spec of DETAILS) {
+  for (const spec of pictureBatch.details) {
     if (skipReady && slotReady(board, "details", spec.id)) {
       const made = readySlot(board, "details", spec.id)
       step(`详情图「${spec.title}」已有。`, made ? { group: "details", item: made } : null)

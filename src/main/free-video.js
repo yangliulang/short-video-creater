@@ -39,6 +39,13 @@ function titleFrom(text) {
   return (cut || line).slice(0, 18)
 }
 
+function readImageRatio(data) {
+  if (data && Object.prototype.hasOwnProperty.call(data, "imageRatio")) {
+    return RATIOS.includes(data.imageRatio) ? data.imageRatio : ""
+  }
+  return RATIOS.includes(data && data.ratio) ? data.ratio : ""
+}
+
 function turnKind(item) {
   if (item && item.kind === "image") return "image"
   if (item && item.kind === "chat") return "chat"
@@ -67,7 +74,9 @@ function mapTurns(items, fallback) {
       count: COUNTS.includes(Number(item && item.count)) ? Number(item.count) : Math.max(1, results.length || 1),
       taskId: String(item && item.taskId || ""),
       seconds: LENGTHS.includes(Number(item && item.seconds)) ? Number(item.seconds) : seconds,
-      ratio: RATIOS.includes(item && item.ratio) ? item.ratio : ratio,
+      ratio: kind === "image"
+        ? (RATIOS.includes(item && item.ratio) ? item.ratio : "")
+        : (RATIOS.includes(item && item.ratio) ? item.ratio : ratio),
       resolution: RESOLUTIONS.includes(item && item.resolution) ? item.resolution : (RESOLUTIONS.includes(resolution) ? resolution : "720p"),
       createdAt: String(item && item.createdAt || ""),
       status: item && item.status === "running" ? "running" : (item && item.status === "failed" ? "failed" : ""),
@@ -83,6 +92,7 @@ function blankChat() {
     kind: "video",
     seconds: 15,
     ratio: "9:16",
+    imageRatio: "",
     resolution: "720p",
     tier: "2K",
     count: 1,
@@ -99,6 +109,7 @@ function chatFrom(data, nameFromFirst) {
   chat.kind = turnKind(data)
   chat.seconds = LENGTHS.includes(Number(data && data.seconds)) ? Number(data.seconds) : 15
   chat.ratio = RATIOS.includes(data && data.ratio) ? data.ratio : "9:16"
+  chat.imageRatio = readImageRatio(data)
   chat.resolution = RESOLUTIONS.includes(data && data.resolution) ? data.resolution : "720p"
   chat.tier = TIERS.includes(data && data.tier) ? data.tier : "2K"
   chat.count = COUNTS.includes(Number(data && data.count)) ? Number(data.count) : 1
@@ -249,7 +260,7 @@ function presentTurn(dir, turn) {
       createdAt: turn.createdAt,
       taskId: "",
       status: live ? "running" : (reply ? "succeeded" : "failed"),
-      label: live ? "正在回复。" : (reply ? "" : "这次没有回上话。"),
+      label: live ? "正在回复。" : (reply ? "" : (turn.error || "这次没有回上话。")),
       imageUrl: "",
       imageUrls: [],
       results: [],
@@ -265,7 +276,7 @@ function presentTurn(dir, turn) {
     if (live) label = "正在生成。"
     else if (partial) label = `生成了 ${shots.length} 张，剩下的没有生成。`
     else if (shots.length) label = "图好了。"
-    else if (turn.status === "failed") label = "这次生成中断了。"
+    else if (turn.status === "failed") label = turn.error || "这次生成中断了。"
     return {
       id: turn.id,
       kind: "image",
@@ -302,7 +313,7 @@ function presentTurn(dir, turn) {
       createdAt: turn.createdAt,
       taskId: "",
       status: live ? "submitting" : "failed",
-      label: live ? "正在提交。" : (turn.status === "failed" ? "这次生成中断了。" : "这一条没有提交。"),
+      label: live ? "正在提交。" : (turn.status === "failed" ? (turn.error || "这次生成中断了。") : "这一条没有提交。"),
       imageUrl: "",
       imageUrls: [],
       videoUrl: "",
@@ -324,7 +335,7 @@ function presentTurn(dir, turn) {
     createdAt: turn.createdAt,
     taskId: turn.taskId,
     status: task ? task.status : (turn.status === "failed" ? "failed" : ""),
-    label: task ? task.label : (turn.status === "failed" ? "这次生成中断了。" : ""),
+    label: task ? (task.label || turn.error || "") : (turn.status === "failed" ? (turn.error || "这次生成中断了。") : ""),
     imageUrl: "",
     imageUrls: [],
     videoUrl: file ? frameUrl(file) : "",
@@ -370,6 +381,7 @@ function present(book) {
     kind: chat.kind,
     seconds: chat.seconds,
     ratio: chat.ratio,
+    imageRatio: readImageRatio(chat),
     resolution: chat.resolution || "720p",
     tier: chat.tier,
     count: chat.count,
@@ -407,6 +419,7 @@ function saveFree(patch) {
   if (KINDS.includes(input.kind)) state.kind = input.kind
   if (LENGTHS.includes(Number(input.seconds))) state.seconds = Number(input.seconds)
   if (RATIOS.includes(input.ratio)) state.ratio = input.ratio
+  if (Object.prototype.hasOwnProperty.call(input, "imageRatio")) state.imageRatio = RATIOS.includes(input.imageRatio) ? input.imageRatio : ""
   if (RESOLUTIONS.includes(input.resolution)) state.resolution = input.resolution
   if (TIERS.includes(input.tier)) state.tier = input.tier
   if (COUNTS.includes(Number(input.count))) state.count = Number(input.count)
@@ -496,11 +509,16 @@ function promptFor(text, images, ends) {
   const first = Boolean(ends && ends.first)
   const last = Boolean(ends && ends.last)
   const notes = []
-  if (first) notes.push("第一张图是首帧。视频从这张图开始，第一帧要和它一致。")
-  if (images.length) {
-    notes.push(first || last
-      ? "中间这些图是过程里的参考，按顺序用在画面里。"
-      : "附上的图按顺序当参考，画面按这些图的样子来。")
+  const sameProduct = "这些图是同一件商品的不同角度。先看清是同一件商品，再当作商品样子的参考。不要逐张展示，也不要在这些角度之间渐变。"
+  const holdOpen = "视频一开始的大小、比例和场景构图都要跟这张图一样，不要一进来就改视角、缩放或推拉，先保持不变。"
+  if (first && images.length) {
+    notes.push(`第一张图是开场画面。${holdOpen}整段的背景、桌面和光线也保持这张图，不要换成后面商品图里的背景。`)
+    notes.push(last ? `中间${sameProduct}` : `从第二张开始，${sameProduct}`)
+  } else if (first) {
+    notes.push(`第一张图是首帧。${holdOpen}`)
+  }
+  if (!first && images.length) {
+    notes.push(last ? `除最后一张以外，${sameProduct}` : sameProduct)
   }
   if (last) {
     notes.push(first || images.length
@@ -514,18 +532,29 @@ function promptFor(text, images, ends) {
   return lines.join("\n")
 }
 
+function imageSize(ratio, tier) {
+  if (RATIOS.includes(ratio)) return castPixels(tier, ratio)
+  return TIERS.includes(tier) ? tier : "2K"
+}
+
 function imagePrompt(text, images, ratio, tier) {
-  const size = castPixels(tier, ratio)
-  const [width, height] = size.split("x")
-  const lines = [String(text || "").trim(), "", `画面比例 ${ratio}，输出尺寸 ${width}×${height}。`]
-  if (images.length) lines.push("按附上的参考图来画，比例和尺寸仍按上面的来。")
+  const lines = [String(text || "").trim(), ""]
+  if (RATIOS.includes(ratio)) {
+    const size = castPixels(tier, ratio)
+    const [width, height] = size.split("x")
+    lines.push(`画面比例 ${ratio}，输出尺寸 ${width}×${height}。`)
+    if (images.length) lines.push("按附上的参考图来画，比例和尺寸仍按上面的来。")
+  } else {
+    lines.push(`画面比例按这段提示词自己定，清晰度用 ${tier}。`)
+    if (images.length) lines.push("按附上的参考图来画，比例仍按提示词自己定。")
+  }
   return lines.join("\n")
 }
 
 async function generateFreeImage(dir, turn, images, ratio, tier, count) {
   const files = images.map((rel) => fileInside(dir, rel)).filter(Boolean)
   const prompt = imagePrompt(turn.text, images, ratio, tier)
-  const size = castPixels(tier, ratio)
+  const size = imageSize(ratio, tier)
   const results = []
   let stopped = null
   for (let index = 0; index < count; index += 1) {
@@ -656,7 +685,11 @@ async function generateFree(input) {
   const id = needsJob ? ensureJob(state, book) : ""
   const dir = id ? resolveJob(id) : ""
   const seconds = LENGTHS.includes(Number(input && input.seconds)) ? Number(input.seconds) : state.seconds
-  const ratio = RATIOS.includes(input && input.ratio) ? input.ratio : state.ratio
+  const videoRatio = RATIOS.includes(input && input.ratio) ? input.ratio : (RATIOS.includes(state.ratio) ? state.ratio : "9:16")
+  const imageRatio = input && Object.prototype.hasOwnProperty.call(input, "imageRatio")
+    ? (RATIOS.includes(input.imageRatio) ? input.imageRatio : "")
+    : readImageRatio(state)
+  const ratio = kind === "image" ? imageRatio : videoRatio
   const resolution = RESOLUTIONS.includes(input && input.resolution) ? input.resolution : (RESOLUTIONS.includes(state.resolution) ? state.resolution : "720p")
   const tier = TIERS.includes(input && input.tier) ? input.tier : state.tier
   const count = COUNTS.includes(Number(input && input.count)) ? Number(input.count) : state.count
@@ -690,7 +723,8 @@ async function generateFree(input) {
   activeTurns.add(turn.id)
   state.kind = kind
   state.seconds = seconds
-  state.ratio = ratio
+  if (kind === "image") state.imageRatio = imageRatio
+  else if (kind === "video") state.ratio = videoRatio
   if (kind === "video") state.resolution = resolution
   state.tier = tier
   state.count = count
@@ -723,6 +757,7 @@ async function generateFree(input) {
       const saved = chat.turns.find((item) => item.id === turn.id)
       if (!saved || saved.status !== "running") continue
       saved.status = "failed"
+      saved.error = String(error && error.message || "这次生成中断了。").replace(/\s+\n/g, "\n").trim().slice(0, 800)
       writeBook(fresh)
       break
     }

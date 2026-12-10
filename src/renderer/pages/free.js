@@ -19,6 +19,7 @@ const lengthGroup = document.querySelector("#free-length-group")
 const qualityGroup = document.querySelector("#free-quality-group")
 const secondsNode = document.querySelector("#free-seconds")
 const ratiosNode = document.querySelector("#free-ratios")
+const ratioNote = document.querySelector("#free-ratio-note")
 const qualitiesNode = document.querySelector("#free-qualities")
 const tiersNode = document.querySelector("#free-tiers")
 const countsNode = document.querySelector("#free-counts")
@@ -145,9 +146,37 @@ function ask(title, text, okLabel, cancelLabel) {
   })
 }
 
+const toldFailures = new Set()
+
+function plainError(error, fallback) {
+  const message = String(error && error.message || "").replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, "").trim()
+  return message || fallback
+}
+
+function tellFailure(message) {
+  const text = String(message || "").trim() || "这次没有生成。"
+  askCancel.hidden = true
+  return ask("这次没有生成", text, "知道了").finally(() => {
+    askCancel.hidden = false
+  })
+}
+
+function noteFreshFailures(previous, next) {
+  if (!previous || !next || previous.activeId !== next.activeId) return
+  const before = new Map((previous.turns || []).map((turn) => [turn.id, turn.status]))
+  for (const turn of next.turns || []) {
+    const failed = turn.status === "failed" || turn.status === "expired" || turn.status === "cancelled"
+    if (!failed || toldFailures.has(turn.id)) continue
+    const wasLive = ["submitting", "queued", "running", "subtitling"].includes(before.get(turn.id))
+    toldFailures.add(turn.id)
+    if (!wasLive) continue
+    const detail = String(turn.label || "").trim()
+    if (detail) tellFailure(detail)
+  }
+}
+
 function toastError(error, fallback) {
-  const message = String(error && error.message || "").replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, "")
-  showToast(message || fallback)
+  showToast(plainError(error, fallback))
 }
 
 function buildChips(node, values, label, onPick) {
@@ -233,6 +262,18 @@ function resolutionLabel(value) {
   return RESOLUTION_LABELS[value] || "720p"
 }
 
+function imageRatioValue() {
+  if (!state) return ""
+  if (state.imageRatio === "" || RATIOS.includes(state.imageRatio)) return state.imageRatio
+  return RATIOS.includes(state.ratio) ? state.ratio : ""
+}
+
+function shapeText(turn) {
+  if (RATIO_LABELS[turn.ratio]) return RATIO_LABELS[turn.ratio]
+  if (turn.kind === "image") return "智能"
+  return turn.ratio || ""
+}
+
 function syncComposer() {
   if (!state) return
   const imageMode = state.kind === "image"
@@ -258,16 +299,18 @@ function syncComposer() {
   countGroup.hidden = !imageMode
   qualityGroup.hidden = imageMode || chatMode
   lengthGroup.hidden = imageMode || chatMode
+  ratioNote.hidden = !imageMode
   const tier = state.tier || "2K"
   const count = state.count || 1
   const resolution = RESOLUTIONS.includes(state.resolution) ? state.resolution : "720p"
-  markChips(ratiosNode, state.ratio)
+  const pictureRatio = imageRatioValue()
+  markChips(ratiosNode, imageMode ? pictureRatio : state.ratio)
   markChips(qualitiesNode, resolution)
   markChips(tiersNode, tier)
   markChips(countsNode, count)
   markChips(secondsNode, state.seconds)
   paintSpec(imageMode
-    ? [state.ratio, tier, `${count}张`]
+    ? [pictureRatio || "智能", tier, `${count}张`]
     : [state.ratio, resolutionLabel(resolution), `${state.seconds} 秒`])
   if (document.activeElement !== textField) textField.placeholder = PLACEHOLDERS[chatMode ? "chat" : imageMode ? "image" : "video"]
   const goLabel = goButton.querySelector(".wait-label")
@@ -659,6 +702,7 @@ async function restoreTurn(turn) {
   const imageMode = turn.kind === "image"
   const chatMode = turn.kind === "chat"
   textField.value = turn.text || ""
+  fitFreeText()
   shots = (Array.isArray(turn.images) ? turn.images : []).map(frameShot).filter(Boolean).slice(0, imageMode || chatMode ? 10 : 30)
   enteringShots.clear()
   shots.forEach((shot) => enteringShots.add(shot.path))
@@ -669,7 +713,8 @@ async function restoreTurn(turn) {
   firstSlot.dataset.signature = "restore"
   lastSlot.dataset.signature = "restore"
   const patch = { kind: chatMode ? "chat" : imageMode ? "image" : "video" }
-  if (!chatMode && RATIOS.includes(turn.ratio)) patch.ratio = turn.ratio
+  if (imageMode) patch.imageRatio = RATIOS.includes(turn.ratio) ? turn.ratio : ""
+  else if (!chatMode && RATIOS.includes(turn.ratio)) patch.ratio = turn.ratio
   if (imageMode) {
     if (TIERS.includes(turn.tier)) patch.tier = turn.tier
     if (COUNTS.includes(Number(turn.count))) patch.count = Number(turn.count)
@@ -787,7 +832,7 @@ function fillTurn(node, turn, arrive) {
   say.append(words, edit)
   const back = document.createElement("div")
   back.className = "free-back"
-  const shape = RATIO_LABELS[turn.ratio] || turn.ratio
+  const shape = shapeText(turn)
   const urls = Array.isArray(turn.imageUrls) && turn.imageUrls.length ? turn.imageUrls : (turn.imageUrl ? [turn.imageUrl] : [])
   if (turn.kind === "chat") {
     back.classList.add("is-chat")
@@ -825,7 +870,7 @@ function fillTurn(node, turn, arrive) {
     for (let index = pictures.length; index < count; index += 1) {
       const bone = document.createElement("div")
       bone.className = "free-skeleton"
-      bone.dataset.ratio = turn.ratio || "9:16"
+      bone.dataset.ratio = turn.ratio || "auto"
       bone.setAttribute("aria-label", "正在生成")
       grid.append(bone)
     }
@@ -856,7 +901,7 @@ function fillTurn(node, turn, arrive) {
     for (let index = 0; index < count; index += 1) {
       const bone = document.createElement("div")
       bone.className = "free-skeleton"
-      bone.dataset.ratio = turn.ratio || "9:16"
+      bone.dataset.ratio = turn.ratio || "auto"
       bone.setAttribute("aria-label", "正在生成")
       bones.append(bone)
     }
@@ -1057,6 +1102,7 @@ function applyComposer(draft) {
   applyingComposer = true
   const data = draft && typeof draft === "object" ? draft : {}
   textField.value = data.text || ""
+  fitFreeText()
   shots = (Array.isArray(data.images) ? data.images : []).map(frameShot).filter(Boolean)
   endFrames = {
     first: frameShot(data.firstFrame),
@@ -1081,6 +1127,7 @@ function arriveMain() {
 
 function showChat(next) {
   const same = Boolean(state && next && state.activeId === next.activeId)
+  if (same) noteFreshFailures(state, next)
   state = next
   if (!same) {
     log.replaceChildren()
@@ -1118,6 +1165,10 @@ function paintChats() {
     open.title = chat.title || "新对话"
     open.addEventListener("click", () => selectChat(chat.id))
     open.addEventListener("dblclick", (event) => {
+      event.preventDefault()
+      renameChat(row, chat)
+    })
+    open.addEventListener("contextmenu", (event) => {
       event.preventDefault()
       renameChat(row, chat)
     })
@@ -1184,6 +1235,7 @@ function renameChat(row, chat) {
   const finish = async (save) => {
     if (done) return
     done = true
+    if (document.activeElement === input) input.blur()
     chatList.dataset.signature = ""
     if (!save) {
       paintChats()
@@ -1197,14 +1249,30 @@ function renameChat(row, chat) {
       paintChats()
     }
   }
+  let pendingEnter = false
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
+    if (event.key === "Escape") {
       event.preventDefault()
-      finish(true)
-    } else if (event.key === "Escape") {
-      event.preventDefault()
+      pendingEnter = false
       finish(false)
+      return
     }
+    if (event.key !== "Enter") return
+    if (event.isComposing || event.keyCode === 229) {
+      pendingEnter = true
+      return
+    }
+    event.preventDefault()
+    finish(true)
+  })
+  input.addEventListener("compositionend", () => {
+    if (!pendingEnter) return
+    pendingEnter = false
+    finish(true)
+  })
+  input.addEventListener("keyup", (event) => {
+    if (event.key !== "Enter" || event.isComposing || pendingEnter) return
+    finish(true)
   })
   input.addEventListener("blur", () => finish(true))
 }
@@ -1240,8 +1308,345 @@ async function removeChat(row, chat) {
   window.setTimeout(run, 400)
 }
 
+const promptStoreKey = "pianxi-free-prompts"
+let promptArriving = ""
+let pendingPrompt = ""
+
+function readPrompts() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(promptStoreKey) || "[]")
+    if (!Array.isArray(saved)) return []
+    return saved.map((item) => ({
+      id: String(item && item.id || ""),
+      name: String(item && item.name || "").trim().slice(0, 32),
+      text: String(item && item.text || "").slice(0, 8000),
+    })).filter((item) => item.id).slice(0, 80)
+  } catch {
+    return []
+  }
+}
+
+function writePrompts(list) {
+  try { localStorage.setItem(promptStoreKey, JSON.stringify(list.slice(0, 80))) } catch { /* 记不住就只留在这一次 */ }
+}
+
+function promptTitle(text) {
+  const line = String(text || "").replace(/\s+/g, " ").trim()
+  return (line.slice(0, 12) || "未命名提示词").slice(0, 32)
+}
+
+function paintPrompts() {
+  const host = document.querySelector("#free-prompt-list")
+  if (!host) return
+  const prompts = readPrompts()
+  if (!prompts.length) {
+    if (host.dataset.signature === "empty" && host.querySelector(".list-empty")) return
+    host.dataset.signature = "empty"
+    host.innerHTML = `<div class="list-empty"><span class="list-empty-mark" data-icon="file"></span><p>还没有收藏的提示词。</p></div>`
+    if (typeof mountIcons === "function") mountIcons(host)
+    return
+  }
+  const signature = prompts.map((item, index) => `${index + 1}|${item.id}|${item.name}`).join("\n")
+  if (host.dataset.signature === signature && host.childElementCount) return
+  host.dataset.signature = signature
+  host.replaceChildren(...prompts.map((item, index) => {
+    const row = document.createElement("div")
+    row.className = "free-prompt"
+    row.dataset.id = item.id
+    if (item.id === promptArriving && !motionReduced()) {
+      row.classList.add("is-entering")
+      row.addEventListener("animationend", () => row.classList.remove("is-entering"), { once: true })
+    }
+    const order = document.createElement("span")
+    order.className = "free-prompt-index"
+    order.textContent = String(index + 1)
+    const open = document.createElement("button")
+    open.type = "button"
+    open.className = "free-prompt-open"
+    open.textContent = item.name || promptTitle(item.text)
+    open.title = item.name || promptTitle(item.text)
+    open.addEventListener("click", () => openPrompt(item.id))
+    const remove = document.createElement("button")
+    remove.type = "button"
+    remove.className = "free-prompt-drop"
+    remove.dataset.icon = "close"
+    remove.setAttribute("aria-label", "删掉这条收藏")
+    remove.addEventListener("click", (event) => {
+      event.stopPropagation()
+      removePrompt(row, item)
+    })
+    row.append(order, open, remove)
+    return row
+  }))
+  promptArriving = ""
+  if (typeof mountIcons === "function") mountIcons(host)
+}
+
+function savePrompt(text) {
+  const body = String(text || "").trim().slice(0, 8000)
+  if (!body) return
+  const prompts = readPrompts()
+  if (prompts.some((item) => item.text === body)) {
+    showToast("这段已经在收藏里。")
+    return
+  }
+  const item = { id: `prompt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, name: promptTitle(body), text: body }
+  promptArriving = item.id
+  writePrompts([item, ...prompts].slice(0, 80))
+  paintPrompts()
+}
+
+let promptDialogSession = null
+
+function createPrompt() {
+  const prompts = readPrompts()
+  if (prompts.length >= 80) {
+    showToast("收藏已经满了。先删掉一条再新建。")
+    return
+  }
+  const item = {
+    id: `prompt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: "未命名提示词",
+    text: "",
+  }
+  promptArriving = item.id
+  writePrompts([item, ...prompts])
+  paintPrompts()
+  openPrompt(item.id)
+}
+
+function openPrompt(id) {
+  if (promptDialogSession) promptDialogSession.cancel()
+  const item = readPrompts().find((prompt) => prompt.id === id)
+  const dialog = document.querySelector("#free-prompt-dialog")
+  const form = document.querySelector("#free-prompt-form")
+  const input = document.querySelector("#free-prompt-name")
+  const source = document.querySelector("#free-prompt-source")
+  const body = document.querySelector("#free-prompt-body")
+  if (!item || !dialog || !form || !input || !body) return
+  hidePromptPop()
+  input.value = item.name || promptTitle(item.text)
+  if (source) source.value = item.text || ""
+  promptTemplate = item.text || ""
+  paintPromptBody()
+  openDialog(dialog)
+  const focusNode = item.text || !source ? input : source
+  focusNode.focus()
+  const end = focusNode.value.length
+  if (typeof focusNode.setSelectionRange === "function") focusNode.setSelectionRange(end, end)
+  let settled = false
+  const finish = (save) => {
+    if (settled) return
+    const text = source ? source.value.trim().slice(0, 8000) : item.text
+    if (save && text && readPrompts().some((prompt) => prompt.id !== item.id && prompt.text === text)) {
+      showToast("这段已经在收藏里。")
+      return
+    }
+    settled = true
+    form.removeEventListener("submit", onSubmit)
+    cancel.removeEventListener("click", onCancel)
+    dialog.removeEventListener("click", onBackdrop)
+    document.removeEventListener("keydown", onKey)
+    if (save) {
+      let name = input.value.trim().slice(0, 32)
+      if (!name || name === "未命名提示词") name = promptTitle(text)
+      const next = readPrompts().map((prompt) => prompt.id === item.id ? { ...prompt, name, text } : prompt)
+      writePrompts(next)
+      const host = document.querySelector("#free-prompt-list")
+      if (host) host.dataset.signature = ""
+      paintPrompts()
+    }
+    closeDialog(dialog)
+    if (promptDialogSession && promptDialogSession.finish === finish) promptDialogSession = null
+  }
+  const cancel = form.querySelector("[data-cancel]")
+  function onSubmit(event) {
+    event.preventDefault()
+    finish(true)
+  }
+  function onCancel() { finish(false) }
+  function onBackdrop(event) {
+    if (event.target === dialog) finish(false)
+  }
+  function onKey(event) {
+    if (event.key === "Escape") finish(false)
+  }
+  form.addEventListener("submit", onSubmit)
+  cancel.addEventListener("click", onCancel)
+  dialog.addEventListener("click", onBackdrop)
+  document.addEventListener("keydown", onKey)
+  promptDialogSession = {
+    finish,
+    cancel() {
+      form.removeEventListener("submit", onSubmit)
+      cancel.removeEventListener("click", onCancel)
+      dialog.removeEventListener("click", onBackdrop)
+      document.removeEventListener("keydown", onKey)
+      if (promptDialogSession && promptDialogSession.finish === finish) promptDialogSession = null
+    },
+  }
+}
+
+async function removePrompt(row, item) {
+  askOk.classList.add("danger")
+  const ok = await ask("删掉这条收藏", `「${item.name || promptTitle(item.text)}」会从左侧收藏里拿掉。`, "删掉这条收藏", "先留着")
+  askOk.classList.remove("danger")
+  if (!ok || !row.isConnected) return
+  const drop = () => {
+    writePrompts(readPrompts().filter((prompt) => prompt.id !== item.id))
+    const host = document.querySelector("#free-prompt-list")
+    if (host) host.dataset.signature = ""
+    paintPrompts()
+  }
+  if (motionReduced()) {
+    drop()
+    return
+  }
+  row.classList.add("is-leaving")
+  row.addEventListener("animationend", drop, { once: true })
+  window.setTimeout(drop, 320)
+}
+
+function replySelection() {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null
+  const text = selection.toString().trim()
+  if (!text) return null
+  const range = selection.getRangeAt(0)
+  const box = (node) => node && (node.nodeType === 1 ? node : node.parentElement)
+  const start = box(range.startContainer)
+  const end = box(range.endContainer)
+  const reply = start && start.closest && start.closest(".free-reply")
+  if (!reply || !reply.contains(end)) return null
+  if (reply.closest("[aria-busy='true']")) return null
+  return { text, range }
+}
+
+let promptTemplate = ""
+
+function promptSlotValue(id) {
+  const node = document.querySelector(id)
+  return node ? node.value : ""
+}
+
+function currentPromptSlots() {
+  return {
+    product: promptSlotValue("#free-prompt-product"),
+    detail: promptSlotValue("#free-prompt-detail"),
+    motion: promptSlotValue("#free-prompt-motion"),
+    height: promptSlotValue("#free-prompt-height"),
+    width: promptSlotValue("#free-prompt-width"),
+    potHeight: promptSlotValue("#free-prompt-pot-height"),
+    potDiameter: promptSlotValue("#free-prompt-pot-diameter"),
+  }
+}
+
+function paintPromptBody() {
+  const body = document.querySelector("#free-prompt-body")
+  const source = document.querySelector("#free-prompt-source")
+  if (!body) return
+  if (source) promptTemplate = source.value
+  if (!String(promptTemplate || "").trim()) {
+    body.textContent = ""
+    body.hidden = true
+    return
+  }
+  body.hidden = false
+  const top = body.scrollTop
+  body.textContent = promptWithSlots(promptTemplate, currentPromptSlots())
+  body.scrollTop = top
+}
+
+function promptWithSlots(text, slots) {
+  const read = (id) => String((slots && slots[id]) || "").trim()
+  const name = read("product")
+  const shown = read("detail")
+  const motion = read("motion")
+  const height = read("height")
+  const width = read("width")
+  const potHeight = read("potHeight")
+  const potDiameter = read("potDiameter")
+  const pair = (left, right) => (left && right ? `${left} × ${right}` : "")
+  const productSize = pair(height, width)
+  const potSize = pair(potHeight, potDiameter)
+  const map = new Map()
+  const fill = (value, keys) => {
+    if (!value) return
+    for (const key of keys) map.set(key, value)
+  }
+  fill(name, ["产品名称", "产品名"])
+  fill(shown, ["核心展示细节", "展示细节"])
+  fill(motion, ["产品晃动/动态部位", "产品晃动", "动态部位", "晃动部位"])
+  fill(height, ["产品整体高度", "产品整体的高度", "产品高度", "整体高度"])
+  fill(width, ["产品整体宽度", "产品整体的宽度", "产品宽度", "整体宽度"])
+  fill(potHeight, ["花盆高度", "花盆的高度"])
+  fill(potDiameter, ["花盆直径", "花盆的直径"])
+  fill(productSize, ["产品整体的高度和宽度", "产品整体高度和宽度"])
+  fill(potSize, ["花盆的高度和直径", "花盆高度和直径"])
+  return String(text || "").replace(/[{｛]([^{}｛｝]+)[}｝]/g, (whole, label) => {
+    const key = label.trim()
+    return map.has(key) ? map.get(key) : whole
+  })
+}
+
+async function copyPromptText() {
+  const source = promptTemplate || document.querySelector("#free-prompt-body").textContent || ""
+  const text = promptWithSlots(source, currentPromptSlots())
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    const box = document.createElement("textarea")
+    box.value = text
+    box.setAttribute("readonly", "")
+    box.style.position = "fixed"
+    box.style.left = "-9999px"
+    document.body.append(box)
+    box.select()
+    const copied = document.execCommand("copy")
+    box.remove()
+    if (!copied) {
+      showToast("没有复制上。")
+      return
+    }
+  }
+  showToast(text === source ? "已经复制这段提示词。" : "已经按你填的内容复制好了。")
+}
+
+function hidePromptPop() {
+  const pop = document.querySelector("#free-prompt-pop")
+  if (!pop) return
+  pop.hidden = true
+  pop.classList.remove("is-open")
+  pendingPrompt = ""
+}
+
+function placePromptPop() {
+  const pop = document.querySelector("#free-prompt-pop")
+  if (!pop) return
+  const picked = replySelection()
+  if (!picked) {
+    hidePromptPop()
+    return
+  }
+  pendingPrompt = picked.text
+  const rect = picked.range.getBoundingClientRect()
+  const wasHidden = pop.hidden
+  pop.hidden = false
+  const width = pop.offsetWidth || 148
+  const height = pop.offsetHeight || 36
+  pop.style.left = `${Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)}px`
+  pop.style.top = `${Math.max(8, rect.top - height - 8)}px`
+  if (wasHidden && !motionReduced()) {
+    pop.classList.remove("is-open")
+    void pop.offsetWidth
+    pop.classList.add("is-open")
+  }
+}
+
 function paint() {
   if (!state) return
+  paintPrompts()
   syncComposer()
   const turns = shownTurns()
   const ids = new Set(turns.map((turn) => turn.id))
@@ -1400,7 +1805,12 @@ async function chooseSeconds(seconds) {
 }
 
 async function chooseRatio(ratio) {
-  state = await window.pianxi.saveFree({ ratio })
+  if (state && state.kind === "image") {
+    const next = imageRatioValue() === ratio ? "" : ratio
+    state = await window.pianxi.saveFree({ imageRatio: next })
+  } else {
+    state = await window.pianxi.saveFree({ ratio })
+  }
   paint()
 }
 
@@ -1419,6 +1829,25 @@ function droppedPaths(transfer) {
   return [...(transfer && transfer.files || [])].map((file) => {
     try { return window.pianxi.pathForFile(file) } catch { return "" }
   }).filter(Boolean)
+}
+
+function clipboardImages(data) {
+  const fromFiles = [...(data && data.files || [])].filter((file) => !file.type || String(file.type).startsWith("image/"))
+  if (fromFiles.length) return fromFiles
+  const found = []
+  for (const item of (data && data.items) || []) {
+    if (item.kind !== "file" || !String(item.type || "").startsWith("image/")) continue
+    const file = item.getAsFile()
+    if (file) found.push(file)
+  }
+  return found
+}
+
+async function pastedImage(file) {
+  let disk = ""
+  try { disk = window.pianxi.pathForFile(file) } catch { disk = "" }
+  if (disk) return disk
+  return { type: file.type || "image/png", data: new Uint8Array(await file.arrayBuffer()) }
 }
 
 function fileDrag(event) {
@@ -1463,7 +1892,8 @@ async function send(event) {
     firstFrame: sentEnds.first ? sentEnds.first.path : "",
     lastFrame: sentEnds.last ? sentEnds.last.path : "",
     seconds: state.seconds,
-    ratio: state.ratio,
+    ratio: imageMode ? imageRatioValue() : state.ratio,
+    imageRatio: imageMode ? imageRatioValue() : state.imageRatio,
     resolution: state.resolution || "720p",
     tier: state.tier,
     count: state.count,
@@ -1488,7 +1918,9 @@ async function send(event) {
     const money = imageCostText()
     const amount = draft.count > 1 ? `这 ${draft.count} 张` : "这一张"
     title = draft.count > 1 ? `生成这 ${draft.count} 张` : "生成这一张"
-    detail = `${amount} ${draft.tier}、${shape}，大约 ${money}。${pictures}确认后才会生成。`
+    detail = draft.ratio
+      ? `${amount} ${draft.tier}、${shape}，大约 ${money}。${pictures}确认后才会生成。`
+      : `${amount} ${draft.tier}，比例按提示词来，大约 ${money}。${pictures}确认后才会生成。`
   } else {
     let estimate
     try {
@@ -1530,6 +1962,7 @@ async function send(event) {
     videoUrl: "",
   }
   textField.value = ""
+  fitFreeText()
   shots = []
   endFrames = { first: null, last: null }
   window.clearTimeout(rememberDraft.timer)
@@ -1558,7 +1991,10 @@ async function send(event) {
     const restoreShots = shots.length ? null : sentShots
     const restoreEnds = endFrames.first || endFrames.last ? null : sentEnds
     await dismissHolding()
-    if (restoreText) textField.value = restoreText
+    if (restoreText) {
+      textField.value = restoreText
+      fitFreeText()
+    }
     if (restoreShots) shots = restoreShots
     if (restoreEnds) endFrames = { first: restoreEnds.first, last: restoreEnds.last }
     paintShots()
@@ -1571,7 +2007,7 @@ async function send(event) {
     WaitFrame.clear(goButton)
     finishing = false
     paint()
-    toastError(error, "这一条没有提交。")
+    tellFailure(plainError(error, "这一条没有提交。"))
   } finally {
     if (sendingChatId === chatId) sending = false
   }
@@ -1667,9 +2103,82 @@ chatFold.addEventListener("click", (event) => {
 chatList.addEventListener("click", () => {
   if (chatsNarrow()) setChatsNarrow(false)
 })
+document.querySelector("#free-prompt-copy").addEventListener("click", () => copyPromptText())
+document.querySelector("#free-prompt-new").addEventListener("click", () => createPrompt())
+document.querySelector("#free-prompt-source").addEventListener("input", () => paintPromptBody())
+for (const field of document.querySelectorAll("#free-prompt-product, #free-prompt-detail, #free-prompt-motion, #free-prompt-height, #free-prompt-width, #free-prompt-pot-height, #free-prompt-pot-diameter")) {
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") event.preventDefault()
+  })
+  field.addEventListener("input", () => paintPromptBody())
+}
+
+const promptPop = document.querySelector("#free-prompt-pop")
+let promptPointer = false
+promptPop.addEventListener("mousedown", (event) => event.preventDefault())
+promptPop.addEventListener("click", () => {
+  const text = pendingPrompt
+  hidePromptPop()
+  const selection = window.getSelection()
+  if (selection) selection.removeAllRanges()
+  savePrompt(text)
+})
+document.addEventListener("mousedown", (event) => {
+  if (event.button !== 0 || promptPop.contains(event.target)) return
+  promptPointer = true
+  hidePromptPop()
+})
+document.addEventListener("mouseup", (event) => {
+  if (!promptPointer) return
+  promptPointer = false
+  if (promptPop.contains(event.target)) return
+  placePromptPop()
+})
+document.addEventListener("keyup", (event) => {
+  if (promptPointer) return
+  if (event.key !== "Shift" && !event.key.startsWith("Arrow")) return
+  placePromptPop()
+})
+document.addEventListener("selectionchange", () => {
+  const dialog = document.querySelector("#free-prompt-dialog")
+  if ((dialog && !dialog.hidden) || promptPointer) return
+  if (!replySelection()) hidePromptPop()
+})
+thread.addEventListener("scroll", hidePromptPop, { passive: true })
+paintPrompts()
+
+function fitFreeText() {
+  if (!textField) return
+  if (!textField.value.trim()) {
+    textField.style.height = ""
+    textField.classList.remove("is-filled")
+    return
+  }
+  if (textField.style.height) return
+  textField.classList.remove("is-filled")
+  const overflows = textField.scrollHeight > textField.clientHeight + 8
+  textField.classList.toggle("is-filled", overflows)
+}
+
 textField.addEventListener("input", () => {
+  fitFreeText()
   rememberDraft()
   if (state && state.kind === "chat") costNode.textContent = `预计花费 ${chatCostText()}`
+})
+textField.addEventListener("paste", async (event) => {
+  const images = clipboardImages(event.clipboardData)
+  if (!images.length) return
+  const askDialog = document.querySelector("#ask-dialog")
+  if (askDialog && !askDialog.hidden) return
+  event.preventDefault()
+  try {
+    const payload = []
+    for (const file of images) payload.push(await pastedImage(file))
+    const picked = await window.pianxi.importFreeImages(payload)
+    absorbShots(picked)
+  } catch (error) {
+    toastError(error, "没有放进图片。")
+  }
 })
 bindShotOrder()
 composer.addEventListener("submit", send)

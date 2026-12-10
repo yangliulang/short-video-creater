@@ -469,7 +469,7 @@ function syncScrollChrome() {
 
 syncScrollChrome.anchor = window.scrollY
 
-function showToast(message) {
+function showToast(message, options) {
   let toast = document.querySelector("#app-toast")
   if (!toast) {
     toast = document.createElement("div")
@@ -477,12 +477,14 @@ function showToast(message) {
     toast.setAttribute("role", "status")
     document.body.append(toast)
   }
+  const hold = options && Number(options.hold)
   toast.textContent = message
+  toast.classList.toggle("is-qa", Boolean(options && options.qa))
   toast.classList.remove("is-on")
   void toast.offsetWidth
   toast.classList.add("is-on")
   clearTimeout(showToast.timer)
-  showToast.timer = setTimeout(() => toast.classList.remove("is-on"), 2600)
+  showToast.timer = setTimeout(() => toast.classList.remove("is-on"), hold > 0 ? hold : 2600)
 }
 
 let scrollFrame = 0

@@ -3,6 +3,7 @@ const path = require("path")
 const { execFileSync } = require("child_process")
 const { app } = require("electron")
 const { allowSource } = require("./protocol")
+const { nameOf: savedConsoleName, keep: keepConsoleName } = require("./live-console-names")
 const { readSettings } = require("./settings-store")
 const { trackRemote } = require("./remote-log")
 const { generateStill } = require("./ark-images")
@@ -10,6 +11,7 @@ const { imageCharge } = require("./bill")
 
 const VIDEO = new Set([".mp4", ".mov", ".m4v"])
 const IMAGE = new Set([".png", ".jpg", ".jpeg", ".webp"])
+const BANNER = new Set([...IMAGE, ".gif"])
 const CLOCKS = new Set(["led", "lacquer", "amber", "paper", "flap", "jade"])
 const CARDS = new Set(["seal", "lacquer", "letter", "jade", "news", "festive"])
 
@@ -45,8 +47,9 @@ function realFile(file, allowed) {
 
 function sanitizeClips(raw) {
   const clips = []
+  const allowed = new Set([...VIDEO, ...IMAGE])
   for (const file of Array.isArray(raw) ? raw : []) {
-    const abs = realFile(file, VIDEO)
+    const abs = realFile(file, allowed)
     if (abs && !clips.includes(abs)) clips.push(abs)
     if (clips.length >= 12) break
   }
@@ -65,9 +68,12 @@ function blank(name) {
     id: `live-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     name: title,
     title,
+    consoleName: "",
     category: "",
     brief: "",
     inserts: "",
+    specs: { look: "", size: "", height: "", ship: "" },
+    topics: [],
     video: "",
     banners: [],
     clips: [],
@@ -182,6 +188,20 @@ function piecePlace(raw, withHeight) {
   return untouched ? null : place
 }
 
+function sanitizeView(raw) {
+  if (!raw || typeof raw !== "object") return null
+  const zoom = Number(raw.zoom)
+  const nx = Number(raw.nx)
+  const ny = Number(raw.ny)
+  if (!Number.isFinite(zoom) || zoom < 1 || zoom > 1.8) return null
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null
+  return {
+    zoom: Math.round(Math.min(1.8, zoom) * 1000) / 1000,
+    nx: Math.round(Math.max(-1, Math.min(1, nx)) * 1000) / 1000,
+    ny: Math.round(Math.max(-1, Math.min(1, ny)) * 1000) / 1000,
+  }
+}
+
 function sanitizeDesk(raw) {
   if (!raw || typeof raw !== "object") return null
   const desk = {}
@@ -199,13 +219,16 @@ function normalize(raw) {
   product.id = clip(raw && raw.id, 40) || product.id
   product.name = clip(raw && raw.name, 24) || product.name
   product.title = clip(raw && raw.title, 24) || product.name
+  product.consoleName = text(raw && raw.consoleName, 120) || savedConsoleName(product.id)
   product.category = clip(raw && raw.category, 16)
   product.brief = text(raw && raw.brief, 800)
   product.inserts = text(raw && raw.inserts, 600)
+  product.specs = sanitizeSpecs(raw && raw.specs)
+  product.topics = topicIdList(raw && raw.topics)
   product.video = realFile(raw && raw.video, VIDEO)
   const banners = []
   for (const file of Array.isArray(raw && raw.banners) ? raw.banners : []) {
-    const abs = realFile(file, IMAGE)
+    const abs = realFile(file, BANNER)
     if (abs && !banners.includes(abs)) banners.push(abs)
     if (banners.length >= 8) break
   }
@@ -213,10 +236,16 @@ function normalize(raw) {
   product.clips = sanitizeClips(raw && raw.clips)
   product.intro = sanitizeIntro(raw && raw.intro)
   product.script = sanitizeScript(raw && raw.script)
+  if (!product.topics.length) product.topics = topicsFromScript(product.script).map((item) => item.id)
   product.replies = sanitizePhrases(raw && raw.replies)
   product.steers = sanitizeScript(raw && raw.steers).slice(0, 24)
   product.clockStyle = CLOCKS.has(raw && raw.clockStyle) ? raw.clockStyle : "led"
   product.cardStyle = CARDS.has(raw && raw.cardStyle) ? raw.cardStyle : "seal"
+  const rates = [1, 1.5, 2, 2.5, 3]
+  const rate = Number(raw && raw.rate)
+  if (rates.includes(rate)) product.rate = rate
+  const view = sanitizeView(raw && raw.view)
+  if (view) product.view = view
   const desk = sanitizeDesk(raw && raw.desk)
   if (desk) product.desk = desk
   product.createdAt = raw && raw.createdAt || product.createdAt
@@ -251,8 +280,11 @@ function summary(product) {
     id: product.id,
     name: product.name,
     title: product.title,
+    consoleName: product.consoleName || "",
     category: product.category || "",
     videoName: product.video ? path.basename(product.video) : "",
+    videoPath: product.video || "",
+    videoUrl: mediaUrl(product.video),
     banners: product.banners.length,
     intro: product.intro.length,
     script: product.script.length,
@@ -264,6 +296,8 @@ function detail(product) {
     ...summary(product),
     brief: product.brief || "",
     inserts: product.inserts || "",
+    specs: sanitizeSpecs(product.specs),
+    topics: topicIdList(product.topics),
     videoUrl: mediaUrl(product.video),
     videoPath: product.video || "",
     bannerList: product.banners.map((file) => ({
@@ -282,6 +316,8 @@ function detail(product) {
     steers: (product.steers || []).map((item) => ({ ...item })),
     clockStyle: product.clockStyle,
     cardStyle: product.cardStyle,
+    rate: product.rate || null,
+    view: product.view || null,
     desk: product.desk || null,
   }
 }
@@ -304,9 +340,12 @@ function liveCreate(input) {
   load()
   const product = blank(name)
   product.title = name
+  product.consoleName = keepConsoleName(product.id, source.consoleName)
   product.category = clip(source.category, 16)
   product.brief = text(source.brief, 800)
   product.inserts = text(source.inserts, 600)
+  product.specs = sanitizeSpecs(source.specs)
+  product.topics = topicIdList(source.topics)
   product.intro = sanitizeIntro(source.intro)
   product.script = sanitizeScript(source.script)
   product.replies = sanitizePhrases(source.replies)
@@ -318,7 +357,7 @@ function liveCreate(input) {
   }
   const banners = []
   for (const file of Array.isArray(source.banners) ? source.banners : []) {
-    const abs = realFile(file, IMAGE)
+    const abs = realFile(file, BANNER)
     if (abs && !banners.includes(abs)) banners.push(abs)
     if (banners.length >= 8) break
   }
@@ -339,9 +378,12 @@ function liveSave(id, patch) {
     product.name = name
     product.title = name
   }
+  if (next.consoleName != null) product.consoleName = keepConsoleName(id, next.consoleName)
   if (next.category != null) product.category = clip(next.category, 16)
   if (next.brief != null) product.brief = text(next.brief, 800)
   if (next.inserts != null) product.inserts = text(next.inserts, 600)
+  if (next.specs != null) product.specs = sanitizeSpecs(next.specs)
+  if (next.topics != null) product.topics = topicIdList(next.topics)
   if (next.title != null && next.name == null) {
     const title = clip(next.title, 24)
     if (title) product.title = title
@@ -357,7 +399,7 @@ function liveSave(id, patch) {
   if (Array.isArray(next.banners)) {
     const banners = []
     for (const file of next.banners) {
-      const abs = realFile(file, IMAGE)
+      const abs = realFile(file, BANNER)
       if (abs && !banners.includes(abs)) banners.push(abs)
       if (banners.length >= 8) break
     }
@@ -370,6 +412,16 @@ function liveSave(id, patch) {
   if (Array.isArray(next.steers)) product.steers = sanitizeScript(next.steers).slice(0, 24)
   if (next.clockStyle) product.clockStyle = CLOCKS.has(next.clockStyle) ? next.clockStyle : product.clockStyle
   if (next.cardStyle) product.cardStyle = CARDS.has(next.cardStyle) ? next.cardStyle : product.cardStyle
+  if (next.rate != null) {
+    const rates = [1, 1.5, 2, 2.5, 3]
+    const rate = Number(next.rate)
+    if (rates.includes(rate)) product.rate = rate
+  }
+  if (Object.prototype.hasOwnProperty.call(next, "view")) {
+    const view = sanitizeView(next.view)
+    if (view) product.view = view
+    else delete product.view
+  }
   if (Object.prototype.hasOwnProperty.call(next, "desk")) {
     const desk = sanitizeDesk(next.desk)
     if (desk) product.desk = desk
@@ -377,6 +429,29 @@ function liveSave(id, patch) {
   }
   save()
   return { products: board.products.map(summary), opened: detail(product) }
+}
+
+function liveReorder(ids) {
+  load()
+  const order = (Array.isArray(ids) ? ids : []).map((id) => String(id || "")).filter(Boolean)
+  const byId = new Map(board.products.map((item) => [item.id, item]))
+  const next = []
+  const seen = new Set()
+  for (const id of order) {
+    const item = byId.get(id)
+    if (!item || seen.has(id)) continue
+    next.push(item)
+    seen.add(id)
+  }
+  for (const item of board.products) {
+    if (!seen.has(item.id)) next.push(item)
+  }
+  const same = next.length === board.products.length && next.every((item, index) => item === board.products[index])
+  if (!same) {
+    board.products = next
+    save()
+  }
+  return liveBoard()
 }
 
 function liveRemove(id) {
@@ -406,7 +481,7 @@ function liveAddBanners(id, files) {
   const product = find(id)
   if (!product) throw new Error("这个商品不在了。")
   for (const file of Array.isArray(files) ? files : []) {
-    const abs = realFile(file, IMAGE)
+    const abs = realFile(file, BANNER)
     if (!abs || product.banners.includes(abs)) continue
     product.banners.push(abs)
     if (product.banners.length >= 8) break
@@ -418,7 +493,7 @@ function liveAddBanners(id, files) {
 function liveDropBanner(id, file) {
   const product = find(id)
   if (!product) throw new Error("这个商品不在了。")
-  const abs = realFile(file, IMAGE) || path.resolve(String(file || ""))
+  const abs = realFile(file, BANNER) || path.resolve(String(file || ""))
   product.banners = product.banners.filter((item) => item !== abs && item !== file)
   save()
   return { products: board.products.map(summary), opened: detail(product) }
@@ -500,17 +575,27 @@ function briefRows(brief) {
 
 function spokenTone() {
   return [
-    "每一句后面都带语气词，该有的结尾词也加上，才像人在说话。句尾用「啊」「吧」「的」，换着来，不要每句都用同一个。不要写「呀」。",
-    "不是明显的问句，就不要加「呢」。陈述、承接、换地方，都不要用「呢」。只有在问人的时候才可以用，比如「放儿童房行不行呢」。",
-    "不要收成干巴巴的书面句。该有的「的」不要省。不要写「没有刺，也没有异味」，要连着说完；像「够不着的」「鲜活劲儿的」这样把尾巴留下。",
-    "一句里语气词有一处就自然。不要同一句里啊、吧叠在一起。想一下可以用「呃」，换一口气接下一句可以用「嗯」，不要堆。",
-    "句子和句子要接住。上一句问了行不行，下一句就答其实怎样；上一句说到够不着，下一句就说放在哪儿；上一句说了放哪儿，下一句就说房间变成什么样。不要一句甩开一句。",
-    "只学这个口气，不要照抄这件事：「还有人问放儿童房行不行啊，其实它啊没有刺也没什么异味，红果挂得高也够不着的。放在书架层或者靠窗的矮柜上，还能给房间添点鲜活劲儿的。」",
+    "这是对着镜头随口讲，不是文章，也不是提前写好的稿。念出来要像一个人在介绍手里这一盆。",
+    "句子不要一样长，也不要一样的结构。可以先短短冒一句，再补两句，也可以说到一半改口。不要每段都收成「判断一句，补充一句，再收住一句」。",
+    "用词就用平时嘴上的词。叶子就叫叶子，不要换成叶片、叶面、绿意。不要用比喻把植物写成景物，不要写「像云一样」「一层一层铺开」「清瘦」「秀气」「清雅」「静心」「雾蒙蒙」。不要堆四字词，不要「不仅……而且……」。",
+    "语气词可以有，放在换气、把口气放软的地方，比如「啊」「吧」「嗯」「就是」「你看」「这个」。不要每句都加，也不要整段干巴巴一个都没有。不要写成「的啊」。不要写「呀」。不是问句就不要加「呢」。",
+    "段的开头不要念方面的名字，也不要「先看它的某某」「再说某某」「说到某某」「接下来说某某」。这些名字只写在 k 里。",
+    "句子和句子要接住。上一句说了尺寸，下一句就接着说这个尺寸摆出来什么样；上一句说了发货，下一句就说收到之后怎么样。不要一句甩开一句。同一个词可以再说一遍，不要为了不重复去换词。",
+    "不要说「你放心」「我跟你讲」「你别担心」「你想一下」。不要写「还有人问」「有人问」「很多人问」「这些还有人问」，也不要假装直播间有人刚问了什么。",
+    "只学这个口气，不要照抄这件事：「你看这个叶子，摸着挺厚。冠幅大概就这么一圈，小台面上搁得下。发货是带盆走的，到手缓两天就行。」",
   ].join("\n")
 }
 
 function spokenTail() {
-  return "每一句后面都带语气词和该有的结尾词，啊、吧、的换着用。不要写「呀」。不是问句就不要加「呢」。句子之间接着上一句往下说，不要一句一个新话题。"
+  return "像对着镜头随口讲。句子长短不齐，不要念小标题，不要写成景物描写。语气词在换气的地方带一个就行，不要每句都加，也不要写成「的啊」。不要写「呀」。不是问句就不要加「呢」。"
+}
+
+function productOpen() {
+  return [
+    "把这盆请上来时，用切换到下一款的口气，嘴里带上商品名。可以像「我们接下来再给大家上一款」接上商品名，也可以像「再给大家切换到这一款」接上商品名。就这一类意思，说法换一换，不要每盆都用同一句。",
+    "不要说「来，大伙往这看」。可以说「大伙往这看」。",
+    "不要说「今天」。不要写成「今天给你们带的这盆是」再加商品名。",
+  ].join("")
 }
 
 function withoutYa(value) {
@@ -543,78 +628,130 @@ function polishSpeech(value) {
   return withoutLooseNe(withoutYa(value))
 }
 
-const SCRIPT_STYLES = {
-  pieces: {
-    id: "pieces",
-    name: "一件件讲",
-    note: "现在这一版。样子、寓意、摆放、养护、果期、发货、尺寸，一件件讲清楚。",
-    lead: "这是「一件件讲」，就是现在用的这一版。正好 7 段，顺序不能换。k 依次必须是：样子、吉祥寓意、摆放位置、养护省心、果期成长、发货情况、尺寸大小。一段只讲自己的这一个维度。",
-  },
-  story: {
-    id: "story",
-    name: "慢慢讲故事",
-    note: "偏文化底蕴。从这件东西的来历和寓意慢慢往下说。",
-    lead: "这是「慢慢讲故事」。中心是文化底蕴，慢慢叙事，不要做成规格清单。先让人听见它从哪儿来、图个什么意思，再落到眼前这一盆。写 6 段。k 用两到六个字，顺着故事走，比如来历、寓意、眼前、进家、养护、收到。",
-  },
-  light: {
-    id: "light",
-    name: "轻松聊天",
-    note: "轻松愉悦。像跟刚进来的人闲聊，先接一句再讲。",
-    lead: "这是「轻松聊天」。中心是轻松愉悦，像跟直播间里的人闲聊，可以带一点笑，不要端着。先接住人，再讲这件事。写 6 段。k 用两到六个字。不要写成说明书。",
-  },
-  book: {
-    id: "book",
-    name: "书卷气",
-    note: "书香人气。用得体、有点文气的口头语，不要写成文章。",
-    lead: "这是「书卷气」。中心是书香人气，用得体、干净、有一点文气的口头语。可以轻轻用到这件东西自己的典故或一句老话，但要马上用大白话讲开。不要掉书袋，不要写成文章。写 6 段。k 用两到六个字。",
-  },
-  worry: {
-    id: "worry",
-    name: "从担心讲起",
-    note: "先接住人最担心的，比如好不好养、有没有刺，再把话说开。",
-    lead: "这是「从担心讲起」。中心是别人买之前会担心的那几件事。每一段先接住一个担心，再把心放下来。写 6 段。k 用两到六个字，就是那个担心，比如好养、有刺、光照、浇水、发货、尺寸。",
-  },
-  home: {
-    id: "home",
-    name: "带到家里",
-    note: "讲它进了玄关、书桌、阳台，或者送人之后的样子。",
-    lead: "这是「带到家里」。中心是它进了生活之后的样子。一个地方一个地方讲，玄关、书桌、阳台、送人，说完一个再接下一个。写 6 段。k 用两到六个字。",
-  },
+const PLANT_TOPICS = [
+  { id: "look", k: "长相", name: "长相", cover: "讲眼前这盆：叶子什么颜色、密不密、枝子硬不硬。用指着它的话说，不要写成景物描写。" },
+  { id: "size", k: "尺寸", name: "尺寸", cover: "讲高度、冠幅、盆有多大。给定的数字原样用。没写的只说大概，不要编精确规格。" },
+  { id: "meaning", k: "寓意", name: "寓意", cover: "讲自己摆着图个什么，送人又图个什么。用一句白话说完，不要用成套的好词。" },
+  { id: "place", k: "摆放", name: "摆放", cover: "讲能放哪。挑一两个地方说完就停，不要把客厅、玄关、书桌排成同一句式。" },
+  { id: "light", k: "光照", name: "光照", cover: "讲喜光还是耐阴，屋里的光够不够，能不能直接晒。" },
+  { id: "water", k: "浇水", name: "浇水", cover: "讲多久浇一次，干了再浇还是得保持湿，浇多了会怎样。" },
+  { id: "climate", k: "温度", name: "温度", cover: "讲怕不怕冷，空调房、干燥、通风，南方和北方过冬有什么不一样。" },
+  { id: "care", k: "好养", name: "好养", cover: "讲新手费不费事，平时要不要盯着，出门几天行不行。" },
+  { id: "growth", k: "生长", name: "生长", cover: "讲长得快慢，一年里什么时候最好看。有花有果就讲花期果期。纯观叶就讲新叶和长势，不要硬编花。" },
+  { id: "soil", k: "盆土", name: "盆土", cover: "讲用什么土，多久喂一次，要不要换盆。" },
+  { id: "safe", k: "安全", name: "安全", cover: "讲有没有刺、汁液会不会沾手，能不能放卧室，家里有小孩或宠物怎么摆。没有依据的毒性不要说死。" },
+  { id: "ship", k: "发货", name: "发货", cover: "讲怎么打包发货，盆带不带，路上掉几片叶子算不算正常，到了怎么缓。" },
+]
+
+const LOCKED_TOPICS = new Set(["look", "size", "ship"])
+
+function sanitizeSpecs(raw) {
+  const item = raw && typeof raw === "object" ? raw : {}
+  return {
+    look: text(item.look, 160),
+    size: text(item.size, 80),
+    height: text(item.height, 40),
+    ship: text(item.ship, 200),
+  }
 }
 
-function scriptStyle(id) {
-  return SCRIPT_STYLES[id] || SCRIPT_STYLES.pieces
+function plantTopics(ids) {
+  const wanted = new Set(Array.isArray(ids) ? ids.map((id) => String(id || "")) : [])
+  return PLANT_TOPICS.filter((item) => wanted.has(item.id) && !LOCKED_TOPICS.has(item.id))
+}
+
+function topicIdList(raw) {
+  const wanted = new Set(Array.isArray(raw) ? raw.map((id) => String(id || "")) : [])
+  return PLANT_TOPICS.filter((item) => wanted.has(item.id)).map((item) => item.id)
+}
+
+function topicsById(ids) {
+  const wanted = new Set(topicIdList(ids))
+  return PLANT_TOPICS.filter((item) => wanted.has(item.id))
+}
+
+function topicOfKey(key) {
+  const text = String(key || "").trim()
+  if (!text || text === "引出") return null
+  return PLANT_TOPICS.find((item) => text === item.k || text === item.name || text.startsWith(item.k)) || null
+}
+
+function topicsFromScript(script) {
+  const ids = []
+  for (const block of Array.isArray(script) ? script : []) {
+    const topic = topicOfKey(block && block.k)
+    if (topic && !ids.includes(topic.id)) ids.push(topic.id)
+  }
+  return topicsById(ids)
+}
+
+function roundTopics(topics, script) {
+  const recent = new Set()
+  for (const block of (Array.isArray(script) ? script : []).slice(-8)) {
+    const topic = topicOfKey(block && block.k)
+    if (topic) recent.add(topic.id)
+  }
+  const waiting = topics.filter((item) => !recent.has(item.id))
+  return (waiting.length ? waiting : topics).slice(0, 3)
+}
+
+function topicCover(topic, specs) {
+  if (topic.id === "look") return `外观按主播定的原样讲，不要换成另一种样子：「${specs.look}」。`
+  if (topic.id === "size") {
+    const bits = []
+    if (specs.size) bits.push(`尺寸是「${specs.size}」`)
+    if (specs.height) bits.push(`整体高度是「${specs.height}」`)
+    return `${bits.join("，")}。数字和说法原样用，不要另编尺寸或高度。`
+  }
+  if (topic.id === "ship") return `发货按主播定的原样讲：「${specs.ship}」。不要改发货方式、时间和带不带盆。`
+  return topic.cover
 }
 
 function styledSource(input) {
   const source = copySource(input)
-  source.style = scriptStyle(input && input.style).id
+  source.specs = sanitizeSpecs(input && input.specs)
+  const picked = new Set(plantTopics(input && input.topics).map((item) => item.id))
+  if (source.specs.look) picked.add("look")
+  if (source.specs.size || source.specs.height) picked.add("size")
+  if (source.specs.ship) picked.add("ship")
+  source.topics = PLANT_TOPICS.filter((item) => picked.has(item.id)).map((item) => ({ ...item, cover: topicCover(item, source.specs) }))
+  if (!source.topics.length) throw new Error("先写下外观、尺寸、高度或发货，或勾上要讲的内容。")
   return source
 }
-function scriptInstruction(category, inserts, styleId) {
-  const style = scriptStyle(styleId)
+
+function topicLead(topics) {
+  const bridge = "每一段一开口，用一句口头把这件事提起来，再讲内容。像随口说「我再给大家说说它这个温度」，或者说「怎么养」，换成这一段自己的事。每段换一种说法。不要念「长相」「尺寸」「寓意」这些标签，也不要说「先看」「再说」「接下来说」。"
+  if (topics.length === 1) {
+    const topic = topics[0]
+    return `商品名引出之后，只讲这一件事。再写成 3 到 4 段，连成一套能直接开口的讲解，不要只丢一句。这几段的 k 都是「${topic.k}」，k 不要写进嘴里。${bridge}${topic.cover}`
+  }
+  const order = topics.map((item, index) => `${index + 2}. k 必须是「${item.k}」。k 不要写进嘴里，用一句口头把这件事提起来再讲。${item.cover}`).join("\n")
+  return `商品名引出之后，按下面的顺序正好再写 ${topics.length} 段。一段只讲一个方面，顺序不能换。${bridge}合在一起是一套完整讲解，不是把条目念一遍。\n${order}`
+}
+
+function scriptInstruction(category, inserts, topics) {
   const lines = [
     "你在给直播间写主播照着讲的话。只输出 JSON，不要解释。",
     "JSON 形状：{\"title\":\"\",\"intro\":[{\"q\":\"\",\"a\":\"\"}],\"script\":[{\"k\":\"\",\"t\":\"\"}]}",
     "title 是画面右下角卡片上的短名字，不超过 8 个字。",
     "给了商品基本信息时，卡片按那些行原样滚。intro 照抄那些行：q 是冒号左边，a 是冒号右边，不要改字，也不要另写一个尺寸。",
     "没有商品基本信息时，intro 才是卡片里往上滚的短句，4 到 6 条，和讲解里的事实一致。q 是两到六个字，a 不超过 40 个字。",
-    style.lead,
+    "整场第一段先把这盆请出来，放在 script 的第一段。k 必须是「引出」。这一段就一两句，先不讲尺寸、发货和养护。",
+    productOpen(),
+    topicLead(topics),
     "段的长短要交叉。短的一段三十到五十字，一个意思说完就收。长的一段一百到两百字，顺着一个意思多讲几句。短的和长的轮着来，不要连着两段都短，也不要连着两段都长。不要把每一段都写成三四十个字，也不要把每一段都写成三四百字。",
-    "每一小段先跟人说话，再讲事实。起句用「你看」「你放心」「还有人问」「所以说」「如果你是北方」「我跟你讲」「这个你别担心」「你想一下」。不要用「首先」「另外」「再看规格」这种条目开头，也不要像念稿，一句一句把字读完。",
+    "按主播定好的尺寸、发货情况，以及这盆的果实成长周期，正常往下讲。讲尺寸就说尺寸，讲发货就说怎么发，讲果子就说它怎么长、什么时候挂果。不要用「你放心」「我跟你讲」「你别担心」「你想一下」。不要写「还有人问」「有人问」「很多人问」这种假装有人提问的话。不要用「首先」「另外」「再看规格」这种条目开头，也不要像念稿，一句一句把字读完。",
     spokenTone(),
-    "要紧的一句可以说两遍，像「放在室内就可以，放在室内就可以」。可以当场改口，像「不是花期啊，就是它这个果子」。先接住别人会担心的那一句，再往下讲。",
-    "地方一个一个说，电视机前、床头柜、书桌、阳台，说完一个再接下一个。不要用「呢」来接。不要一口气排三个对仗的地方。先说看见的样子，再带一句寓意。少用四字堆在一起。",
-    "用日常能说出口的话把意思说全，不要用书面上那种缩写。不要写「室内干，窗外冷」，要写成「室内干燥的话，窗外冷的话」。条件、程度都说成完整的一句口头语，听得懂就行。",
+    "要紧的一句可以说两遍，像「放在室内就可以，放在室内就可以」。可以当场改口，像「不是花期啊，就是它这个果子」。说完这一点，就接着讲下一点。",
+    "说到能放哪，挑一两个地方讲完就停。不要把电视机前、床头柜、书桌、阳台排成同一句式。不要用「呢」来接。",
+    "意思说清楚就行。干燥、怕冻、别暴晒，用一句能听懂的话说。不要缩成两个字，也不要写成对仗。",
     "句子不用工整，不用对仗，也不用把每个字都修圆。磕巴、改口、说半句又接上，都可以。这段的意思说到了就行。",
-    "上一段讲完，下一段先接住刚才那几个字，再顺着往下溜，像同一个人换了口气接着说。比如刚看完红果，就说「果子是好看，你要是怕，怕它非得搬出去晒大太阳才结得住，那倒不用」，然后再讲耐阴。不要上一段还在看果，下一段突然就跳到养护。除了第一段，每一段的头一句都是接着刚才那句，不是新标题。",
-    "承接不要用「因此」「此外」「接下来」「那么」「地方放好了」「养起来不费事」这种书面过渡。把短的书面词说开。不要写「都能放」，要写成「这个放，我觉得都能放下」。",
-    "讲解的口气和用词，用这个类目的直播间里讲得顺、听着想买的那种。先接住人，再讲这一点。不要写成说明书，也不要写成硬广。",
-    style.id === "pieces"
-      ? "这 7 段按这个类目来讲，不要串到别的品类。样子讲看得见的长相。吉祥寓意讲这盆图的口彩。摆放位置讲能摆在哪。养护省心讲好不好养。果期成长讲果子或花怎么长。发货情况讲怎么发、盆怎么带。尺寸大小讲大概多大。这个类目用不上的细节就说个大概，不要编没有给到的精确数字。"
-      : "整场都围绕上面这个讲法的中心，不要改成另一套讲法，也不要串到别的品类。绿植讲叶子、株型和养护，花卉讲花，其他类目只讲它自己的事。",
-    "绿植讲叶子、株型、养护，不要写成赏花。花卉讲花色、花期、观赏。类目里两者都有，就按这个类目一起讲。其他类目只用它自己的讲法。",
-    "没有给到的具体数字不要编成精确规格。商品基本信息里已经写了的尺寸和数字，讲解里必须用同一个数。没写在基本信息里的，尺寸、温度只说这个类目常见的大概。穿插语里写了的价格和说法按原意讲，没写的价格不要编。",
+    "上一段讲完，下一段先轻轻接住刚才的话，再用一句把这个新的点引出来，然后才讲内容。像刚讲完果子，就接一句再引出浇水或尺寸，不要上一段还在看果，下一段突然就跳开。整场最开头是引出商品名。后面每一段都要听得出接着刚才，也听得出这一段要讲什么。",
+    "承接不要用「因此」「此外」「那么」「地方放好了」「养起来不费事」这种书面过渡。把短的书面词说开。不要写「都能放」，要写成「这个放，我觉得都能放下」。引出每个点的那一句换着说，不要变成每段都一样的套话。",
+    "讲解的口气和用词，用这个类目的直播间里讲得顺的那种。把尺寸、发货、果实成长这些事直接讲清楚。不要写成说明书，也不要写成硬广。",
+    "第一段引出不算方面。后面只讲上面点名的这些方面，没点到的不要另起一段。整场留在这个类目里，不要串到别的品类。",
+    "类目是绿植时，没勾到花和果，就不要把整场写成赏花。勾了生长节奏，这盆本身有花有果再讲花期果期。花卉类目讲花色和花期。其他类目只用它自己的讲法。",
+    "没有给到的具体数字不要编成精确规格。外观、尺寸、整体高度和发货，只按主播定死的原话讲，数字、范围和发货方式一个都不要改。这四样没定的，不要编一个样子、尺寸、高度或发货方式。商品基本信息里已经写了的其他数字，讲解里必须用同一个数。穿插语里写了的价格和说法按原意讲，没写的价格不要编。",
   ]
   if (String(inserts || "").trim()) {
     lines.push(
@@ -754,13 +891,28 @@ function estimateLiveBrief(input) {
   return estimateText(briefInstruction(), briefUser(input), 280)
 }
 
+function specLines(specs) {
+  const item = specs || {}
+  const lines = []
+  if (item.look) lines.push(`外观，原样讲：「${item.look}」。`)
+  if (item.size) lines.push(`尺寸，原样讲：「${item.size}」。`)
+  if (item.height) lines.push(`整体高度，原样讲：「${item.height}」。`)
+  if (item.ship) lines.push(`发货，原样讲：「${item.ship}」。`)
+  if (!lines.length) return "外观、尺寸、整体高度和发货还没定，这四样不要编。"
+  return `主播定死的事实，数字和说法不要改：\n${lines.join("\n")}`
+}
+
 function scriptUser(source) {
   return [
     `类目：${source.category}`,
     `商品名：${source.name}`,
     source.brief ? `商品基本信息，每一行都会原样出现在卡片上。讲到同一件事时，用这一行里的说法和数字，不要改成另一个尺寸：\n${source.brief}` : "还没有基本信息，按类目和商品名来写。",
+    specLines(source.specs),
     source.inserts ? `穿插语，数字不要改。价格不要每段都说：\n${source.inserts}` : "",
-    `讲解方式是「${scriptStyle(source.style).name}」。${scriptStyle(source.style).lead}`,
+    `第一段把「${source.name}」请上来。${productOpen()}`,
+    "后面每一段先用一句口头把这件事提起来，再讲内容。不要念小标题。",
+    `要讲的顺序只给你看，不要在话里报幕：${source.topics.map((item) => item.k).join("、")}。`,
+    source.topics.length === 1 ? "只围绕这一方面，写成一套能直接讲的话。" : "每段对上一个方面，串成一套完整讲解。",
     "段的长短要交叉。短的一段三十到五十字，长的一段一百到两百字，轮着来。",
     spokenTail(),
   ].filter(Boolean).join("\n")
@@ -776,10 +928,11 @@ function freeInstruction(category, inserts) {
     "JSON 形状：{\"script\":[{\"k\":\"\",\"t\":\"\"}]}",
     "连着写 4 到 6 段，一段接一段放进 script。不要只写一段。",
     variedSpeech(),
-    "对着镜头里的这一盆讲。先让人看见它，再顺着自己的话往下说。不要套固定清单，不要每段换一个条目标题。",
+    "第一段先把这盆请上来，再顺着自己的话往下说。不要套固定清单，不要每段换一个条目标题。",
+    productOpen(),
     "k 是两到四个字。t 对着一个人讲。短的一段就是一两句，长的一段可以分成两三小句接着说。",
-    "上一段讲完，下一段先接住刚才那几个字。承接不要用「因此」「此外」「接下来」「那么」。",
-    "起句可以用「你看」「你放心」「还有人问」「所以说」「我跟你讲」「这个你别担心」「你想一下」。不要用「首先」「另外」。不是问句就不要加「呢」。",
+    "上一段讲完，下一段先接住刚才那几个字。请上台的那一句可以用「接下来」。后面段和段的承接不要用「因此」「此外」「接下来」「那么」。",
+    "直接讲这件事。不要用「你放心」「我跟你讲」「你别担心」「你想一下」，也不要说「还有人问」。不要用「首先」「另外」。不是问句就不要加「呢」。",
     spokenTone(),
     `类目是「${category}」。只能留在这个类目里。这是一盆盆栽，按这盆植物来讲。`,
     "下面给了这盆的事实。尺寸、温度、浇水、光照这些按原意讲，数字不要改。没给的数字不要编成精确规格。",
@@ -834,8 +987,9 @@ async function writeLiveFree(input) {
 function estimateLiveScript(input) {
   if (input && input.free) return estimateLiveFree(input)
   const source = styledSource(input)
-  const system = scriptInstruction(source.category, source.inserts, source.style)
-  return estimateText(system, scriptUser(source), 1400)
+  const system = scriptInstruction(source.category, source.inserts, source.topics)
+  const tokens = source.topics.length === 1 ? 900 : Math.min(3200, 420 * source.topics.length)
+  return estimateText(system, scriptUser(source), tokens)
 }
 
 function estimateLiveBanner() {
@@ -850,9 +1004,16 @@ function parseCopy(raw) {
   if (start >= 0 && end > start) body = body.slice(start, end + 1)
   let data
   try { data = JSON.parse(body) } catch { throw new Error("稿子没有写好。可以再试一次。") }
-  const intro = sanitizeIntro(data && data.intro)
+  let intro = sanitizeIntro(data && data.intro)
   const script = sanitizeScript(data && data.script).map((block) => ({ ...block, t: polishSpeech(block.t) })).filter((block) => block.t)
-  if (!intro.length || !script.length) throw new Error("稿子没有写好。可以再试一次。")
+  if (!script.length) throw new Error("稿子没有写好。可以再试一次。")
+  if (!intro.length) {
+    intro = script.filter((block) => block.k && block.k !== "引出").slice(0, 6).map((block) => ({
+      q: clip(block.k, 12),
+      a: clip(String(block.t || "").split(/[。！？]/)[0], 40),
+    })).filter((item) => item.q && item.a)
+  }
+  if (!intro.length) intro = [{ q: "这盆", a: clip(script[0].t, 40) }]
   return { title: clip(data && data.title, 24), intro, script }
 }
 
@@ -1075,6 +1236,225 @@ function parseReply(raw) {
   return { text: body.slice(0, 200) }
 }
 
+const INTERACT_ANGLES = [
+  "刚进来的朋友，先点个关注",
+  "小黄车里就能下单",
+  "家里养绿植，很有性价比",
+  "新来的朋友别划走",
+  "想要的去小黄车拍",
+  "点个关注，上新还能看见",
+]
+
+function interactSource(input) {
+  const angles = INTERACT_ANGLES
+  const picked = angles.includes(input && input.angle) ? input.angle : angles[Math.floor(Math.random() * angles.length)]
+  return {
+    angle: picked,
+    name: clip(input && input.name, 24),
+    category: clip(input && input.category, 16) || "绿植",
+  }
+}
+
+function interactInstruction() {
+  return [
+    "你在绿植直播间里，替主播往公屏上丢一句互动。只输出这一句，不要解释，不要加引号。",
+    "这一句是说给刚进直播间的人听的。用主播嘴里的话，短，十二到三十六个字。",
+    "围绕绿植。把人留住，引到点关注，或者去小黄车下单。一次只带一件事。",
+    "意思按下面指定的那一句来，换一种说法，不要原句照搬。",
+    "不要报价格，不要编数字，不要说还剩多少分钟，也不要说快下播。不要说「今天」。",
+    "不要说「你放心」「我跟你讲」「你别担心」「你想一下」。不要写「还有人问」。不要写「呀」。不是问句就不要加「呢」。",
+    "不要说「来，大伙往这看」。不要写成文章，不要用「首先」「另外」。",
+  ].join("\n")
+}
+
+function interactUser(source) {
+  return [
+    `类目：${source.category}`,
+    source.name ? `眼前这盆可以顺口带一下，不要展开讲：${source.name}` : "不用点名具体哪一盆。",
+    `这一句只围绕这个意思：${source.angle}`,
+    "写成主播公屏上的一句话。",
+  ].filter(Boolean).join("\n")
+}
+
+function estimateLiveInteract(input) {
+  const source = interactSource(input)
+  return estimateText(interactInstruction(), interactUser(source), 80)
+}
+
+function parseInteract(raw) {
+  let body = String(raw || "").trim().replace(/^```(?:\w+)?\s*/i, "").replace(/```$/, "").trim()
+  body = polishSpeech(body).replace(/^["“]|["”]$/g, "").replace(/\s+/g, " ").trim()
+  if (body.length < 4) throw new Error("这一句没有写好。可以再试一次。")
+  return { text: body.slice(0, 60) }
+}
+
+async function writeLiveInteract(input) {
+  const source = interactSource(input)
+  const content = await askCopy({
+    name: "直播互动",
+    system: interactInstruction(),
+    user: interactUser(source),
+    maxTokens: 120,
+    fallbackYuan: estimateLiveInteract(input).yuan,
+    detail: "直播互动写好了",
+    sentKind: "直播互动",
+  })
+  return parseInteract(content)
+}
+
+function viewerName(raw) {
+  const name = String(raw || "").replace(/\s+/g, " ").trim().replace(/[：:]$/, "")
+  const bare = name.replace(/^(问询|求补货|求讲解|粉丝)\s+/, "").trim()
+  return bare || name
+}
+
+function qaComments(input) {
+  const rows = Array.isArray(input && input.comments) ? input.comments : []
+  const kept = []
+  for (const item of rows) {
+    const name = viewerName(clip(item && item.name, 40))
+    const line = clip(item && item.text, 200)
+    if (!line || !name || name.indexOf("主播") === 0) continue
+    if (!/[\u3400-\u9fff]/.test(name)) continue
+    kept.push({ name, text: line })
+    if (kept.length >= 8) break
+  }
+  return kept
+}
+
+function qaHeardRows(input) {
+  const rows = Array.isArray(input && input.heard) ? input.heard : []
+  const kept = []
+  for (const item of rows) {
+    const name = viewerName(clip(item && item.name, 40))
+    const line = clip(item && item.text, 200)
+    if (!line || !name || name.indexOf("主播") === 0) continue
+    kept.push({ name, text: line })
+    if (kept.length >= 16) break
+  }
+  return kept
+}
+
+function qaSource(input) {
+  const source = copySource(input)
+  const comments = qaComments(input)
+  if (!comments.length) throw new Error("回复框里还没有别人的话。")
+  return {
+    ...source,
+    now: text(input && input.now, 240),
+    script: text(input && input.script, 800),
+    comments,
+    heard: qaHeardRows(input),
+  }
+}
+
+function qaInstruction(greet) {
+  const naming = greet
+    ? "这一轮先叫出要答的那个人的昵称，用给到的字，不要改，然后再回答。几个人里点到谁就叫谁，不用把每个人的名字都点一遍。不要把「问询」「求补货」「求讲解」「粉丝」念进去。叫了名字就直接答，不要说「有人问」。"
+    : "这一轮不要叫任何人的名字，也不要提昵称。直接把问题答出来。不要说「有人问」「还有人问」「很多人问」。"
+  return [
+    "你在绿植直播间里，替主播口头回答观众刚发来的话。只输出 JSON，不要解释。",
+    "要答的时候，JSON 形状：{\"script\":[{\"k\":\"问答\",\"t\":\"\"}]}。都是已经答过的同一类时，只回 {\"skip\":true}。",
+    "同一个人问的是同一类事，哪怕换了说法，也算同一类。这一类已经答过，就不要再答。",
+    "这一轮里同一个人有好几条，但其实是同一类，只当成一条。不要逐条再答一遍。",
+    "如果这一轮剩下的都是已经答过的同一类，只回 {\"skip\":true}，不要写回答。还有没答过的另一类，就只答那一类。",
+    "只写 1 段，大约四十到一百二十个字。对着镜头说完这一段就停。",
+    "观众原话在下面。挑能对着眼前这棵树回答的，合成一段。对不上这棵树的跳过，不要硬答，也不要编。",
+    "答案落在这棵树上。用给到的资料和刚讲过的话。不要把这棵重新请上台，不要说切换到下一款，不要说「接下来」，不要说「今天」。",
+    "不要说「来，大伙往这看」。可以说「大伙往这看」。",
+    "不要说「你放心」「我跟你讲」「你别担心」「你想一下」。不要写「还有人问」「有人问」「很多人问」。直接把答案说出来。",
+    "不要写「呀」。不是问句就不要加「呢」。不要用「首先」「另外」。不要写成文章。",
+    "没有给到的价格、尺寸、数量不要编。资料里有的数字可以照着说。",
+    "不要报倒计时，不要说还剩多少分钟，也不要说快下播。",
+    spokenTone(),
+    naming,
+  ].join("\n")
+}
+
+function qaUser(source) {
+  const heard = source.comments.map((item) => `${item.name}：${item.text}`).join("\n")
+  const earlier = (source.heard || []).map((item) => `${item.name}：${item.text}`).join("\n")
+  return [
+    `类目：${source.category}`,
+    `眼前这棵：${source.name}`,
+    source.brief ? `这棵的资料：\n${source.brief}` : "",
+    source.now ? `正在讲的这句：\n${source.now}` : "",
+    source.script ? `刚讲过的：\n${source.script}` : "",
+    earlier ? `这个人已经答过的：\n${earlier}` : "",
+    `观众刚发来的，冒号前是这个人的昵称：\n${heard}`,
+    "先判断是不是同一类。同一类就不要再答。还有新的一类，再写那一句。",
+    source.greet
+      ? "要答的话只回 1 段。先点一下要答的人的名字，再把问题答了。不用每个人都点到。"
+      : "要答的话只回 1 段。不要点名，直接把问题答了。",
+    spokenTail(),
+  ].filter(Boolean).join("\n")
+}
+
+function estimateLiveQa(input) {
+  const source = qaSource(input)
+  source.greet = false
+  return estimateText(qaInstruction(false), qaUser(source), 220)
+}
+
+function qaSkipValue(value) {
+  if (value === true || value === 1) return true
+  if (typeof value !== "string") return false
+  const text = value.trim().toLowerCase()
+  return text === "true" || text === "yes" || text === "1" || text === "skip"
+}
+
+function qaJsonObject(body) {
+  const start = body.indexOf("{")
+  const end = body.lastIndexOf("}")
+  if (start < 0 || end <= start) return null
+  try {
+    const data = JSON.parse(body.slice(start, end + 1))
+    if (!data || typeof data !== "object" || Array.isArray(data)) return null
+    return data
+  } catch {
+    return null
+  }
+}
+
+function qaSpokenLine(value) {
+  const line = polishSpeech(String(value || "")).replace(/\s+/g, " ").trim()
+  const spoken = (line.match(/[\u3400-\u9fff]/g) || []).length
+  if (spoken < 4) return ""
+  return line.slice(0, 180)
+}
+
+function parseQa(raw) {
+  const body = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim()
+  const data = qaJsonObject(body)
+  if (data) {
+    if (qaSkipValue(data.skip)) return { skip: true }
+    const blocks = Array.isArray(data.script) ? data.script : []
+    const block = blocks.find((item) => item && (item.t || item.text))
+    const line = qaSpokenLine(block && (block.t || block.text) || data.text || "")
+    if (!line) return { skip: true }
+    return { text: line, skip: false }
+  }
+  if (/skip\s*[:=]\s*true/i.test(body) || /["']skip["']\s*:\s*true/i.test(body)) return { skip: true }
+  const line = qaSpokenLine(body)
+  if (!line) return { skip: true }
+  return { text: line, skip: false }
+}
+
+async function writeLiveQa(input) {
+  const source = qaSource(input)
+  source.greet = Math.random() < 0.5
+  const content = await askCopy({
+    name: "直播问答",
+    system: qaInstruction(source.greet),
+    user: qaUser(source),
+    maxTokens: 400,
+    fallbackYuan: estimateText(qaInstruction(source.greet), qaUser(source), 220).yuan,
+    detail: "直播问答写好了",
+    sentKind: "直播问答",
+  })
+  return parseQa(content)
+}
+
 async function writeLiveReply(input) {
   const source = replySource(input)
   const content = await askCopy({
@@ -1092,7 +1472,7 @@ async function writeLiveReply(input) {
 async function writeLiveScript(input) {
   if (input && input.free) return writeLiveFree(input)
   const source = styledSource(input)
-  const system = scriptInstruction(source.category, source.inserts, source.style)
+  const system = scriptInstruction(source.category, source.inserts, source.topics)
   const user = scriptUser(source)
   const content = await askCopy({
     name: "直播讲解",
@@ -1141,7 +1521,7 @@ function variedSpeech() {
   ].join("")
 }
 
-function continueInstruction(category, inserts) {
+function continueInstruction(category, inserts, topics) {
   const bans = activeAvoid()
   const lines = [
     "你在直播中途接着往下讲。只输出 JSON，不要解释。",
@@ -1149,17 +1529,23 @@ function continueInstruction(category, inserts) {
     ...forbidLines(),
     "每次连着写出 2 到 3 段，一段接一段放进 script。不能只回一段。这一次加起来大约一百五到两百八十字，不要写到四百字。",
     variedSpeech(),
+    Array.isArray(topics) && topics.length ? "不要滑到没选过的方面。这一轮只讲下面点名的几项。" : "",
     bans.length
-      ? "如果前面没说完的是被规避的内容，就丢掉，改讲别的。没被规避的，可以顺着讲完。"
-      : "如果前面还没收住，就顺着没说完的意思写。如果已经在收尾，就换几个前面没展开的角度接着讲，不要把收尾再讲一遍。",
-    "新写的每一段都不能和前面任何一段明显重复。不能出现一模一样的句子，也不要只改两三个字。",
+      ? "如果前面没说完的是被规避的内容，就丢掉，改讲选过的其他方面。没被规避的，可以顺着讲完。"
+      : (Array.isArray(topics) && topics.length
+        ? `只围绕这些方面反复讲：${topics.map((item) => item.name).join("、")}。不要另起没选过的方面。这些点前面讲过也要再讲，换一句话说。`
+        : "如果前面还没收住，就顺着没说完的意思写。如果已经在收尾，就换几个前面没展开的角度接着讲，不要把收尾再讲一遍。"),
+    "新写的每一段都不能和前面任何一段一样。不能整段照抄，也不要只改两三个字。同一个意思可以再说，句子必须换掉。",
     "k 是两到四个字。t 对着一个人讲。短的一段就是一两句，长的一段可以分成两三小句接着说。",
     "上一段讲完，下一段先接住刚才那几个字，再顺着往下溜。承接不要用「因此」「此外」「接下来」「那么」。",
-    "起句可以用「你看」「你放心」「还有人问」「所以说」「我跟你讲」「这个你别担心」「你想一下」。不要用「首先」「另外」。不是问句就不要加「呢」。",
+    "直接讲这件事。不要用「你放心」「我跟你讲」「你别担心」「你想一下」，也不要说「还有人问」。不要用「首先」「另外」。不是问句就不要加「呢」。",
     spokenTone(),
     `类目是「${category}」。只能留在这个类目里。`,
+    Array.isArray(topics) && topics.length
+      ? "每一段先用一句口头把这件事提起来，再讲内容。不要念方面的名字，引出的说法换一换。这一轮优先讲刚讲完的几段里没出现的方面。都出现过了，就从这些方面里再挑着讲，换种说法。尺寸、高度、发货和已经给定的数字按原话，不要换一个数。"
+      : "",
     "没有给到的具体数字不要编。穿插语里写了的价格和说法按原意讲，没写的价格不要编。",
-    "这里说的尾声，只是前面这段话讲完了。不要在口播里报倒计时，也不要说还剩多少分钟。只有下面明确写了快要下播，才在开头带一句。",
+    "这里说的尾声，只是前面这段话讲完了。不要在口播里报倒计时，不要说还剩多少分钟，也不要说快要下播。",
     bans.length >= 2
       ? (activeSteer()
         ? "规避继续生效。调控里要讲的，碰到规避的就跳过，改讲没被规避的事。"
@@ -1171,7 +1557,7 @@ function continueInstruction(category, inserts) {
       ? "穿插语里没有被规避的事实可以讲，数字不要改。被规避的整段跳过，不要换说法再讲。"
       : "穿插语是要讲到的事实，数字和范围不能改。不是每一段都要讲全。不要把穿插语单独写成一段，也不要把原句贴在段尾。顺着正在讲的话，用口头带出来。价格不要每一段都说。这几段里最多一段带到价格，其他段不要报价格，也不要复述刚才的价钱。其他穿插语散在这几段里。讲到相关的地方就带一句，不要每段都重复，也不要攒成清单。")
   }
-  return lines.join("\n")
+  return lines.filter(Boolean).join("\n")
 }
 
 function continueSource(input) {
@@ -1179,12 +1565,12 @@ function continueSource(input) {
   const script = sanitizeScript(input && input.script)
   if (!script.length) throw new Error("还没有讲解。")
   const minutes = Math.max(1, Math.min(12 * 60, Math.round(Number(input && input.minutes) || 1)))
-  return { ...source, script, minutes, facts: plantLines(input), free: input && input.free === true }
+  source.specs = sanitizeSpecs(input && input.specs)
+  const picked = topicsById(input && input.topics)
+  const topics = (picked.length ? picked : topicsFromScript(script)).map((item) => ({ ...item, cover: topicCover(item, source.specs) }))
+  return { ...source, script, minutes, facts: plantLines(input), free: input && input.free === true, topics }
 }
 
-function toldClosing() {
-  return Number(global.__pianxiClosingTold) || 0
-}
 let steeredHeard = []
 
 function activeSteer() {
@@ -1245,7 +1631,7 @@ function steerInstruction(category, inserts, note) {
     allusionSteer(note)
       ? "这一次第一段的引导要用「接下来」。引导说完之后，后面的承接仍然不要用「因此」「此外」「接下来」「那么」。"
       : "上一段讲完，下一段先接住刚才那几个字，再顺着往下溜。承接不要用「因此」「此外」「接下来」「那么」。",
-    "起句可以用「你看」「你放心」「还有人问」「所以说」「我跟你讲」「这个你别担心」「你想一下」。不要用「首先」「另外」。不是问句就不要加「呢」。",
+    "直接讲这件事。不要用「你放心」「我跟你讲」「你别担心」「你想一下」，也不要说「还有人问」。不要用「首先」「另外」。不是问句就不要加「呢」。",
     spokenTone(),
     `类目是「${category}」。只能留在这个类目里。`,
     "没有给到的具体数字不要编。穿插语里写了的价格和说法按原意讲，没写的价格不要编。",
@@ -1293,7 +1679,7 @@ function steerUser(source, note) {
   ].filter(Boolean).join("\n")
 }
 
-function continueUser(source, tell) {
+function continueUser(source) {
   const all = source.script
   const tail = all.slice(-8)
   const head = all.slice(0, Math.max(0, all.length - 8)).slice(-40)
@@ -1305,9 +1691,7 @@ function continueUser(source, tell) {
   const freeClosing = short
     ? "时间不多了，这一次连着写 2 段。一短一长，短的大约三四十个字，长的一百多个字。加起来不要超过两百字。顺着往下说。按这盆盆栽自由发挥，不要念条目。不要和上面任何一句一样。"
     : "按这盆盆栽自由发挥。这一次连着写出 2 到 3 段，都放进 script。不要只写一段。短的大约三四十个字，长的一百多个字，交叉着来。这一次加起来大约一百五到两百八十字，不要写到四百字。顺着刚才的话往下说。价格只放在其中一段。不要和上面任何一句一样。"
-  const left = tell
-    ? `这场大约还剩 ${source.minutes} 分钟就要下播了。只在开头自然带一句，比如「我们还有${source.minutes}分钟可能就要下播了」。分钟数用这个，不要改。这句只说一次，后面不要再报时间。`
-    : "不要提还剩多少分钟，不要报倒计时，也不要说快要下播。"
+  const left = "不要提还剩多少分钟，不要报倒计时，也不要说快要下播。"
   const closing = bans.length >= 2
     ? "规避继续生效。这一次改讲没被规避的事，不要换个说法把规避的内容再讲一遍。"
     : (steer
@@ -1316,17 +1700,26 @@ function continueUser(source, tell) {
       : "这一次连着写出 2 到 3 段，都放进 script。不要只写一段。短的大约三四十个字，长的一百多个字，交叉着来。这一次加起来大约一百五到两百八十字，不要写到四百字。顺着往下说。每一段都按调控要求往下讲，不要转回没有要求时的话题。价格只放在其中一段，其他段不要带价格。不要和上面任何一句一样。")
     : (source.free
       ? freeClosing
+      : (source.topics && source.topics.length
+      ? `只围绕已经选好的这些方面再讲：${source.topics.map((item) => item.name).join("、")}。不要另起新方面。意思可以再说一遍，句子不能和上面一样，不能整段照抄。`
       : (short
       ? "时间不多了，这一次连着写 2 段，都放进 script。一短一长，短的大约三四十个字，长的一百多个字。加起来不要超过两百字。顺着往下说。不要和上面任何一句一样。"
-      : "这一次连着写出 2 到 3 段，都放进 script。不要只写一段。短的大约三四十个字，长的一百多个字，交叉着来。这一次加起来大约一百五到两百八十字，不要写到四百字。顺着刚才的话往下说，不要每段都换成一个新题目。价格只放在其中一段，其他段不要带价格。不要和上面任何一句一样。")))
+      : "这一次连着写出 2 到 3 段，都放进 script。不要只写一段。短的大约三四十个字，长的一百多个字，交叉着来。这一次加起来大约一百五到两百八十字，不要写到四百字。顺着刚才的话往下说，不要每段都换成一个新题目。价格只放在其中一段，其他段不要带价格。不要和上面任何一句一样。"))))
   return [
     `类目：${source.category}`,
     `商品名：${source.name}`,
     source.brief ? `已有描述：${source.brief}` : "",
+    source.topics && source.topics.length ? `只讲这些方面：${source.topics.map((item) => `${item.name}（k 必须写成「${item.k}」）`).join("、")}。` : "",
+    source.topics && source.topics.length ? `这一轮正好写 ${roundTopics(source.topics, source.script).length} 段，顺序不能换：\n${roundTopics(source.topics, source.script).map((item, index) => `${index + 1}. k 必须是「${item.k}」。k 不要写进嘴里，用一句口头把这件事提起来，再换种说法讲。${item.cover}`).join("\n")}\n写成别的 k、别的方面，这段就作废。刚讲完的内容如果已经离开这些方面，不要顺着往下写。` : "",
+    specLines(source.specs),
     source.free && source.facts ? `这盆盆栽的事实，数字不要改：\n${source.facts}` : "",
     source.inserts ? `穿插语，数字不要改。价格不要每段都说：\n${source.inserts}` : "",
     left,
-    heard ? `前面已经讲过，这些意思不要再讲一遍：\n${heard}` : "",
+    heard
+      ? (source.topics && source.topics.length
+        ? `这些句子已经说过。同样的事可以再讲，不要照抄这些句子：\n${heard}`
+        : `前面已经讲过，这些意思不要再讲一遍：\n${heard}`)
+      : "",
     `刚讲完的这几段：\n${recent}`,
     bans.length >= 2 ? `这些不要再讲。基本信息里有也跳过：\n${bans}` : "",
     steer ? `调控要求，后面的讲解都按这个来讲：\n${steer}` : "",
@@ -1335,14 +1728,46 @@ function continueUser(source, tell) {
   ].filter(Boolean).join("\n")
 }
 
+function insertInstruction(category) {
+  return [
+    "你在直播中途插播一段。只输出 JSON，不要解释。",
+    "JSON 形状：{\"script\":[{\"k\":\"插播\",\"t\":\"\"}]}",
+    "主播贴来一段意思。按这个大概意思，写成一段对着镜头说的话。不要照抄原句。",
+    "只写 1 段，大约四十到一百个字。不要写成两段，也不要分点。",
+    "这是插在正在讲的内容中间。不要把产品重新请上来，不要说切换到下一款，不要说「接下来」，不要说「今天」。",
+    "说完这一段就停。不要预告下一段，也不要收成结束语。",
+    "这段插播不负责介绍眼前这款，单品和轮播都用同一套意思。不要改成讲这款的长相、养护或价格。",
+    spokenTone(),
+    `类目是「${category}」。不要扯到别的商品，也不要把贴来的意思改成这款的讲解。`,
+    "没有给到的具体数字不要编。原文里已经写了的数字可以照着说。",
+    "不要报倒计时，不要说还剩多少分钟，也不要说快要下播。",
+  ].join("\n")
+}
+
+function insertUser(source, gist) {
+  return [
+    `类目：${source.category}`,
+    `商品名：${source.name}`,
+    "眼前在播哪一款都没关系。下面这段是给整场用的，不要写成这款的介绍。",
+    `按这个大概意思说一段：\n${gist}`,
+    "只回 1 段。不要照抄，用嘴上的话说出来。",
+    spokenTail(),
+  ].filter(Boolean).join("\n")
+}
+
 function estimateLiveContinue(input) {
+  if (input && input.insert === true) {
+    const source = continueSource(input)
+    const gist = text(input && input.steer, 2000)
+    return estimateText(insertInstruction(source.category), insertUser(source, gist), 220)
+  }
   const steer = text(input && input.steer, 2000)
   if (steer.length >= 2) {
     const source = continueSource(input)
     return estimateText(steerInstruction(source.category, source.inserts, steer), steerUser(source, steer), 500)
   }
   const source = continueSource(input)
-  return estimateText(continueInstruction(source.category, source.inserts), continueUser(source, false), source.minutes <= 5 ? 280 : 500)
+  return estimateText(continueInstruction(source.category, source.inserts, source.topics), continueUser(source), source.minutes <= 5 ? 280 : 500)
 }
 
 async function writeLiveSteer(input) {
@@ -1371,14 +1796,19 @@ async function writeLiveSteer(input) {
   return written
 }
 
-function parseContinue(raw, previous) {
+function parseContinue(raw, previous, topics) {
   let body = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim()
   const start = body.indexOf("{")
   const end = body.lastIndexOf("}")
   if (start >= 0 && end > start) body = body.slice(start, end + 1)
   let data
   try { data = JSON.parse(body) } catch { throw new Error("后面没有接上。可以再试一次。") }
-  const script = sanitizeScript(data && data.script).map((block) => ({ ...block, t: polishSpeech(block.t) })).filter((block) => block.t).slice(0, 6)
+  const allowed = Array.isArray(topics) ? topics : []
+  const script = sanitizeScript(data && data.script).map((block) => {
+    const topic = allowed.length ? topicOfKey(block.k) : null
+    if (allowed.length && (!topic || !allowed.some((item) => item.id === topic.id))) return null
+    return { k: topic ? topic.k : block.k, t: polishSpeech(block.t) }
+  }).filter((block) => block && block.t).slice(0, 6)
   const kept = []
   const seen = previous.map((block) => block.t)
   for (const block of script) {
@@ -1386,11 +1816,31 @@ function parseContinue(raw, previous) {
     kept.push(block)
     seen.push(block.t)
   }
-  if (!kept.length) throw new Error("续写和前面太像。这一轮先不接。")
+  if (!kept.length) throw new Error(allowed.length ? "续写跑到没选过的方面去了。这一轮先不接。" : "续写和前面太像。这一轮先不接。")
   return { script: kept }
 }
 
+async function writeLiveInsert(input) {
+  const source = continueSource(input)
+  const gist = text(input && input.steer, 2000)
+  if (gist.length < 2) throw new Error("先贴上要插的话。")
+  const content = await askCopy({
+    name: "直播插播",
+    system: insertInstruction(source.category),
+    user: insertUser(source, gist),
+    maxTokens: 800,
+    fallbackYuan: estimateLiveContinue({ ...input, insert: true, steer: gist }).yuan,
+    detail: "插播写好了",
+    sentKind: "直播插播",
+  })
+  const written = parseContinue(content, [])
+  written.script = written.script.slice(0, 1)
+  if (written.script[0]) written.script[0].k = "插播"
+  return written
+}
+
 async function writeLiveContinue(input) {
+  if (input && input.insert === true) return writeLiveInsert(input)
   if (input && input.clearAvoid === true) {
     global.__pianxiAvoid = ""
     return { script: [], avoid: "" }
@@ -1403,19 +1853,16 @@ async function writeLiveContinue(input) {
   }
   if (text(input && input.steer, 2000).length >= 2) return writeLiveSteer(input)
   const source = continueSource(input)
-  if (source.minutes > toldClosing() + 15) global.__pianxiClosingTold = 0
-  const tell = source.minutes <= 30 && !toldClosing()
-  if (tell) global.__pianxiClosingTold = source.minutes
   const content = await askCopy({
     name: "直播续写",
-    system: continueInstruction(source.category, source.inserts),
-    user: continueUser(source, tell),
+    system: continueInstruction(source.category, source.inserts, source.topics),
+    user: continueUser(source),
     maxTokens: 2048,
     fallbackYuan: estimateLiveContinue(source).yuan,
     detail: "直播讲解续上了",
     sentKind: "直播续写",
   })
-  const written = parseContinue(content, source.script)
+  const written = parseContinue(content, source.script, source.topics)
   written.script = written.script.slice(0, source.minutes <= 5 ? 2 : 3)
   return written
 }
@@ -1446,6 +1893,7 @@ module.exports = {
   liveOpen,
   liveCreate,
   liveSave,
+  liveReorder,
   liveRemove,
   liveSetVideo,
   liveAddBanners,
@@ -1458,6 +1906,10 @@ module.exports = {
   writeLiveContinue,
   estimateLiveReply,
   writeLiveReply,
+  estimateLiveInteract,
+  writeLiveInteract,
+  estimateLiveQa,
+  writeLiveQa,
   estimateLivePhrases,
   writeLivePhrases,
   estimateLiveBanner,

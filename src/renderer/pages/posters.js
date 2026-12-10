@@ -1222,6 +1222,26 @@ function paintSealOption(videoOnly) {
   wrap.hidden = !box.checked
 }
 
+function readPosterCount(id, limit) {
+  const node = document.querySelector(id)
+  const raw = node ? String(node.value || "").trim() : ""
+  if (!raw) return null
+  const count = Math.floor(Number(raw))
+  if (!Number.isFinite(count)) return null
+  return Math.max(0, Math.min(limit, count))
+}
+
+function chosenBatch() {
+  const mains = readPosterCount("#poster-main-count", 5)
+  const details = readPosterCount("#poster-detail-count", 12)
+  if (mains == null && details == null) return { mains: 5, details: 12, custom: false }
+  return {
+    mains: mains == null ? 0 : mains,
+    details: details == null ? 0 : details,
+    custom: true,
+  }
+}
+
 function paintConfirm() {
   if (!board) return
   const box = document.querySelector("#poster-with-video")
@@ -1236,6 +1256,8 @@ function paintConfirm() {
   const label = box.parentElement && box.parentElement.querySelector("span")
   if (label) label.textContent = ready ? "只生成口播视频" : "同时生成口播视频"
   if (qualityBox) qualityBox.hidden = videoOnly
+  const counts = document.querySelector("#poster-counts")
+  if (counts) counts.hidden = videoOnly
   paintSealOption(videoOnly)
   paintQualityChoices()
   paintLocks()
@@ -1270,10 +1292,13 @@ function paintConfirm() {
       ? `会先生成「${sealName}」防盗卡，再随机摆进主图和详情图的桌面或植物旁。`
       : "勾了防盗卡后，先写上卡片名称。")
     : ""
-  const details = "详情图做 12 张。详情图都会带花体字，产品名只随机写在一两张上；人物也只随机配在几张里，比如观赏或浇水。最后一张是多场景摆放合集。"
-  const lead = replacing
+  const batch = chosenBatch()
+  const details = batch.details
+    ? `详情图做 ${batch.details} 张。详情图都会带花体字，产品名只随机写在一两张上；人物也只随机配在几张里，比如观赏或浇水。${batch.details >= 12 ? "最后一张是多场景摆放合集。" : ""}`
+    : "这次不生成详情图。"
+  const lead = !batch.custom && replacing
     ? "已有的图不重做，只补缺的主图和详情图。"
-    : "生成 5 张主图。"
+    : (batch.mains ? `生成 ${batch.mains} 张主图。` : "这次不生成主图。")
   confirmCopy.textContent = `${lead}${details}按 ${quality} 出图。单张图按 ${units} 盆排版。${photo}${read}${seal}${video}${replace}确认后才会调用。`
 }
 
@@ -1285,6 +1310,10 @@ function openConfirm() {
   if (sealField) sealField.value = (board && board.seal && board.seal.name) || ""
   confirmQuality = posterQuality((board && board.quality) || "2K")
   confirmUnits = posterUnits((board && board.units) || 2)
+  const mainCount = document.querySelector("#poster-main-count")
+  const detailCount = document.querySelector("#poster-detail-count")
+  if (mainCount) mainCount.value = ""
+  if (detailCount) detailCount.value = ""
   paintConfirm()
   confirmLayer.hidden = false
   if (typeof mountIcons === "function") mountIcons(confirmLayer)
@@ -1845,6 +1874,13 @@ unitsChoices?.addEventListener("click", (event) => {
   confirmUnits = posterUnits(button.dataset.units)
   paintConfirm()
 })
+for (const field of [document.querySelector("#poster-main-count"), document.querySelector("#poster-detail-count")]) {
+  if (!field) continue
+  field.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") event.preventDefault()
+  })
+  field.addEventListener("input", () => paintConfirm())
+}
 async function runGenerate(options) {
   if (busy) return
   const withVideo = Boolean(options && options.video)
@@ -1919,9 +1955,15 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
       return
     }
   }
+  const batch = chosenBatch()
+  if (!videoOnly && batch.custom && batch.mains + batch.details < 1) {
+    showToast("至少填一张主图或详情图。两边都不填，就按原来的 5 张主图和 12 张详情图。")
+    document.querySelector("#poster-main-count")?.focus()
+    return
+  }
   confirmLayer.hidden = true
   const hasReady = Boolean((board.mains || []).length || (board.details || []).length)
-  await runGenerate({
+  const payload = {
     video: withVideo,
     quality: videoOnly ? undefined : selectedQuality(),
     units: videoOnly ? undefined : selectedUnits(),
@@ -1931,7 +1973,12 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
     videoRefs,
     lock: videoOnly ? undefined : lock,
     seal: withSeal ? { on: true, name: sealName } : undefined,
-  })
+  }
+  if (!videoOnly && batch.custom) {
+    payload.mainCount = batch.mains
+    payload.detailCount = batch.details
+  }
+  await runGenerate(payload)
 })
 
 document.querySelector("#poster-lock-product-crop")?.addEventListener("click", () => {

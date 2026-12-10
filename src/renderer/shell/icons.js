@@ -12,11 +12,14 @@ const PIANXI_ICONS = {
   settings: `<path d="M4 21v-7"/><path d="M4 10V3"/><path class="icon-knob icon-knob-a" d="M2 14h4"/><path d="M12 21v-9"/><path d="M12 8V3"/><path class="icon-knob icon-knob-b" d="M10 8h4"/><path d="M20 21v-5"/><path d="M20 12V3"/><path class="icon-knob icon-knob-c" d="M18 16h4"/>`,
   plus: `<path d="M5 12h14"/><path d="M12 5v14"/>`,
   eye: `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`,
+  "eye-off": `<path d="M3 3l18 18"/><path d="M10.6 6.1A11 11 0 0 1 12 5.8c6.5 0 10 6.2 10 6.2a18 18 0 0 1-3.2 3.8"/><path d="M6.7 6.7C4.2 8.3 2.6 10.6 2 12c0 0 3.5 6.2 10 6.2 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>`,
   pencil: `<path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4z"/><path d="m14.8 5.7 3.5 3.5"/>`,
   link: `<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>`,
   play: `<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>`,
   pause: `<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>`,
   stop: `<circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1"/>`,
+  shuffle: `<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/>`,
+  order: `<circle cx="5" cy="6" r="1.2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1.2" fill="currentColor" stroke="none"/><path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h7"/>`,
   file: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>`,
   nodes: `<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.5 13.5 7 4"/><path d="m8.5 10.5 7-4"/>`,
   film: `<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/>`,
@@ -24,14 +27,17 @@ const PIANXI_ICONS = {
   fit: `<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>`,
   close: `<path d="M18 6 6 18"/><path d="M6 6l12 12"/>`,
   save: `<path d="M5 3h12l4 4v14H3V3z"/><path d="M7 3v6h10V3M7 21v-8h10v8"/>`,
+  check: `<path d="M5 12.5 9.2 17 19 7"/>`,
+  game: `<rect x="2" y="8" width="20" height="10" rx="5"/><path d="M8 11v4M6 13h4"/><circle cx="16" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="18.2" cy="14.2" r=".9" fill="currentColor" stroke="none"/>`,
   refresh: `<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/>`,
   undo: `<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>`,
   trash: `<path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/>`,
   image: `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>`,
-  spark: `<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>`,
+  star: `<path fill="currentColor" stroke="none" d="M12 2.6 14.7 8.8 21.4 9.5 16.4 14.1 17.8 20.7 12 17.4 6.2 20.7 7.6 14.1 2.6 9.5 9.3 8.8z"/>`,
   upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>`,
   user: `<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
   lock: `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>`,
+  fingerprint: `<path d="M12 10.6v2.8c0 2.2.7 3.8 2 5.2"/><path d="M9.1 10.2a2.9 2.9 0 0 1 5.8.5c0 2-.5 3.5-1.4 4.8"/><path d="M7.1 9.2a5 5 0 0 1 9.8 1.4c0 1.6-.3 3-.8 4.2"/><path d="M5.1 8.4a7.2 7.2 0 0 1 13.8 2.6c0 2.4-.5 4.4-1.4 6.1"/><path d="M8.4 18.8c-.9-1.3-1.4-2.8-1.4-4.6"/>`,
   key: `<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>`,
   folder: `<path d="M2 9.2h20V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9.2z"/><path class="icon-sheet" d="M6.5 13.2h11M6.5 16h8"/><path class="icon-flap" d="M2 9.2V6.2a2 2 0 0 1 2-2h3.1a2 2 0 0 1 1.6.8l1.3 1.7a2 2 0 0 0 1.6.8H20a2 2 0 0 1 2 2"/>`,
   clock: `<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>`,
@@ -46,6 +52,7 @@ const PIANXI_ICONS = {
   moon: `<path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z"/>`,
   exit: `<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>`,
   mic: `<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>`,
+  flame: `<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>`,
   chat: `<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9l-4 3v-3H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/>`,
   "kind-ugc": `<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M12 18h.01"/><path d="M12 8.2c.6-1.2 2.5-1.3 2.5.4 0 1.4-2.5 2.8-2.5 2.8s-2.5-1.4-2.5-2.8c0-1.7 1.9-1.6 2.5-.4z"/>`,
   "kind-sell": `<path d="M6.5 8h11l-1 12h-9l-1-12z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>`,
@@ -67,7 +74,10 @@ function iconSvg(name) {
 
 function decorateIcon(node) {
   if (!node || !node.dataset || !node.dataset.icon || node.querySelector(".icon")) return
-  node.insertAdjacentHTML("afterbegin", iconSvg(node.dataset.icon))
+  const html = iconSvg(node.dataset.icon)
+  if (!html) return
+  if (node.dataset.iconEnd === "1") node.insertAdjacentHTML("beforeend", html)
+  else node.insertAdjacentHTML("afterbegin", html)
   node.classList.add("with-icon")
 }
 

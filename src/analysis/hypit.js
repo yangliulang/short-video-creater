@@ -13,8 +13,64 @@ function uvCacheDir() {
   return path.join(os.homedir(), ".cache", "uv")
 }
 
-function defaultHypitPath() {
-  return path.join(os.homedir(), ".nvm/versions/node/v22.22.1/bin/hypit")
+function isPackagedApp() {
+  try {
+    const electron = require("electron")
+    return !!(electron && electron.app && electron.app.isPackaged)
+  } catch {
+    return false
+  }
+}
+
+function packagedLaunch() {
+  const root = path.join(process.resourcesPath || "", "vendor")
+  const node = path.join(root, "node", "node")
+  const script = path.join(root, "hypit", "bin", "hypit.mjs")
+  const uv = path.join(root, "bin", "uv")
+  if (!fs.existsSync(node) || !fs.existsSync(script)) return null
+  return {
+    node,
+    script,
+    uv: fs.existsSync(uv) ? uv : "",
+    extraBins: [path.join(root, "bin"), path.dirname(node)],
+  }
+}
+
+function devHypitBins() {
+  const found = []
+  const pinned = path.join(os.homedir(), ".nvm/versions/node/v22.22.1/bin/hypit")
+  if (fs.existsSync(pinned)) found.push(pinned)
+  const versions = path.join(os.homedir(), ".nvm/versions/node")
+  if (fs.existsSync(versions)) {
+    for (const version of fs.readdirSync(versions)) {
+      const bin = path.join(versions, version, "bin", "hypit")
+      if (fs.existsSync(bin)) found.push(bin)
+    }
+  }
+  return [...new Set(found)]
+}
+
+function devLaunch() {
+  const bins = devHypitBins().sort()
+  for (const bin of bins.reverse()) {
+    const node = path.join(path.dirname(bin), "node")
+    if (!fs.existsSync(node)) continue
+    let script = bin
+    try { script = fs.realpathSync(bin) } catch { /* 用原来的路径 */ }
+    return { node, script, uv: "", extraBins: [path.dirname(bin), path.dirname(node)] }
+  }
+  return null
+}
+
+function resolveHypitLaunch() {
+  if (isPackagedApp()) {
+    const bundled = packagedLaunch()
+    if (!bundled) throw new Error("找不到分析组件。重新安装应用后再试。")
+    return bundled
+  }
+  const dev = devLaunch()
+  if (!dev) throw new Error("找不到分析组件。重新安装应用后再试。")
+  return dev
 }
 
 function installUvShim() {
@@ -26,14 +82,17 @@ function installUvShim() {
   return dir
 }
 
-function run(bin, args, { cwd } = {}) {
+function run(args, { cwd } = {}) {
+  const launch = resolveHypitLaunch()
   const shimDir = installUvShim()
+  const pathDirs = [shimDir, ...(launch.extraBins || []), "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH || ""].filter(Boolean)
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, {
+    const child = spawn(launch.node, [launch.script, ...args], {
       cwd,
       env: {
         ...process.env,
-        PATH: [shimDir, path.dirname(bin), "/opt/homebrew/bin", "/usr/local/bin", process.env.PATH || ""].filter(Boolean).join(":"),
+        PATH: pathDirs.join(":"),
+        PIANXI_UV: launch.uv || process.env.PIANXI_UV || "",
         UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || "300",
         UV_CACHE_DIR: uvCacheDir(),
         HF_ENDPOINT: process.env.HF_ENDPOINT || "https://hf-mirror.com",
@@ -50,7 +109,7 @@ function run(bin, args, { cwd } = {}) {
     })
     child.on("error", (error) => {
       if (error.code === "ENOENT") {
-        reject(new Error(`找不到 Hypit：${bin}`))
+        reject(new Error("找不到分析组件。重新安装应用后再试。"))
         return
       }
       reject(error)
@@ -71,7 +130,7 @@ function toChinese(message) {
   if (/address already in use|EADDRINUSE/i.test(text)) return "本地转写的端口被占用了。等一会儿再试。"
   if (/timed out|timeout/i.test(text)) return "这一步等太久了。再试一次。"
   if (/ENOTFOUND|ECONN|EAI_AGAIN|network|fetch failed/i.test(text)) return "网络没有连上。检查后再试。"
-  if (/找不到 Hypit|没有返回可解析|退出码/.test(text)) return text
+  if (/找不到分析组件|找不到 Hypit|没有返回可解析|退出码/.test(text)) return text
   if (/[\u4e00-\u9fff]/.test(text)) return text.replace(/\s*[（(][^）)]*[A-Za-z]{3,}[^）)]*[）)]/g, "")
   return "分析没有完成。可以换一条链接，或把已经下好的视频拖进来。"
 }
@@ -164,7 +223,7 @@ function ensurePunkt(onStatus) {
   })
 }
 
-async function ensureEngine(bin, engineRoot, onStatus) {
+async function ensureEngine(engineRoot, onStatus) {
   fs.mkdirSync(engineRoot, { recursive: true })
   const pkg = path.join(engineRoot, "package.json")
   if (!fs.existsSync(pkg)) {
@@ -186,7 +245,7 @@ async function ensureEngine(bin, engineRoot, onStatus) {
   const fetchReady = path.join(engineRoot, ".fetch-ready")
   if (!fs.existsSync(fetchReady)) {
     onStatus("准备下载器…")
-    await run(bin, ["download", "prepare"], { cwd: engineRoot, onStatus })
+    await run(["download", "prepare"], { cwd: engineRoot, onStatus })
     fs.writeFileSync(fetchReady, new Date().toISOString())
   }
 
@@ -194,7 +253,7 @@ async function ensureEngine(bin, engineRoot, onStatus) {
   if (!fs.existsSync(whisperReady)) {
     await ensurePunkt(onStatus)
     onStatus("准备本地转写。第一次会下载模型，可能要等一会儿。")
-    await run(bin, ["programs", "up", "--endpoint", "whisperx.local", "--project", engineRoot], {
+    await run(["programs", "up", "--endpoint", "whisperx.local", "--project", engineRoot], {
       cwd: engineRoot,
       onStatus,
     })
@@ -294,7 +353,7 @@ function linesFromTranscript(data) {
   return linesFromWords(words)
 }
 
-async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey, onStatus, confirmSpend }) {
+async function analyze({ engineRoot, jobsRoot, url, filePath, name, arkKey, onStatus, confirmSpend }) {
   const emit = onStatus || (() => {})
   const say = (event) => {
     if (typeof event !== "string") {
@@ -303,8 +362,8 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
     }
     emit({ id: "prepare", label: "准备", ratio: null, detail: event })
   }
-  if (!bin || !fs.existsSync(bin)) throw new Error(`找不到 Hypit：${bin || "未设置"}`)
-  await ensureEngine(bin, engineRoot, say)
+  resolveHypitLaunch()
+  await ensureEngine(engineRoot, say)
 
   const id = new Date().toISOString().replace(/[:.]/g, "-")
   const jobDir = path.join(jobsRoot, id)
@@ -323,7 +382,7 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
     } else {
       say({ id: "download", label: "下载视频", ratio: null })
       try {
-        await run(bin, ["download", url, "--to", source, "--json"], { cwd: engineRoot, onStatus: say })
+        await run(["download", url, "--to", source, "--json"], { cwd: engineRoot, onStatus: say })
       } catch (error) {
         const message = String(error.message || "")
         if (!/拒绝了下载|fresh cookies|403|forbidden/i.test(message)) {
@@ -341,10 +400,10 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
   if (!source || !fs.existsSync(source)) throw new Error("没有找到视频文件")
 
   say({ id: "probe", label: "读取画面", ratio: null })
-  const probe = parseJson((await run(bin, ["media", "probe", source, "--json"], { cwd: engineRoot })).stdout)
+  const probe = parseJson((await run(["media", "probe", source, "--json"], { cwd: engineRoot })).stdout)
 
   say({ id: "boundaries", label: "查找变化", ratio: null })
-  const boundaries = parseJson((await run(bin, ["media", "boundaries", source, "--json"], { cwd: engineRoot })).stdout)
+  const boundaries = parseJson((await run(["media", "boundaries", source, "--json"], { cwd: engineRoot })).stdout)
 
   const every = everyFor(probe.duration || 8)
   const frameDir = path.join(jobDir, "frames")
@@ -362,7 +421,7 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
   })
   let frames
   try {
-    frames = parseJson((await run(bin, ["media", "frames", source, "--every", String(every), "--to", frameDir, "--json"], {
+    frames = parseJson((await run(["media", "frames", source, "--every", String(every), "--to", frameDir, "--json"], {
       cwd: engineRoot,
     })).stdout)
   } finally {
@@ -380,7 +439,7 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
   say({ id: "transcript", label: "转写口播", ratio: null })
   const transcriptPath = path.join(jobDir, "transcript.json")
   try {
-    await run(bin, [
+    await run([
       "transcribe", source,
       "--to", transcriptPath,
       "--language", "zh",
@@ -465,4 +524,4 @@ async function analyze({ bin, engineRoot, jobsRoot, url, filePath, name, arkKey,
   return record
 }
 
-module.exports = { analyze, defaultHypitPath, linesFromTranscript }
+module.exports = { analyze, linesFromTranscript, resolveHypitLaunch }

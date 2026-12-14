@@ -1,7 +1,6 @@
 const fs = require("fs")
 const path = require("path")
 const { app } = require("electron")
-const { defaultHypitPath } = require("../analysis/hypit")
 
 function settingsFile() {
   return path.join(app.getPath("userData"), "settings.json")
@@ -24,11 +23,10 @@ function resolveLibraryRoot(value) {
 }
 
 function readSettings() {
-  const fallback = { hypitPath: defaultHypitPath(), arkKey: "", libraryPath: "", speechKey: "", speechCloneKey: "", speechSpeaker: "" }
+  const fallback = { arkKey: "", libraryPath: "", speechKey: "", speechCloneKey: "", speechSpeaker: "" }
   try {
     const saved = JSON.parse(fs.readFileSync(settingsFile(), "utf8"))
     return {
-      hypitPath: saved.hypitPath || fallback.hypitPath,
       arkKey: saved.arkKey || "",
       libraryPath: normalizeLibraryPath(saved.libraryPath),
       speechKey: String(saved.speechKey || "").trim(),
@@ -55,9 +53,6 @@ function writeSettings(next) {
   const arkKey = Object.prototype.hasOwnProperty.call(incoming, "arkKey")
     ? String(incoming.arkKey || "").trim()
     : String(current.arkKey || "").trim()
-  const hypitPath = Object.prototype.hasOwnProperty.call(incoming, "hypitPath")
-    ? String(incoming.hypitPath || "").trim()
-    : String(current.hypitPath || "").trim()
   const libraryPath = Object.prototype.hasOwnProperty.call(incoming, "libraryPath")
     ? normalizeLibraryPath(incoming.libraryPath)
     : normalizeLibraryPath(current.libraryPath)
@@ -71,7 +66,6 @@ function writeSettings(next) {
     ? String(incoming.speechSpeaker || "").trim()
     : String(current.speechSpeaker || "").trim()
   if (!arkKey) throw new Error("先填上方舟 API Key。")
-  if (!hypitPath) throw new Error("先填上 Hypit 路径。")
   if (speechSpeaker && !/^[\w-]{2,80}$/.test(speechSpeaker)) {
     throw new Error("音色 ID 只能是字母、数字、下划线或横线。")
   }
@@ -84,7 +78,7 @@ function writeSettings(next) {
       throw new Error("这个保存地址没法用，换一个文件夹。")
     }
   }
-  const saved = { hypitPath, arkKey, libraryPath, speechKey, speechCloneKey, speechSpeaker }
+  const saved = { arkKey, libraryPath, speechKey, speechCloneKey, speechSpeaker }
   fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
   fs.writeFileSync(settingsFile(), JSON.stringify(saved, null, 2), { mode: 0o600 })
   return presentSettings()

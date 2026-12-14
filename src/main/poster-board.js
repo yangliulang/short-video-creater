@@ -25,7 +25,458 @@ function posterQuality(value) {
 
 function posterUnits(value) {
   const n = Math.round(Number(value) || 0)
-  return n >= 1 && n <= 4 ? n : 2
+  if (n < 1) return 1
+  return Math.min(n, 12)
+}
+
+const PLANT_LETTER = "画面上一定要有花体字。不要密密麻麻，不要水印和乱码。"
+const PLANT_TITLE = "用花体字当主标题，字要少、要好看。"
+const PLANT_SELL = "根据上面的产品特征，用花体字自由排布一两句卖点、材质、用法或场景文案，版式可以活泼一点。"
+const PLANT_COVER = "用有设计感的花体字做标题，描述这件商品。字要少、要好看，像海报标题。"
+
+const POSTER_TRADES = [
+  {
+    id: "plant",
+    label: "绿植花卉",
+    noun: "盆",
+    styles: [
+      {
+        id: "lush",
+        label: "枝繁叶茂",
+        line: "叶子更密更蓬松，长势饱满，盆面干净，光线提亮。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "",
+        polishBare: "",
+        person: "",
+        placeNote: "",
+        speech: "",
+        film: "",
+      },
+      {
+        id: "fresh",
+        label: "清新窗边",
+        line: "窗边自然光，叶子健康舒展，不刻意堆密，盆面干净。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "以这张参考图为本：品种、叶形和颜色必须还能认出是同一盆，不要换成别的植物。不要为了显得茂盛去改品种，也不要额外堆很多新叶子。整体提亮，光线像窗边的自然光，通透、干净。去掉黄叶、灰尘、水渍和盆面脏渍，叶子舒展、健康，疏密接近原片。场景偏清爽的窗台、浅色桌面或浅色墙，不要车间，不要重色影棚。",
+        polishBare: "画面干净、提亮。按产品名称画一盆健康的绿植，叶子舒展清楚，不要发黄，盆面干净。用窗边自然光，不要画成工业品，也不要把叶子刻意堆得很密。",
+        person: "这张必须带上相关人物。人物在窗边或桌旁看这盆植物，或轻轻整理叶片，神情自然。不要挡住植株，不要浇得满手泥，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余场景用窗边、浅色桌面或干净墙面的自然光。叶子健康舒展即可，不要刻意堆密，也不要画成车间。",
+        speech: "这是绿植。用轻松的口气讲它摆在窗边或桌上的感觉，叶子点到即可。不要把它说成机器或日用品，也不要说成特别茂密的另一株。",
+        film: "人拿着这盆绿植对着镜头介绍。背景是窗边或浅色桌面的自然光。叶子健康、清楚，不要修成特别茂密的另一株，也不要换成别的植物。",
+      },
+      {
+        id: "wood",
+        label: "森系原木",
+        line: "原木桌面，一点苔藓或枯枝，光线柔，叶子健康但不刻意堆密。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "以这张参考图为本：品种、叶形和颜色必须还能认出是同一盆，不要换成别的植物。不要为了显得茂盛去改品种，也不要额外堆很多新叶子。放在原木桌面、木托或浅色木架上，可以有一点苔藓、枯枝或小石子做陪衬，但不要抢植物。光线柔和，像室内的自然光，去掉黄叶、灰尘和盆面脏渍。不要车间，不要冷白影棚。",
+        polishBare: "按产品名称画一盆健康的绿植，放在原木桌面上，可以有一点苔藓或枯枝。叶子舒展清楚，不要发黄，不要刻意堆得很密。不要画成工业品。",
+        person: "这张必须带上相关人物。人物在原木桌旁看这盆植物，或轻轻整理叶片，神情自然。不要挡住植株，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用原木桌面、木托或浅色木架，光线柔和。叶子健康即可，不要刻意堆密，也不要画成车间。",
+        speech: "这是绿植。用轻松的口气讲它摆在木桌上的感觉。不要把它说成机器或日用品，也不要说成特别茂密的另一株。",
+        film: "人拿着这盆绿植对着镜头介绍。背景是原木桌面，光线柔和。叶子健康、清楚，不要修成特别茂密的另一株。",
+      },
+      {
+        id: "white",
+        label: "极简白棚",
+        line: "纯白或浅灰棚拍，植株完整，阴影很轻，不改品种。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "以这张参考图为本：品种、叶形和颜色必须还能认出是同一盆，不要换成别的植物，也不要为了茂盛去加很多叶子。纯白或很浅的灰背景，植株完整、居中，阴影很轻。去掉黄叶、灰尘、水渍和盆面脏渍。不要家居杂物，不要车间，不要重色背景。",
+        polishBare: "按产品名称画一盆绿植的白底棚拍。植株完整居中，阴影很轻，叶子健康清楚。不要堆场景，不要画成工业品。",
+        person: "这张不要为了摆拍加人。如果必须有参照，只用一双手在旁边比大小，不要挡住植株。",
+        placeNote: "这套是极简白棚。尽量保持纯白或很浅的背景，不要家居杂物，不要车间。叶子按原片来，不要刻意堆密。",
+        speech: "这是绿植白底款。直接讲这盆植物本身。不要编成另一个品种，也不要说成机器。",
+        film: "浅白背景里介绍这盆绿植。植株完整，阴影很轻，不要换成别的植物，不要家居杂物抢戏。",
+      },
+      {
+        id: "yard",
+        label: "庭院日光",
+        line: "庭院或阳台的白天光，砖石或木地板，植株仍是主角。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "以这张参考图为本：品种、叶形和颜色必须还能认出是同一盆，不要换成别的植物，也不要额外堆很多新叶子。放在庭院、阳台或台阶上，砖石、木地板或浅色地砖，白天的自然光，背景可以有一点绿但要虚、不要抢这盆。去掉黄叶和脏渍。不要车间，不要纯黑背景。",
+        polishBare: "按产品名称画一盆绿植，放在白天的庭院或阳台上。植株清楚，光线是日光。不要画成工业品，也不要把叶子堆得不像原品种。",
+        person: "这张必须带上相关人物。人物在庭院或阳台上看这盆植物，或蹲下来照料，神情自然。不要挡住植株，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用庭院、阳台或台阶的白天光。不要车间，叶子不要刻意堆密。",
+        speech: "这是绿植。讲它放在阳台或院子里的感觉。不要说成机器，也不要说成特别茂密的另一株。",
+        film: "人在阳台或庭院里拿着这盆绿植介绍。白天的自然光，植株清楚，不要换成别的植物。",
+      },
+      {
+        id: "lamp",
+        label: "暖灯夜色",
+        line: "室内暖灯，背景略暗，叶子清楚，像晚上摆在家里。",
+        lettering: PLANT_LETTER,
+        titleLine: PLANT_TITLE,
+        sellLine: PLANT_SELL,
+        coverLine: PLANT_COVER,
+        polishPhoto: "以这张参考图为本：品种、叶形和颜色必须还能认出是同一盆，不要换成别的植物，也不要额外堆很多新叶子。放在晚上的室内，暖色台灯或壁灯，背景略暗但植株和盆要清楚。去掉黄叶和脏渍。不要日光车间，不要冷白影棚，不要把夜晚画成中午。",
+        polishBare: "按产品名称画一盆绿植，放在晚上的室内暖灯下。叶子清楚，背景略暗。不要画成工业品，也不要刻意堆密。",
+        person: "这张必须带上相关人物。人物在暖灯旁看这盆植物，神情放松。不要挡住植株，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用室内暖灯、背景略暗。不要画成白天的院子，也不要画成车间。",
+        speech: "这是绿植。讲它晚上摆在家里、暖灯旁边的感觉。不要说成机器，也不要说成特别茂密的另一株。",
+        film: "人在室内暖灯前拿着这盆绿植介绍。背景略暗，植株清楚，不要换成别的植物。",
+      },
+    ],
+  },
+  {
+    id: "industry",
+    label: "工业品",
+    noun: "件",
+    styles: [
+      {
+        id: "precision",
+        label: "精密棚拍",
+        line: "浅灰棚拍，结构清楚，金属和涂层质感真实，边缘利落。",
+        lettering: "画面上用少而清楚的标题字，字形硬朗。不要花体得像花卉海报，不要水印和乱码。",
+        titleLine: "用硬朗的标题字当主标题，字要少、要清楚。",
+        sellLine: "不要写产品名称。用硬朗的标题字写一两句能确定的结构、材质或用法，不确定的型号不要写上。",
+        coverLine: "用硬朗的标题字做标题，字少、清楚，像工业目录而不是花卉海报。",
+        polishPhoto: "以这张参考图为本：结构、接口、材质和颜色必须还能认出是同一件，不要换成别的型号。浅灰或浅色棚拍，产品居中、完整。金属、塑料和涂层的质感要真实，高光干净，边缘清楚。去掉油污、指纹、灰尘和无关杂物；产品本身的喷砂、拉丝或刻字如果原片就有，就保留。不要画叶子、花盆、花草和家居软装。",
+        polishBare: "按产品名称画这件工业品。浅灰棚拍，结构完整，边缘清楚，材质真实。不要画成绿植、食物或日用品。",
+        person: "这张必须带上相关人物，只用一双戴薄手套的手在展示或操作，好让人看清用法。不要挡住主体，不要摆成生活摆拍，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余按工业棚拍来：浅灰背景或干净工作台，突出结构和接口。不要画叶子、花盆、浇水和家里的软装。",
+        speech: "这是工业品。讲结构、材质和怎么用，口气干脆。不要说成绿植，不要说「这盆」，不要编型号和认证。",
+        film: "人在浅色棚拍或干净工作台前介绍这件工业品。结构清楚，不要换成别的型号，不要出现花草和家居软装。",
+      },
+      {
+        id: "workshop",
+        label: "车间实拍",
+        line: "干净的车间或工作台，顶灯清楚，产品仍是主角。",
+        lettering: "画面上用少而清楚的标题字，字形硬朗。不要花体得像花卉海报，不要水印和乱码。",
+        titleLine: "用硬朗的标题字当主标题，字要少、要清楚。",
+        sellLine: "不要写产品名称。用硬朗的标题字写一两句能确定的用途或安装方式，不确定的参数不要写上。",
+        coverLine: "用硬朗的标题字做标题，字少、清楚。",
+        polishPhoto: "以这张参考图为本：结构和颜色不要换。环境可以是干净的车间、工作台或设备旁，真实但不要脏乱，不要油污满地。光线用车间顶灯加一点补光，清楚，不要影楼柔光。产品仍是画面中心。不要画客厅、花草和花盆。",
+        polishBare: "按产品名称画这件工业品。可以放在干净的工作台或车间一角，光线清楚，环境真实但不脏。不要画成绿植。",
+        person: "这张必须带上相关人物。可以是工人或一双戴手套的手在旁边对位、操作或展示。不要挡住主体，不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余场景用干净的车间、工作台或设备旁。不要画客厅、窗边绿植、浇水和花盆。",
+        speech: "这是在车间或工位上用的工业品。讲它装在哪、怎么用，口气像现场介绍。不要说成盆栽，不要编参数。",
+        film: "人在干净的车间或工作台前拿着这件工业品介绍。环境真实但不脏，产品始终清楚，不要出现花草。",
+      },
+      {
+        id: "catalog",
+        label: "白底目录",
+        line: "纯白背景，产品完整，阴影很轻，像目录页。",
+        lettering: "画面上用少而清楚的标题字。不要花体，不要水印和乱码。",
+        titleLine: "用清楚的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句能确定的特点，不确定的参数不要写死。",
+        coverLine: "用清楚的标题字做标题，字少，像产品目录。",
+        polishPhoto: "以这张参考图为本：结构、接口和颜色不要换。纯白背景，正面或略带角度，产品完整、居中，阴影很轻。不要场景，不要人物，不要花草。去掉灰尘和油污。",
+        polishBare: "按产品名称画白底目录图。产品完整居中，阴影很轻。不要场景，不要人物，不要画成绿植。",
+        person: "这张即使需要参照，也只允许一双不起眼的手做大小对比，优先不加人。不要挡住产品。",
+        placeNote: "这套是白底目录。尽量保持纯白或很浅的背景，不要家居场景，不要绿植，不要花盆。",
+        speech: "这是工业目录款。直接讲能看清的结构和用途。不要编参数，不要说成盆栽。",
+        film: "浅色或白底背景里介绍这件工业品。产品完整，不要生活场景，不要花草。",
+      },
+    ],
+  },
+  {
+    id: "home",
+    label: "家居日用",
+    noun: "件",
+    styles: [
+      {
+        id: "living",
+        label: "居家场景",
+        line: "自然光，桌面或柜面，产品在被使用，色调温暖。",
+        lettering: "画面上用少而清楚的标题字，可以有一点生活气。不要密密麻麻，不要水印和乱码。",
+        titleLine: "用清楚的标题字当主标题，字要少、要好看。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句用法或摆放，不确定的尺寸不要编。",
+        coverLine: "用有一点生活气的标题字做标题，字少、清楚。",
+        polishPhoto: "以这张参考图为本：款式和颜色不要换。放进真实的居家环境，自然光，桌面、柜面或地面，色调温，背景略虚。产品在被使用，但仍是画面中心。去掉灰尘和杂乱。不要画成车间，也不要把日用品画成一盆植物。",
+        polishBare: "按产品名称画这件家居用品。放在自然光的桌面或柜面上，干净、色调温，产品完整。不要画成绿植或工业零件。",
+        person: "这张必须带上相关人物。人物在家里自然地使用它，表情放松。不要挡住产品，也不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用家里的桌面、柜面或地面，自然光。不要画车间，也不要把它画成一盆植物。",
+        speech: "这是家居日用。讲它放在哪、怎么用，口气像在家里聊天。不要说成绿植或机器，不要编尺寸。",
+        film: "人在家里的桌面或柜前拿着这件用品介绍。自然光，产品清楚，不要换成别的商品。",
+      },
+      {
+        id: "plain",
+        label: "白底干净",
+        line: "白底，阴影轻，产品完整，适合做主图。",
+        lettering: "画面上用少而清楚的标题字。不要密密麻麻，不要水印和乱码。",
+        titleLine: "用清楚的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句用法，不确定的内容不要写上。",
+        coverLine: "用清楚的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本：款式和颜色不要换。纯白背景，产品完整居中，阴影很轻，边缘清楚。去掉污渍。不要场景和人物抢戏，不要画成绿植。",
+        polishBare: "按产品名称画白底商品图。产品完整，阴影很轻。不要画成绿植或工业零件。",
+        person: "这张不要为了摆拍加人。如果必须有参照，只用一双手，不要挡主体。",
+        placeNote: "优先白底或很浅的背景。不要车间，不要绿植，不要花盆。",
+        speech: "这是家居白底款。直接讲用途。不要编场景故事，不要说成盆栽。",
+        film: "干净的浅色背景里介绍这件用品。产品完整，不要花草。",
+      },
+    ],
+  },
+  {
+    id: "beauty",
+    label: "美妆个护",
+    noun: "件",
+    styles: [
+      {
+        id: "studio",
+        label: "质感棚拍",
+        line: "柔和渐变，瓶身高光干净，不写疗效。",
+        lettering: "画面上用精致、少而清楚的标题字。不要密密麻麻，不要水印和乱码，不要写成药品说明。",
+        titleLine: "用精致的标题字当主标题，字要少。不要写成药品名。",
+        sellLine: "不要写产品名称。用精致的标题字写一两句质地或用法，不要写疗效和认证。",
+        coverLine: "用精致的标题字做标题，字少。不要写成药品海报。",
+        polishPhoto: "以这张参考图为本：瓶型、膏体或质地、颜色不要换。柔和的浅色或低饱和渐变背景，高光干净，质感清楚。水珠或膏体只在参考图里有的时候才画。不要写成药品，不要画绿植和车间。",
+        polishBare: "按产品名称画这件美妆或个护产品。柔和棚拍，包装完整，高光干净。不要编疗效，不要画成药品或绿植。",
+        person: "这张必须带上相关人物。可以有手拿着产品靠近镜头，皮肤自然。不要挡住包装上的字，不要画成医疗场景。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用柔和棚拍。不要写成药品，不要画绿植和车间。",
+        speech: "这是美妆或个护。讲质地和怎么用。不要编疗效、认证和医疗效果。",
+        film: "柔和棚拍里，人拿着这件美妆产品介绍。包装清楚，不要医疗背景，不要花草抢戏。",
+      },
+      {
+        id: "vanity",
+        label: "梳妆台",
+        line: "大理石或木梳妆台，镜子虚化，产品是主体。",
+        lettering: "画面上用精致、少而清楚的标题字。不要密密麻麻，不要水印和乱码，不要写成药品说明。",
+        titleLine: "用精致的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用精致的标题字写一两句使用场景，不要写疗效。",
+        coverLine: "用精致的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本：包装不要换。放在大理石或浅木梳妆台上，镜子和杂物可以虚化在后面。自然光或柔光，产品是主体。不要脏乱，不要医疗器械，不要绿植抢戏。",
+        polishBare: "按产品名称画这件美妆产品，放在干净的梳妆台上，产品清楚。不要编疗效。",
+        person: "这张必须带上相关人物。人物在梳妆台前使用它，镜子可以入画。不要挡住产品，不要抢戏。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用梳妆台、镜前或干净台面。不要画车间和绿植，不要写成药品。",
+        speech: "这是放在梳妆台上的美妆或个护。讲使用时的感觉。不要编疗效和认证。",
+        film: "人在梳妆台前拿着产品介绍。背景干净，产品清楚，不要医疗场景。",
+      },
+    ],
+  },
+  {
+    id: "food",
+    label: "食品饮品",
+    noun: "件",
+    styles: [
+      {
+        id: "appetite",
+        label: "食欲特写",
+        line: "食物质地清楚，热食可有一点蒸汽，不要塑料假感。",
+        lettering: "画面上用少而清楚的标题字，可以有一点食欲感。不要密密麻麻，不要水印和乱码，不要写营养承诺。",
+        titleLine: "用清楚的标题字当主标题，字要少。不要写营养功效。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句口味或吃法，不要写营养承诺。",
+        coverLine: "用清楚的标题字做标题，字少。不要写功效。",
+        polishPhoto: "以这张参考图为本：食物或包装的样子不要换。突出质地，热食可以有一点蒸汽，冷食要新鲜，酱汁和切面要真实。光线暖一点，背景干净。不要塑料假感，不要画绿植和车间，不要编营养承诺。",
+        polishBare: "按产品名称画这件食品或饮品。质地真实，光线暖，背景干净。不要编营养功效，不要画成绿植。",
+        person: "这张必须带上相关人物。可以有手在夹、倒或端，让人看清怎么吃。不要挡住食物主体。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余突出食物或包装本身。不要画成绿植或工业零件，不要编营养承诺。",
+        speech: "这是食品或饮品。讲口味和怎么吃。不要编营养疗效和认证。",
+        film: "人在干净的餐台前介绍这件食品。质地清楚，不要夸张特效，不要花草抢戏。",
+      },
+      {
+        id: "table",
+        label: "餐桌场景",
+        line: "简洁餐具，食物在餐桌中央，像日常吃饭。",
+        lettering: "画面上用少而清楚的标题字。不要密密麻麻，不要水印和乱码，不要写营养承诺。",
+        titleLine: "用清楚的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句适合什么时候吃，不要写功效。",
+        coverLine: "用清楚的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本。放在简洁的餐桌上，餐具少而干净，食物或包装在画面中央。自然光，像日常吃饭，不要宴席堆满，不要绿植抢戏。",
+        polishBare: "按产品名称画这件食品，放在简洁餐桌上，食物清楚。不要编营养功效。",
+        person: "这张必须带上相关人物。人物坐在桌边准备吃或正在倒，表情自然。不要挡食物。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用餐桌。不要车间，不要把它画成盆栽。",
+        speech: "这是餐桌上的食品或饮品。讲它适合什么时候吃。不要编功效。",
+        film: "人在餐桌前介绍这件食品。餐具简单，产品清楚。",
+      },
+    ],
+  },
+  {
+    id: "digital",
+    label: "数码家电",
+    noun: "件",
+    styles: [
+      {
+        id: "glow",
+        label: "科技光感",
+        line: "冷色或深色背景，轮廓光，屏幕和接口清楚，不要乱码。",
+        lettering: "画面上用少而清楚的标题字，字形利落。不要密密麻麻，不要水印和乱码。屏幕上也不要乱码。",
+        titleLine: "用利落的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用利落的标题字写一两句用途，不确定的参数不要编。",
+        coverLine: "用利落的标题字做标题，字少、清楚。",
+        polishPhoto: "以这张参考图为本：机身、接口和颜色不要换。冷色或深色背景，轮廓光干净，反射真实。屏幕上如果要有内容，用简单图形，不要乱码和假界面。不要画绿植和油污车间。",
+        polishBare: "按产品名称画这件数码或家电。轮廓清楚，冷色光。屏幕不要乱码，不要画成绿植。",
+        person: "这张必须带上相关人物。可以有手在点按或拿起，看清怎么用。不要挡屏幕和接口。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用干净的科技光。屏幕不要乱码。不要画绿植和花盆。",
+        speech: "这是数码或家电。讲它用来做什么。不要编参数和认证，不要说成盆栽。",
+        film: "人在干净的深色或冷色背景前介绍这件产品。机身完整，屏幕不要乱码，不要花草。",
+      },
+      {
+        id: "desk",
+        label: "桌面使用",
+        line: "整洁书桌，手在使用，产品完整。",
+        lettering: "画面上用少而清楚的标题字。不要密密麻麻，不要水印和乱码。屏幕上也不要乱码。",
+        titleLine: "用清楚的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用清楚的标题字写一两句日常用法，不要编参数。",
+        coverLine: "用清楚的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本。放在整洁的书桌上，键盘、杯子可以做陪衬但不要抢戏。自然光或台灯。产品完整，能认出是同一件。屏幕不要乱码。不要画绿植和车间油污。",
+        polishBare: "按产品名称画这件数码产品，放在整洁书桌上，产品完整。屏幕不要乱码。",
+        person: "这张必须带上相关人物。人物坐在书桌前使用它，上半身即可。不要挡产品。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余用整洁书桌。不要车间油污，不要绿植，屏幕不要乱码。",
+        speech: "这是桌上用的数码或家电。讲日常怎么用。不要编参数。",
+        film: "人在书桌前拿着或使用这件产品介绍。桌面整洁，产品清楚，屏幕不要乱码。",
+      },
+    ],
+  },
+  {
+    id: "fashion",
+    label: "服饰鞋包",
+    noun: "件",
+    styles: [
+      {
+        id: "still",
+        label: "质感静物",
+        line: "面料纹理清楚，褶皱自然，中性背景，阴影柔和。",
+        lettering: "画面上用少而有设计感的标题字。不要密密麻麻，不要水印和乱码。",
+        titleLine: "用有设计感的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用标题字写一两句材质或版型，不要编不存在的尺码表。",
+        coverLine: "用有设计感的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本：版型、颜色和材质不要换。中性背景，柔和阴影，面料或皮质纹理清楚，褶皱自然，不要僵硬。不要画成绿植或机器。",
+        polishBare: "按产品名称画这件服饰、鞋或包。纹理清楚，中性背景，褶皱自然。不要画成绿植。",
+        person: "这张以静物为主。如果要手，只用来展示面料或皮质，不要挡版型。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余突出面料和版型，中性背景。不要画绿植和车间。",
+        speech: "这是服饰、鞋或包。讲材质和版型。不要编没有给出的尺码。",
+        film: "人拿着这件服饰或包介绍。中性背景，面料清楚，不要换款。",
+      },
+      {
+        id: "wear",
+        label: "穿搭上身",
+        line: "人物穿着或拿着，产品仍是焦点，不要换款。",
+        lettering: "画面上用少而有设计感的标题字。不要密密麻麻，不要水印和乱码。",
+        titleLine: "用有设计感的标题字当主标题，字要少。",
+        sellLine: "不要写产品名称。用标题字写一两句上身效果，不要编尺码表。",
+        coverLine: "用有设计感的标题字做标题，字少。",
+        polishPhoto: "以这张参考图为本：款式和颜色不要换。人物穿着或拎着它，产品仍是焦点，版型要看清。背景用干净的室内墙、街道或棚拍，不要杂乱。不要画成绿植。",
+        polishBare: "按产品名称画这件服饰被穿着或拿着的样子。款式清楚，背景干净。不要换款。",
+        person: "这张必须带上相关人物。人物穿着或展示这件单品，姿态自然，产品仍是焦点，不要换款，不要抢成纯人像。",
+        placeNote: "这张如果要求保持白底或不要场景，就不要加场景。其余可以让人物穿着或拿着，款式必须和参考一致。不要画绿植和工业车间。",
+        speech: "这是穿搭。讲上身效果和材质。不要编没有给出的尺码。",
+        film: "人穿着或拿着这件单品对着镜头介绍。款式完整，不要换款，不要花草抢戏。",
+      },
+    ],
+  },
+]
+
+function posterStyle(tradeId, lookId) {
+  const trade = POSTER_TRADES.find((item) => item.id === tradeId) || POSTER_TRADES[0]
+  const style = trade.styles.find((item) => item.id === lookId) || trade.styles[0]
+  return { trade, style }
+}
+
+function clipNote(value, limit) {
+  return String(value || "").trim().slice(0, limit)
+}
+
+function customLookStyle(trade, lookNote) {
+  const family = trade.styles[0]
+  const label = lookNote
+  return {
+    id: "",
+    label,
+    line: label,
+    lettering: family.lettering,
+    titleLine: family.titleLine,
+    sellLine: family.sellLine,
+    coverLine: family.coverLine,
+    polishPhoto: `以这张参考图为本：款式、颜色和造型必须还能认出是同一件，不要换成别的产品。产品按「${trade.label}」来理解。设计风格按手填的来：${label}。去掉脏点和杂乱，产品仍是画面中心。`,
+    polishBare: `按产品名称画这件「${trade.label}」。设计风格按手填的来：${label}。产品完整、清楚，不要画成无关的东西。`,
+    person: `这张必须带上相关人物。动作要符合「${trade.label}」，也要符合这个风格：${label}。不要挡住产品，不要抢戏。`,
+    placeNote: `这张如果要求保持白底或不要场景，就不要加场景。其余场景按手填的风格来：${label}。并且要适合「${trade.label}」。`,
+    speech: `这是「${trade.label}」。画面和口气按手填的风格：${label}。讲它是什么、怎么用。不要编疗效和没有给出的数字。`,
+    film: `人拿着这件「${trade.label}」对着镜头介绍。画面按手填的风格：${label}。产品清楚，不要换成别的商品。`,
+  }
+}
+
+function customPairStyle(tradeNote, lookNote) {
+  const tradeLabel = tradeNote || "按产品名称判断的品类"
+  const lookLabel = lookNote || "干净、产品清楚、适合上架"
+  return {
+    trade: { id: "", label: tradeLabel, noun: "件" },
+    style: {
+      id: "",
+      label: lookLabel,
+      line: lookLabel,
+      lettering: "画面上用少而清楚的标题字。不要密密麻麻，不要水印和乱码。",
+      titleLine: "用清楚的标题字当主标题，字要少、要好看。",
+      sellLine: "不要写产品名称。用清楚的标题字写一两句和这个产品有关的卖点或用法，不确定的数字不要编。",
+      coverLine: "用清楚的标题字做标题，字少、好看。",
+      polishPhoto: `以这张参考图为本：款式、颜色和造型必须还能认出是同一件。产品类型按手填的来：${tradeLabel}。设计风格按手填的来：${lookLabel}。去掉脏点和杂乱，产品仍是画面中心。`,
+      polishBare: `按产品名称画这件产品。类型是「${tradeLabel}」，风格是「${lookLabel}」。产品完整、清楚，不要画成无关的东西。`,
+      person: `这张必须带上相关人物。动作要符合「${tradeLabel}」的用法，画面气质按「${lookLabel}」。不要挡住产品，不要抢戏。`,
+      placeNote: `这张如果要求保持白底或不要场景，就不要加场景。其余场景按「${lookLabel}」来，并且要适合「${tradeLabel}」。`,
+      speech: `这是「${tradeLabel}」。设计气质按「${lookLabel}」。讲它是什么、怎么用。不要编疗效和没有给出的数字。`,
+      film: `人拿着这件「${tradeLabel}」对着镜头介绍。画面气质按「${lookLabel}」。产品清楚，不要换成别的商品。`,
+    },
+  }
+}
+
+function directionOf(board) {
+  const tradeNote = clipNote(board && board.tradeNote, 40)
+  const lookNote = clipNote(board && board.lookNote, 80)
+  const trade = POSTER_TRADES.find((item) => item.id === (board && board.trade)) || null
+  const style = trade && trade.styles.find((item) => item.id === (board && board.look)) || null
+  if (trade && style) {
+    return {
+      trade,
+      style,
+      plant: trade.id === "plant",
+      settled: trade.id === "plant" && style.id === "lush",
+    }
+  }
+  if (trade && lookNote) {
+    return {
+      trade,
+      style: customLookStyle(trade, lookNote),
+      plant: trade.id === "plant",
+      settled: false,
+    }
+  }
+  if (trade) {
+    const fallback = trade.styles[0]
+    return {
+      trade,
+      style: fallback,
+      plant: trade.id === "plant",
+      settled: trade.id === "plant" && fallback.id === "lush",
+    }
+  }
+  if (tradeNote || lookNote) {
+    const made = customPairStyle(tradeNote, lookNote)
+    return { trade: made.trade, style: made.style, plant: false, settled: false }
+  }
+  const fallback = posterStyle("plant", "lush")
+  return { trade: fallback.trade, style: fallback.style, plant: true, settled: true }
+}
+
+function styleCatalog() {
+  return POSTER_TRADES.map((trade) => ({
+    id: trade.id,
+    label: trade.label,
+    noun: trade.noun,
+    styles: trade.styles.map((style) => ({
+      id: style.id,
+      label: style.label,
+      line: style.line,
+    })),
+  }))
+}
+
+function settledPlant(board) {
+  return directionOf(board).settled
 }
 
 function posterMainSize(quality) {
@@ -86,7 +537,9 @@ function emptyBoard() {
     lock: null,
     seal: null,
     quality: "2K",
-    units: 2,
+    units: 1,
+    trade: "plant",
+    look: "lush",
   }
 }
 
@@ -387,6 +840,14 @@ function writeBoard(board) {
   next.edits = normalizeEdits(next.edits)
   next.quality = posterQuality(next.quality)
   next.units = posterUnits(next.units)
+  next.tradeNote = clipNote(next.tradeNote, 40)
+  next.lookNote = clipNote(next.lookNote, 80)
+  const trade = POSTER_TRADES.find((item) => item.id === next.trade) || null
+  const style = trade && trade.styles.find((item) => item.id === next.look) || null
+  next.trade = trade ? trade.id : ""
+  next.look = style ? style.id : ""
+  if (next.trade) next.tradeNote = ""
+  if (next.look) next.lookNote = ""
   fs.writeFileSync(path.join(posterRoot(), "board.json"), JSON.stringify(next, null, 2))
   snapshotBoard(next)
   return next
@@ -609,6 +1070,15 @@ function presentBoard(board) {
     seal: presentSeal(current.seal),
     quality: posterQuality(current.quality || (current.run && current.run.quality)),
     units: posterUnits(current.units),
+    trade: (POSTER_TRADES.find((item) => item.id === current.trade) || {}).id || "",
+    look: (() => {
+      const trade = POSTER_TRADES.find((item) => item.id === current.trade)
+      const style = trade && trade.styles.find((item) => item.id === current.look)
+      return style ? style.id : ""
+    })(),
+    tradeNote: clipNote(current.tradeNote, 40),
+    lookNote: clipNote(current.lookNote, 80),
+    styleCatalog: styleCatalog(),
     qualities: QUALITY_TIERS.slice(),
     mainPlan: MAINS.map((item) => item.title),
     detailPlan: DETAILS.map((item) => item.title),
@@ -906,13 +1376,11 @@ function resolveLockFiles(board) {
 function unitsPromptLine(units, productCount) {
   const n = posterUnits(units)
   const refs = Math.max(0, Number(productCount) || 0)
-  if (n <= 1) {
-    return "本张画面只出现 1 盆（或 1 件）同款产品，做成单品构图，不要堆多盆。"
-  }
+  if (n <= 1) return "本张画面只出现 1 个同款商品，做成单品构图，不要堆多个。"
   const layout = refs >= 2
-    ? `锁定参考里若有多张产品图，把它们一起用进这一张的排版设计，按 ${n} 盆做成一组组合画面。`
-    : `这 ${n} 盆必须是同款同长相，做成一组组合排版（可并排、前后层次、三角或对角），主体都要能看清。`
-  return `本张画面必须出现 ${n} 盆（或 ${n} 件）同款产品，不要只画 1 盆。${layout}`
+    ? `锁定参考里若有多张产品图，把它们一起用进这一张的排版设计，按 ${n} 个商品做成一组组合画面。`
+    : `这 ${n} 个商品必须是同款同长相，做成一组组合排版（可并排、前后层次、三角或对角），主体都要能看清。`
+  return `本张画面必须出现 ${n} 个同款商品，不要只画 1 个。${layout}`
 }
 
 const SEAL_PLACES = [
@@ -926,13 +1394,18 @@ function sealPlaceLine() {
   return SEAL_PLACES[Math.floor(Math.random() * SEAL_PLACES.length)]
 }
 
-function sealCardPrompt(name) {
+function sealCardPrompt(name, board) {
   const title = String(name || "").trim() || "品牌"
+  const plant = directionOf(board).plant
   return [
     `生成一张精美的实体品牌展示卡，卡片正面用好看的中文花体字写「${title}」。`,
     "正方形构图，卡片居中，像桌面上的小立牌或名片式品牌卡。",
-    "材质有质感（纸质、轻薄亚克力或木纹底座均可），设计干净高级，配色清新，适合摆在绿植旁或桌面上做陈列。",
-    "浅色干净背景，不要人物，不要其他绿植或产品抢戏，不要水印和乱码。",
+    plant
+      ? "材质有质感（纸质、轻薄亚克力或木纹底座均可），设计干净高级，配色清新，适合摆在绿植旁或桌面上做陈列。"
+      : "材质有质感（纸质、轻薄亚克力或金属底座均可），设计干净利落，适合摆在产品旁或台面上做陈列。",
+    plant
+      ? "浅色干净背景，不要人物，不要其他绿植或产品抢戏，不要水印和乱码。"
+      : "浅色干净背景，不要人物，不要其他产品抢戏，不要水印和乱码。",
     "文字清晰可辨，整张图就是这张卡的产品照。",
   ].join("\n")
 }
@@ -948,28 +1421,36 @@ function sealPromptLines(map) {
   ]
 }
 
-function lockPromptLines(map, units) {
+function lockPromptLines(map, units, noun) {
   const lines = []
   const product = (map && map.product) || []
   const pot = (map && map.pot) || []
   const n = posterUnits(units)
+  const plant = noun !== "件"
   lines.push(unitsPromptLine(n, product.length))
   if (!product.length && !pot.length && !(map && map.seal)) return lines
   if (product.length || pot.length) {
     lines.push("下面按图序锁定本轮不能大变的元素，优先级高于普通发挥。")
     product.forEach((item, index) => {
-      lines.push(`图${item.index}是产品本身的长相参考${product.length > 1 ? `（第${index + 1}张）` : ""}：品种、叶片形态、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`)
+      const which = product.length > 1 ? `（第${index + 1}张）` : ""
+      lines.push(plant
+        ? `图${item.index}是产品本身的长相参考${which}：品种、叶片形态、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`
+        : `图${item.index}是产品本身的长相参考${which}：款式、结构、材质、颜色和整体长相必须跟它一致，整轮主图和详情图都不要换成别的样子。`)
     })
     pot.forEach((item, index) => {
       lines.push(`图${item.index}是花盆形状参考${pot.length > 1 ? `（第${index + 1}张）` : ""}：盆的外形、口沿、高矮比例和材质感必须跟它一致，整轮所有图里的花盆都不要换另一种。`)
     })
     if (map && map.angle) {
-      lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准，花盆形状也以锁定图为准。`)
+      lines.push(plant
+        ? `图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准，花盆形状也以锁定图为准。`
+        : `图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图；产品长相仍以锁定图为准。`)
     }
     if (n > 1 && product.length) {
-      lines.push(`画面里的 ${n} 盆都按锁定产品长相来画，规格统一，不要每盆各画一套。`)
+      lines.push(`画面里的 ${n} 个商品都按锁定产品长相来画，规格统一，不要每个各画一套。`)
     }
-    lines.push("锁定的产品长相和花盆形状整轮保持统一，不要每张图各画一套。")
+    lines.push(plant
+      ? "锁定的产品长相和花盆形状整轮保持统一，不要每张图各画一套。"
+      : "锁定的产品长相整轮保持统一，不要每张图各画一套。")
   } else if (map && map.angle) {
     lines.push(`图${map.angle.index}是本张角度用的产品实拍，用来把握这一张的朝向和构图。`)
   }
@@ -980,56 +1461,82 @@ function lockPromptLines(map, units) {
 function posterPrompt(board, spec, hasPhoto, options) {
   const name = board.name || "这件产品"
   const brief = String(board.facts || board.brief || "").trim()
+  const picked = directionOf(board)
+  const settled = picked.trade.id === "plant" && picked.style.id === "lush"
+  const plant = picked.trade.id === "plant"
+  const style = picked.style
   const lockMap = options && options.lockMap
   const locked = Boolean(lockMap && ((lockMap.product || []).length || (lockMap.pot || []).length))
   const photo = locked
-    ? "参考图里已经标好了锁定的产品和花盆；本张按锁定要求来画，不要另起一套长相。"
+    ? (plant
+      ? "参考图里已经标好了锁定的产品和花盆；本张按锁定要求来画，不要另起一套长相。"
+      : "参考图里已经标好了锁定的产品；本张按锁定要求来画，不要另起一套长相。")
     : (hasPhoto
       ? "参考图是单张产品图，没有场景。款式、颜色和造型保持能认出是同一件，不要换成别的产品。"
       : "没有实拍图，按产品名称来画这一件。")
-  const polish = hasPhoto || locked
-    ? [
-      locked
-        ? "以锁定参考图为本：产品长相和花盆形状必须统一；场景、角度和花体字按本张要求来。"
-        : "以这张参考图为本：款式、品种、颜色和大致造型必须还能认出是同一件，不要换成别的产品。",
-      "原片常常不够枝繁叶茂、蓬松感和长势也不够。请在参考图之上加强整体长势：叶子更密、更蓬松，植株相对饱满、规整，有枝繁叶茂的感觉；可以适度自由发挥，但不要夸张到换了一种长相。",
-      "各角度的叶片朝向、疏密和轮廓要彼此协调，不要出现某个角度叶子明显歪掉、空掉或和其他角度对不上的问题，整体看起来顺、饱满、整齐。",
-      "每一张都按该参考图的曝光再整体提亮一点，光线更通透，不要灰蒙蒙。",
-      "叶片上、盆面上的脏点、灰尘、水渍、泥土印或破损斑都要去掉；发黄发蔫的叶子修到健康清楚。",
-      "先把产品本身修饱满、提亮、去脏，再配场景和文字，不要把原片里的瘦弱、脏乱、灰暗直接搬上成品。",
-    ].join("")
-    : "画面要干净、提亮、饱满、规整。如果是绿植，叶子要健康蓬松、长势好、有枝繁叶茂的感觉，各角度叶子不要乱；盆面也要干净。"
+  const polish = settled
+    ? (hasPhoto || locked
+      ? [
+        locked
+          ? "以锁定参考图为本：产品长相和花盆形状必须统一；场景、角度和花体字按本张要求来。"
+          : "以这张参考图为本：款式、品种、颜色和大致造型必须还能认出是同一件，不要换成别的产品。",
+        "原片常常不够枝繁叶茂、蓬松感和长势也不够。请在参考图之上加强整体长势：叶子更密、更蓬松，植株相对饱满、规整，有枝繁叶茂的感觉；可以适度自由发挥，但不要夸张到换了一种长相。",
+        "各角度的叶片朝向、疏密和轮廓要彼此协调，不要出现某个角度叶子明显歪掉、空掉或和其他角度对不上的问题，整体看起来顺、饱满、整齐。",
+        "每一张都按该参考图的曝光再整体提亮一点，光线更通透，不要灰蒙蒙。",
+        "叶片上、盆面上的脏点、灰尘、水渍、泥土印或破损斑都要去掉；发黄发蔫的叶子修到健康清楚。",
+        "先把产品本身修饱满、提亮、去脏，再配场景和文字，不要把原片里的瘦弱、脏乱、灰暗直接搬上成品。",
+      ].join("")
+      : "画面要干净、提亮、饱满、规整。如果是绿植，叶子要健康蓬松、长势好、有枝繁叶茂的感觉，各角度叶子不要乱；盆面也要干净。")
+    : ((hasPhoto || locked) ? style.polishPhoto : style.polishBare)
   const units = posterUnits(options && Object.prototype.hasOwnProperty.call(options, "units")
     ? options.units
     : (board && board.units))
-  const lockLines = lockPromptLines(lockMap, units)
+  const lockLines = lockPromptLines(lockMap, units, picked.trade.noun)
+  const styleLine = settled ? "" : `设计风格：${picked.trade.label}，${picked.style.label}。`
+  const placeNote = settled ? "" : style.placeNote
   if (spec.plain) {
-    return [`产品：${name}。`, `这张图的角度：${spec.angle}。`, spec.line, spec.place, ...lockLines, photo, polish].filter(Boolean).join("\n")
+    return [
+      `产品：${name}。`,
+      styleLine,
+      `这张图的角度：${spec.angle}。`,
+      spec.line,
+      spec.place,
+      placeNote,
+      ...lockLines,
+      photo,
+      polish,
+    ].filter(Boolean).join("\n")
   }
   const detail = brief
-    ? `这些是核对过的资料。和这张图有关的卖点、尺寸和数据可以写进花体字，标成未提供的不要写上画面。没有出现的数字不要编：${brief}`
-    : "没有给出高度、尺寸和具体数字时，花体字不要编数字，尺寸就写「尺寸以实物为准」。"
+    ? `这些是核对过的资料。和这张图有关的卖点、尺寸和数据可以写进${plant ? "花体字" : "标题字"}，标成未提供的不要写上画面。没有出现的数字不要编：${brief}`
+    : (plant
+      ? "没有给出高度、尺寸和具体数字时，花体字不要编数字，尺寸就写「尺寸以实物为准」。"
+      : "没有给出高度、尺寸和具体数字时，标题字不要编数字。")
   const detailPage = Boolean(options && options.detailPage)
   const nameOn = !detailPage || Boolean(options && options.nameOn)
   const withPerson = Boolean(options && options.withPerson)
   const words = detailPage
     ? (nameOn
-      ? `这张可以写上产品名称「${name}」。用花体字当主标题，字要少、要好看。`
-      : `这张不要写产品名称「${name}」。根据上面的产品特征，用花体字自由排布一两句卖点、材质、用法或场景文案，版式可以活泼一点。`)
-    : "用有设计感的花体字做标题，描述这件商品。字要少、要好看，像海报标题。"
+      ? `这张可以写上产品名称「${name}」。${settled ? "用花体字当主标题，字要少、要好看。" : style.titleLine}`
+      : `这张不要写产品名称「${name}」。${settled ? "根据上面的产品特征，用花体字自由排布一两句卖点、材质、用法或场景文案，版式可以活泼一点。" : style.sellLine}`)
+    : (settled ? "用有设计感的花体字做标题，描述这件商品。字要少、要好看，像海报标题。" : style.coverLine)
   const person = withPerson
-    ? "这张必须带上相关人物，并且产品和环境细节都要交代清楚。人物要和当前产品自然相处，例如在观赏这株花卉、带着欣赏的神情看它，或者正在给它浇水、照料；不要挡住产品主体，也不要抢戏。"
+    ? (settled
+      ? "这张必须带上相关人物，并且产品和环境细节都要交代清楚。人物要和当前产品自然相处，例如在观赏这株花卉、带着欣赏的神情看它，或者正在给它浇水、照料；不要挡住产品主体，也不要抢戏。"
+      : style.person)
     : "这张不要加人。就算上面写了人物或摆拍，这张也不要画人，把产品和细节拍清楚即可。"
   return [
     `产品：${name}。`,
+    styleLine,
     `这张图的角度：${spec.angle}。`,
     spec.line,
     spec.place,
+    placeNote,
     ...lockLines,
     photo,
     polish,
     person,
-    "画面上一定要有花体字。不要密密麻麻，不要水印和乱码。",
+    settled ? "画面上一定要有花体字。不要密密麻麻，不要水印和乱码。" : style.lettering,
     words,
     detail,
     "不要编造疗效和认证。",
@@ -1077,7 +1584,7 @@ async function ensureSealCard(board, name, size) {
   }
   const dest = path.join(posterRoot(), "refs", `seal-${Date.now().toString(36)}.png`)
   await generateStill({
-    prompt: sealCardPrompt(label),
+    prompt: sealCardPrompt(label, board),
     dest,
     size: size || posterMainSize("1K"),
     name: "生成防盗卡",
@@ -1399,8 +1906,9 @@ async function writeSpeech(board) {
     `产品：${name}。${brief}`,
     "大约 60 个字，按每秒 4 个字。对着镜头做带货介绍，讲清这一个产品。",
     "开头把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这盆是」再加产品名。",
+    settledPlant(board) ? "" : directionOf(board).style.speech,
     "不要编造疗效、认证和没有给出的精确数字。口语，像真人在说。",
-  ].join("\n")
+  ].filter(Boolean).join("\n")
   return trackRemote({
     name: "产品口播稿",
     model: PROMPT_MODEL,
@@ -1455,7 +1963,8 @@ function filmPrompt(board, speech, shots) {
     "整段时长 15 秒。画面是正方形 1:1，产品和人都要完整落在方画幅里。这是一条带货口播，对着镜头介绍这一个产品。",
     `台词：{${speech}}`,
     `画面与故事：人拿着「${name}」对着镜头做产品介绍。产品的款式、颜色和造型跟参考图一致，不要换成别的商品。可以在这些参考图的场景和角度之间切换，产品始终是画面中心。切到某一张参考图时，若那张图上有产品文案，就在当前画面用慢慢写出的方式，把同样的文案写到完整。`,
-  ]
+    settledPlant(board) ? "" : directionOf(board).style.film,
+  ].filter(Boolean)
   ;(shots || []).forEach((shot, index) => {
     const where = shot.group === "details" ? "详情图" : "主图"
     lines.push(`@图像${index + 1} 是${where}「${shot.title || "产品图"}」。它是商品照片，不是人物的脸。按这张图本身的产品来，不要换成别的产品。若图上有产品文案，镜头用到这张图时，让这些文案在画面里慢慢写出来，直到写成参考图上的完整文字。`)
@@ -2128,10 +2637,26 @@ async function runGeneratePosterBody(options) {
     ? options.quality
     : (board.quality || (board.run && board.run.quality) || "2K"))
   board.quality = quality
-  const units = posterUnits(options && Object.prototype.hasOwnProperty.call(options, "units")
+  const askedUnits = options && Object.prototype.hasOwnProperty.call(options, "units")
     ? options.units
-    : board.units)
-  board.units = units
+    : board.units
+  if (askedUnits != null && askedUnits !== "") board.units = posterUnits(askedUnits)
+  else board.units = posterUnits(board.units || 1)
+  if (options && Object.prototype.hasOwnProperty.call(options, "trade")) {
+    board.trade = String(options.trade || "").trim()
+  }
+  if (options && Object.prototype.hasOwnProperty.call(options, "look")) {
+    board.look = String(options.look || "").trim()
+  }
+  if (options && Object.prototype.hasOwnProperty.call(options, "tradeNote")) {
+    board.tradeNote = clipNote(options.tradeNote, 40)
+  }
+  if (options && Object.prototype.hasOwnProperty.call(options, "lookNote")) {
+    board.lookNote = clipNote(options.lookNote, 80)
+  }
+  const pickedStyle = directionOf(board)
+  board.trade = pickedStyle.trade.id || ""
+  board.look = pickedStyle.style.id || ""
   const mainSize = posterMainSize(quality)
   const detailSize = posterDetailSize(quality)
   const videoRefs = (Array.isArray(options && options.videoRefs) ? options.videoRefs : [])

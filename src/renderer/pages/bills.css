@@ -21,7 +21,28 @@ body.bills #bill-recharge:hover:not(:disabled) .icon {
 body.bills {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+body.bills .page-head,
+body.bills .app-chrome {
+  flex: none;
+}
+
+body.bills .app-chrome {
+  position: relative;
+  top: auto;
+}
+
+body.bills #bill-empty,
+body.bills #bill-board {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 #bill-empty,
@@ -304,6 +325,11 @@ body.bills {
   gap: 4px 16px;
   align-items: center;
   padding: 12px 16px;
+  contain: layout style;
+}
+
+.bill-more {
+  height: 1px;
 }
 
 .bill-row header {

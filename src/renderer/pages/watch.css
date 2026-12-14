@@ -25,7 +25,17 @@ body.watch {
   border: 1px solid var(--line);
 }
 
+#open-library:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+#open-library:hover:not(:disabled) .icon {
+  color: var(--text);
+}
+
 #watch-form {
+  flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
@@ -114,8 +124,8 @@ body.watch {
 }
 
 #watch-stage {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
+  min-height: 480px;
   display: flex;
   flex-direction: column;
   gap: 10px;

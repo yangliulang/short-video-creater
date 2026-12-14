@@ -26,10 +26,11 @@ const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips"
 const { applyWindowTheme } = require("./window-theme")
 const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
-const { liveBoard, liveOpen, liveCreate, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
+const { liveBoard, liveOpen, liveCreate, liveImportShelf, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
 const { readLiveScript, readLiveMore, speakAside, stopAside, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking, readVoiceBank, saveVoiceBank, stopVoiceBank, voiceBankDir, listAudioFolder, rememberAudioFolder, audioFolderPath } = require("./live-speech")
 const { presentGlobalBanner, keepGlobalBanner } = require("./live-global-banner")
 const { startShelfBridge, askShelf } = require("./live-shelf")
+const { packStatus, revealPack } = require("./browser-pack")
 
 function quitWebcastMate() {
   const appName = "Douyin Webcast Mate"
@@ -128,7 +129,7 @@ function registerIpc() {
       win.focus()
     }
     try {
-      await systemPreferences.promptTouchID("用指纹登录杨六郎Agent")
+      await systemPreferences.promptTouchID("用指纹登录 X-Agent")
       return { ok: true }
     } catch (error) {
       return { ok: false, reason: touchFailure(error) }
@@ -262,6 +263,18 @@ function registerIpc() {
   ipcMain.handle("live:board", () => liveBoard())
   ipcMain.handle("live:open", (_event, id) => liveOpen(id))
   ipcMain.handle("live:create", (_event, input) => liveCreate(input || {}))
+  ipcMain.handle("live:import-shelf", async () => {
+    const result = await askShelf({ action: "import" })
+    if (!result || result.ok === false) {
+      if (result && result.reason === "no-tab") throw new Error("先在 Chrome 里打开直播中控台。")
+      if (result && result.reason === "missing") throw new Error("中控台里还没有待直播的商品。")
+      if (result && result.reason === "offline") throw new Error("浏览器里的中控台还没连上。")
+      throw new Error("没有从中控台读到商品。")
+    }
+    const goods = Array.isArray(result.goods) ? result.goods : []
+    if (!goods.length) throw new Error("中控台里还没有待直播的商品。")
+    return liveImportShelf(goods)
+  })
   ipcMain.handle("live:estimate-brief", (_event, input) => estimateLiveBrief(input || {}))
   ipcMain.handle("live:write-brief", (_event, input) => writeLiveBrief(input || {}))
   ipcMain.handle("live:estimate-script", (_event, input) => estimateLiveScript(input || {}))
@@ -364,6 +377,8 @@ function registerIpc() {
   ipcMain.handle("live:global-banner", () => presentGlobalBanner())
   ipcMain.handle("live:set-global-banner", (_event, file) => keepGlobalBanner(file))
   ipcMain.handle("live:shelf", (_event, input) => askShelf(input || {}))
+  ipcMain.handle("browser-pack:status", (_event, id) => packStatus(id))
+  ipcMain.handle("browser-pack:install", (_event, id) => revealPack(id))
   ipcMain.handle("live:reorder", (_event, ids) => liveReorder(Array.isArray(ids) ? ids : []))
   ipcMain.handle("live:remove", (_event, id) => liveRemove(id))
   ipcMain.handle("live:drop-banner", (_event, id, file) => liveDropBanner(id, file))
@@ -656,7 +671,6 @@ function registerIpc() {
     event.sender.once("destroyed", onGone)
     try {
       const record = await analyze({
-        bin: settings.hypitPath,
         engineRoot: path.join(app.getPath("userData"), "engine"),
         jobsRoot: jobsRoot(),
         url: (input && input.url || "").trim(),

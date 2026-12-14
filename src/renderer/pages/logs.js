@@ -5,8 +5,12 @@ const detail = document.querySelector("#log-detail")
 const detailCard = document.querySelector("#log-detail-card")
 const detailClose = document.querySelector("#log-detail-close")
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+const LOG_PAGE = 24
 let opened = false
 let rows = []
+let painted = 0
+let moreNode = null
+let moreWatch = null
 
 function clock(iso) {
   const date = new Date(iso)
@@ -34,10 +38,92 @@ function field(label, value) {
   return row
 }
 
+function logCard(item, index) {
+  const card = document.createElement("article")
+  card.className = item.ok ? "log-card" : "log-card is-fail"
+  card.dataset.index = String(index)
+  card.tabIndex = 0
+  card.setAttribute("role", "button")
+  card.setAttribute("aria-label", `查看${item.name || "这条记录"}发给接口的内容`)
+  const head = document.createElement("header")
+  const name = document.createElement("strong")
+  name.textContent = item.name || "远程调用"
+  const badge = document.createElement("span")
+  badge.className = "log-badge"
+  badge.textContent = item.ok ? "成功" : "失败"
+  const time = document.createElement("time")
+  time.dateTime = item.at || ""
+  time.textContent = clock(item.at)
+  const opener = document.createElement("span")
+  opener.className = "log-open"
+  opener.textContent = "详情"
+  head.append(name, badge, time, opener)
+  const summary = document.createElement("p")
+  summary.className = "log-detail"
+  summary.textContent = item.detail || (item.ok ? "完成了" : "没有完成")
+  const facts = document.createElement("dl")
+  for (const row of [
+    field("接口", item.endpoint),
+    field("模型", item.model),
+    field("状态", item.status ? String(item.status) : ""),
+    field("耗时", duration(item.ms)),
+    field("附注", item.note),
+  ]) {
+    if (row) facts.append(row)
+  }
+  card.append(head, summary, facts)
+  return card
+}
+
+function placeLogSentinel() {
+  if (painted >= rows.length) {
+    if (moreNode) {
+      if (moreWatch) moreWatch.unobserve(moreNode)
+      moreNode.remove()
+    }
+    return
+  }
+  if (!moreNode) {
+    moreNode = document.createElement("div")
+    moreNode.className = "log-more"
+    moreNode.setAttribute("aria-hidden", "true")
+  }
+  listNode.append(moreNode)
+  if (!moreWatch && typeof IntersectionObserver === "function") {
+    moreWatch = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) appendLogs()
+    }, { root: listNode, rootMargin: "360px 0px" })
+  }
+  if (moreWatch) moreWatch.observe(moreNode)
+}
+
+function appendLogs() {
+  if (appendLogs.busy || painted >= rows.length) {
+    placeLogSentinel()
+    return
+  }
+  appendLogs.busy = true
+  let pages = 0
+  while (painted < rows.length && pages < 8) {
+    const batch = rows.slice(painted, painted + LOG_PAGE)
+    const fragment = document.createDocumentFragment()
+    batch.forEach((item, offset) => fragment.append(logCard(item, painted + offset)))
+    if (moreNode && moreNode.parentNode === listNode) listNode.insertBefore(fragment, moreNode)
+    else listNode.append(fragment)
+    painted += batch.length
+    pages += 1
+    if (listNode.scrollHeight > listNode.clientHeight + 360) break
+  }
+  placeLogSentinel()
+  appendLogs.busy = false
+}
+
 function render(items) {
   const arrive = opened
   opened = true
   rows = Array.isArray(items) ? items : []
+  painted = 0
+  if (moreWatch && moreNode) moreWatch.unobserve(moreNode)
   listNode.classList.remove("is-leaving")
   listNode.replaceChildren()
   emptyNode.hidden = rows.length > 0
@@ -50,42 +136,8 @@ function render(items) {
   }
   emptyNode.classList.remove("is-entering")
   if (typeof syncPageHead === "function") syncPageHead()
-  rows.forEach((item, index) => {
-    const card = document.createElement("article")
-    card.className = item.ok ? "log-card" : "log-card is-fail"
-    card.dataset.index = String(index)
-    card.tabIndex = 0
-    card.setAttribute("role", "button")
-    card.setAttribute("aria-label", `查看${item.name || "这条记录"}发给接口的内容`)
-    const head = document.createElement("header")
-    const name = document.createElement("strong")
-    name.textContent = item.name || "远程调用"
-    const badge = document.createElement("span")
-    badge.className = "log-badge"
-    badge.textContent = item.ok ? "成功" : "失败"
-    const time = document.createElement("time")
-    time.dateTime = item.at || ""
-    time.textContent = clock(item.at)
-    const opener = document.createElement("span")
-    opener.className = "log-open"
-    opener.textContent = "详情"
-    head.append(name, badge, time, opener)
-    const detail = document.createElement("p")
-    detail.className = "log-detail"
-    detail.textContent = item.detail || (item.ok ? "完成了" : "没有完成")
-    const facts = document.createElement("dl")
-    for (const row of [
-      field("接口", item.endpoint),
-      field("模型", item.model),
-      field("状态", item.status ? String(item.status) : ""),
-      field("耗时", duration(item.ms)),
-      field("附注", item.note),
-    ]) {
-      if (row) facts.append(row)
-    }
-    card.append(head, detail, facts)
-    listNode.append(card)
-  })
+  listNode.scrollTop = 0
+  appendLogs()
 }
 
 async function load() {

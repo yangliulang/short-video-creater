@@ -111,12 +111,11 @@ function mountChrome() {
       <header class="app-bar">
         <button class="brand" type="button" data-go="${pageHref("home")}">
           <span class="logo" data-logo></span>
-          <strong>杨六郎Agent</strong>
+          <strong>X-Agent</strong>
         </button>
         <div class="app-bar-side">
           <nav class="app-nav" aria-label="软件">
             <button type="button" data-go="${pageHref("home")}" data-page="home" data-icon="home">首页</button>
-            <button type="button" data-go="${pageHref("tasks")}" data-page="tasks" data-icon="list">任务</button>
             <button type="button" data-go="${pageHref("archive")}" data-page="archive" data-icon="folder">项目</button>
             <button type="button" data-go="${pageHref("logs")}" data-page="logs" data-icon="log">日志</button>
             <button type="button" data-go="${pageHref("bills")}" data-page="bills" data-icon="bill">账单</button>
@@ -380,7 +379,7 @@ function writeSeenTasks(ids) {
 }
 
 function noteSeenTasks(tasks) {
-  if (currentPage() !== "tasks") return readSeenTasks()
+  if (currentPage() !== "tasks" && currentPage() !== "archive") return readSeenTasks()
   const seen = readSeenTasks()
   let changed = false
   for (const task of tasks) {
@@ -399,7 +398,7 @@ function taskNeedsLook(task, seen) {
 }
 
 function paintTaskBadge(count) {
-  const button = document.querySelector('.app-nav [data-page="tasks"]')
+  const button = document.querySelector('.app-nav [data-page="archive"]')
   if (!button) return
   let badge = button.querySelector(".nav-count")
   if (!count) {

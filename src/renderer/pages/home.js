@@ -22,9 +22,10 @@ function paintColumn(node, empty, items, message) {
 }
 
 function render(projects) {
-  const films = projects.filter((project) => !project.poster).slice(0, 10)
-  const posters = projects.filter((project) => project.poster).slice(0, 10)
-  document.body.classList.toggle("home-start", projects.length === 0)
+  const listed = projects.filter((project) => !project.free)
+  const films = listed.filter((project) => !project.poster).slice(0, 10)
+  const posters = listed.filter((project) => project.poster).slice(0, 10)
+  document.body.classList.toggle("home-start", listed.length === 0)
   paintColumn(filmsNode, filmsEmpty, films, "还没有短视频项目。")
   paintColumn(postersNode, postersEmpty, posters, "还没有商品图片项目。")
   projectLinks.refresh()
@@ -36,20 +37,6 @@ document.querySelector("#analyze-existing").addEventListener("click", () => {
 
 document.querySelector("#open-watch").addEventListener("click", () => {
   location.assign(pageHref("watch"))
-})
-
-document.querySelector("#open-long").addEventListener("click", async () => {
-  const button = document.querySelector("#open-long")
-  const name = await askProjectName()
-  if (!name) return
-  button.disabled = true
-  try {
-    const created = await window.pianxi.createLong(name)
-    location.assign(pageHref("long", { job: created.id }))
-  } catch (error) {
-    button.disabled = false
-    showToast(error.message || "没有建起来。")
-  }
 })
 
 document.querySelector("#open-free").addEventListener("click", () => {

@@ -2,9 +2,6 @@ const thread = document.querySelector("#free-thread")
 const empty = document.querySelector("#free-empty")
 const log = document.querySelector("#free-log")
 const pending = document.querySelector("#free-pending")
-const ends = document.querySelector("#free-ends")
-const firstSlot = document.querySelector("#free-first")
-const lastSlot = document.querySelector("#free-last")
 const kindMenu = document.querySelector("#free-kind-menu")
 const kindButton = document.querySelector("#free-kind")
 const kindLabel = document.querySelector("#free-kind-label")
@@ -26,6 +23,7 @@ const countsNode = document.querySelector("#free-counts")
 const costNode = document.querySelector("#free-cost")
 const textField = document.querySelector("#free-text")
 const addButton = document.querySelector("#free-add")
+const shotSide = document.querySelector("#free-side")
 const goButton = document.querySelector("#free-go")
 const askDialog = document.querySelector("#ask-dialog")
 const askTitle = document.querySelector("#ask-title")
@@ -48,9 +46,9 @@ const RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
 const TIERS = ["1K", "1.5K", "2K"]
 const COUNTS = [1, 2, 3, 4]
 const PLACEHOLDERS = {
-  video: "写下想要的画面。参考图是过程，首帧和尾帧单独放在旁边。",
+  video: "写下想要的画面。可以带上参考图，也可以只写一段话。",
   image: "结合图片，写下想要的画面",
-  chat: "写下想说的话。可以带上图片让它看，也可以只写一段话。",
+  chat: "写下想说的话。",
 }
 const CHAT_INPUT_YUAN = 3
 const CHAT_OUTPUT_YUAN = 15
@@ -59,7 +57,6 @@ const CHAT_OUTPUT_TOKENS = 500
 let videoQuote = { key: "", text: "" }
 let state = null
 let shots = []
-let endFrames = { first: null, last: null }
 let pageReady = false
 let holding = null
 let pollTimer = 0
@@ -88,7 +85,7 @@ function chatsNarrow() {
 
 function paintChatFold() {
   const narrow = chatsNarrow()
-  chatFold.dataset.icon = narrow ? "forward" : "back"
+  chatFold.dataset.icon = narrow ? "side-open" : "side-fold"
   chatFold.setAttribute("aria-expanded", narrow ? "false" : "true")
   chatFold.setAttribute("aria-label", narrow ? "展开对话" : "收起对话")
   const old = chatFold.querySelector(".icon")
@@ -280,15 +277,17 @@ function syncComposer() {
   const chatMode = state.kind === "chat"
   kindLabel.textContent = chatMode ? "纯聊天" : imageMode ? "图片生成" : "视频生成"
   const nextIcon = chatMode ? "chat" : imageMode ? "image" : "film"
-  if (kindButton.dataset.icon !== nextIcon) {
-    kindButton.dataset.icon = nextIcon
-    const old = kindButton.querySelector(".icon")
+  for (const node of [kindButton, empty.querySelector(".list-empty-mark")]) {
+    if (!node || node.dataset.icon === nextIcon) continue
+    node.dataset.icon = nextIcon
+    const old = node.querySelector(".icon")
     if (old) old.remove()
-    if (typeof mountIcons === "function") mountIcons(kindButton)
+    if (typeof mountIcons === "function") mountIcons(node)
   }
   for (const button of kindPop.querySelectorAll("button")) {
     button.classList.toggle("is-on", button.dataset.kind === state.kind)
   }
+  shotSide.hidden = chatMode
   specMenu.hidden = chatMode
   if (chatMode) {
     specMenu.classList.remove("is-open")
@@ -316,7 +315,6 @@ function syncComposer() {
   const goLabel = goButton.querySelector(".wait-label")
   if (goLabel) goLabel.textContent = chatMode ? "发送" : "生成"
   goButton.setAttribute("aria-label", chatMode ? "发送" : "生成")
-  paintEnds()
   if (chatMode) {
     costNode.textContent = `预计花费 ${chatCostText()}`
     return
@@ -568,124 +566,8 @@ function bindShotOrder() {
   }, true)
 }
 
-function paintEnds() {
-  const show = Boolean(state && state.kind === "video")
-  const reveal = show && ends.hidden && pageReady && !motionReduced()
-  ends.hidden = !show
-  if (!show) return
-  paintEndSlot(firstSlot, "first", "首帧")
-  paintEndSlot(lastSlot, "last", "尾帧")
-  if (reveal) {
-    for (const node of ends.querySelectorAll(".free-end")) {
-      node.classList.add("is-entering")
-      node.addEventListener("animationend", () => node.classList.remove("is-entering"), { once: true })
-    }
-  }
-  rememberDraft()
-}
-
-function paintEndSlot(node, key, label) {
-  const shot = endFrames[key]
-  const signature = shot ? shot.path : ""
-  if (node.dataset.signature === signature && node.firstChild) return
-  const had = node.dataset.signature !== undefined
-  node.dataset.signature = signature
-  node.replaceChildren()
-  if (!shot) {
-    const button = document.createElement("button")
-    button.type = "button"
-    button.className = "free-upload free-end-pick"
-    button.dataset.icon = "image"
-    button.setAttribute("aria-label", `放入${label}`)
-    button.append(label)
-    button.addEventListener("click", () => pickEnd(key))
-    node.append(button)
-    if (typeof mountIcons === "function") mountIcons(node)
-    return
-  }
-  const item = document.createElement("div")
-  item.className = "free-shot"
-  if (had && pageReady && !motionReduced()) item.classList.add("is-entering")
-  const open = document.createElement("button")
-  open.type = "button"
-  open.className = "free-shot-open"
-  open.setAttribute("aria-label", `放大看${label}`)
-  const img = document.createElement("img")
-  img.src = shot.url
-  img.alt = label
-  open.append(img)
-  open.addEventListener("click", () => openPreview("image", shot.url, label, shot.path))
-  const tag = document.createElement("span")
-  tag.className = "free-end-tag"
-  tag.textContent = label
-  const remove = document.createElement("button")
-  remove.type = "button"
-  remove.className = "free-shot-remove"
-  remove.dataset.icon = "close"
-  remove.setAttribute("aria-label", `拿掉${label}`)
-  remove.addEventListener("click", () => clearEnd(key, label, item))
-  item.append(open, tag, remove)
-  node.append(item)
-  if (typeof mountIcons === "function") mountIcons(node)
-}
-
-async function pickEnd(key) {
-  let picked = []
-  try {
-    picked = await window.pianxi.pickFreeImages({ single: true })
-  } catch (error) {
-    toastError(error, "没有放进图片。")
-    return
-  }
-  const image = (Array.isArray(picked) ? picked : []).find((item) => item && item.path && item.url)
-  if (!image) return
-  endFrames[key] = { path: image.path, url: image.url }
-  paintEnds()
-}
-
-async function clearEnd(key, label, item) {
-  askOk.classList.add("danger")
-  const ok = await ask(`拿掉${label}`, "这张图还没发给模型。拿掉之后，这一次生成不会用它。", `拿掉${label}`, "先留着")
-  askOk.classList.remove("danger")
-  if (!ok || !item.isConnected) return
-  let done = false
-  const finish = () => {
-    if (done) return
-    done = true
-    endFrames[key] = null
-    paintEnds()
-  }
-  if (motionReduced()) {
-    finish()
-    return
-  }
-  item.classList.add("is-leaving")
-  item.addEventListener("animationend", finish, { once: true })
-  window.setTimeout(finish, 400)
-}
-
-async function acceptEndDrop(key, transfer) {
-  const paths = droppedPaths(transfer)
-  if (!paths.length) {
-    showToast("把图片拖到这里。")
-    return
-  }
-  let picked = []
-  try {
-    picked = await window.pianxi.importFreeImages(paths.slice(0, 1))
-  } catch (error) {
-    toastError(error, "没有放进图片。")
-    return
-  }
-  const image = (Array.isArray(picked) ? picked : []).find((item) => item && item.path && item.url)
-  if (!image) return
-  if (paths.length > 1) showToast("这一格只放一张。")
-  endFrames[key] = { path: image.path, url: image.url }
-  paintEnds()
-}
-
 function composerHasDraft() {
-  return Boolean(textField.value.trim() || shots.length || endFrames.first || endFrames.last)
+  return Boolean(textField.value.trim() || shots.length)
 }
 
 function frameShot(image) {
@@ -703,15 +585,19 @@ async function restoreTurn(turn) {
   const chatMode = turn.kind === "chat"
   textField.value = turn.text || ""
   fitFreeText()
-  shots = (Array.isArray(turn.images) ? turn.images : []).map(frameShot).filter(Boolean).slice(0, imageMode || chatMode ? 10 : 30)
+  const cap = imageMode || chatMode ? 10 : 30
+  const kept = []
+  const seen = new Set()
+  for (const image of [...(Array.isArray(turn.images) ? turn.images : []), turn.firstFrame, turn.lastFrame]) {
+    const shot = frameShot(image)
+    if (!shot || seen.has(shot.path)) continue
+    seen.add(shot.path)
+    kept.push(shot)
+    if (kept.length >= cap) break
+  }
+  shots = kept
   enteringShots.clear()
   shots.forEach((shot) => enteringShots.add(shot.path))
-  endFrames = {
-    first: imageMode || chatMode ? null : frameShot(turn.firstFrame),
-    last: imageMode || chatMode ? null : frameShot(turn.lastFrame),
-  }
-  firstSlot.dataset.signature = "restore"
-  lastSlot.dataset.signature = "restore"
   const patch = { kind: chatMode ? "chat" : imageMode ? "image" : "video" }
   if (imageMode) patch.imageRatio = RATIOS.includes(turn.ratio) ? turn.ratio : ""
   else if (!chatMode && RATIOS.includes(turn.ratio)) patch.ratio = turn.ratio
@@ -783,11 +669,12 @@ function resultMedia(kind, url, caption, arrive, path, gallery) {
 
 function attachedPictures(turn) {
   const pictures = []
-  if (turn.firstFrame && turn.firstFrame.url) pictures.push({ ...turn.firstFrame, tag: "首帧" })
-  if (turn.lastFrame && turn.lastFrame.url) pictures.push({ ...turn.lastFrame, tag: "尾帧" })
-  ;(Array.isArray(turn.images) ? turn.images : []).forEach((image) => {
-    if (image && image.url) pictures.push(image)
-  })
+  const seen = new Set()
+  for (const image of [...(Array.isArray(turn.images) ? turn.images : []), turn.firstFrame, turn.lastFrame]) {
+    if (!image || !image.url || seen.has(image.url)) continue
+    seen.add(image.url)
+    pictures.push(image)
+  }
   return pictures
 }
 
@@ -803,18 +690,12 @@ function fillTurn(node, turn, arrive) {
       const button = document.createElement("button")
       button.type = "button"
       button.className = "free-shot-open"
-      button.setAttribute("aria-label", image.tag ? `放大看${image.tag}` : "放大看这张参考图")
+      button.setAttribute("aria-label", "放大看这张参考图")
       const img = document.createElement("img")
       img.src = image.url
-      img.alt = image.tag || ""
+      img.alt = ""
       button.append(img)
-      if (image.tag) {
-        const tag = document.createElement("span")
-        tag.className = "free-end-tag"
-        tag.textContent = image.tag
-        button.append(tag)
-      }
-      button.addEventListener("click", () => openPreview("image", image.url, image.tag || "参考图"))
+      button.addEventListener("click", () => openPreview("image", image.url, "参考图"))
       row.append(button)
     })
     say.append(row)
@@ -1075,8 +956,6 @@ function currentDraft() {
   return {
     text: textField.value,
     images: shots.map((shot) => shot.path),
-    firstFrame: endFrames.first ? endFrames.first.path : "",
-    lastFrame: endFrames.last ? endFrames.last.path : "",
   }
 }
 
@@ -1103,16 +982,17 @@ function applyComposer(draft) {
   const data = draft && typeof draft === "object" ? draft : {}
   textField.value = data.text || ""
   fitFreeText()
-  shots = (Array.isArray(data.images) ? data.images : []).map(frameShot).filter(Boolean)
-  endFrames = {
-    first: frameShot(data.firstFrame),
-    last: frameShot(data.lastFrame),
+  const kept = []
+  const seen = new Set()
+  for (const image of [...(Array.isArray(data.images) ? data.images : []), data.firstFrame, data.lastFrame]) {
+    const shot = frameShot(image)
+    if (!shot || seen.has(shot.path)) continue
+    seen.add(shot.path)
+    kept.push(shot)
   }
+  shots = kept
   enteringShots.clear()
-  firstSlot.dataset.signature = "switch"
-  lastSlot.dataset.signature = "switch"
   paintShots()
-  paintEnds()
   applyingComposer = false
   rememberDraft.signature = draftSignature()
 }
@@ -1815,6 +1695,7 @@ async function chooseRatio(ratio) {
 }
 
 async function addImages() {
+  if (state && state.kind === "chat") return
   let picked = []
   try {
     picked = await window.pianxi.pickFreeImages()
@@ -1870,8 +1751,12 @@ async function acceptDropped(transfer) {
   absorbShots(picked)
 }
 
+let sendWithoutAsk = false
+
 async function send(event) {
   event.preventDefault()
+  const skipAsk = sendWithoutAsk
+  sendWithoutAsk = false
   if (sending || ownHolding() || (goButton.classList.contains("is-waiting") && state && state.turns.some(running))) return
   await new Promise((resolve) => window.setTimeout(resolve, 0))
   const text = textField.value.trim()
@@ -1882,15 +1767,12 @@ async function send(event) {
   }
   const imageMode = state.kind === "image"
   const chatMode = state.kind === "chat"
-  const sentShots = sendableShots()
+  const sentShots = chatMode ? [] : sendableShots()
   const heldBack = shots.length - sentShots.length
-  const sentEnds = imageMode || chatMode ? { first: null, last: null } : { first: endFrames.first, last: endFrames.last }
   const draft = {
     kind: chatMode ? "chat" : imageMode ? "image" : "video",
     text,
     images: sentShots.map((shot) => shot.path),
-    firstFrame: sentEnds.first ? sentEnds.first.path : "",
-    lastFrame: sentEnds.last ? sentEnds.last.path : "",
     seconds: state.seconds,
     ratio: imageMode ? imageRatioValue() : state.ratio,
     imageRatio: imageMode ? imageRatioValue() : state.imageRatio,
@@ -1902,8 +1784,6 @@ async function send(event) {
   const pictures = draft.images.length
     ? `会带上 ${draft.images.length} 张参考图。${heldBack ? `后面 ${heldBack} 张这次不带。` : ""}`
     : "这次不带参考图。"
-  const endNames = [draft.firstFrame ? "首帧" : "", draft.lastFrame ? "尾帧" : ""].filter(Boolean)
-  const endLine = endNames.length ? `会带上${endNames.join("和")}。` : ""
   let title = "生成这一条"
   let detail = ""
   if (chatMode) {
@@ -1929,15 +1809,14 @@ async function send(event) {
       toastError(error, "还不能生成。")
       return
     }
-    const lockEnds = endNames.length && !draft.images.length && draft.firstFrame
     const quality = resolutionLabel(draft.resolution)
-    detail = lockEnds
-      ? `这一条 ${draft.seconds} 秒、${quality}，大约 ${estimate.money}。${endLine}画面比例跟着首帧。确认后才会生成。`
-      : `这一条 ${draft.seconds} 秒、${quality}、${shape}，大约 ${estimate.money}。${endLine}${pictures}确认后才会生成。`
+    detail = `这一条 ${draft.seconds} 秒、${quality}、${shape}，大约 ${estimate.money}。${pictures}确认后才会生成。`
   }
   closeMenus()
-  const ok = await ask(title, detail, chatMode ? "发送这一条" : "生成这一条", chatMode ? "先不发送" : "先不生成")
-  if (!ok) return
+  if (!skipAsk) {
+    const ok = await ask(title, detail, chatMode ? "发送这一条" : "生成这一条", chatMode ? "先不发送" : "先不生成")
+    if (!ok) return
+  }
   const chatId = state.activeId
   sending = true
   sendingChatId = chatId
@@ -1947,8 +1826,6 @@ async function send(event) {
     kind: draft.kind,
     text: draft.text,
     images: sentShots.map((shot) => ({ url: shot.url })),
-    firstFrame: sentEnds.first,
-    lastFrame: sentEnds.last,
     seconds: draft.seconds,
     ratio: draft.ratio,
     resolution: draft.resolution,
@@ -1964,11 +1841,9 @@ async function send(event) {
   textField.value = ""
   fitFreeText()
   shots = []
-  endFrames = { first: null, last: null }
   window.clearTimeout(rememberDraft.timer)
   rememberDraft.signature = draftSignature()
   paintShots()
-  paintEnds()
   paint()
   thread.scrollTop = thread.scrollHeight
   try {
@@ -1989,16 +1864,13 @@ async function send(event) {
     }
     const restoreText = textField.value.trim() ? "" : text
     const restoreShots = shots.length ? null : sentShots
-    const restoreEnds = endFrames.first || endFrames.last ? null : sentEnds
     await dismissHolding()
     if (restoreText) {
       textField.value = restoreText
       fitFreeText()
     }
     if (restoreShots) shots = restoreShots
-    if (restoreEnds) endFrames = { first: restoreEnds.first, last: restoreEnds.last }
     paintShots()
-    paintEnds()
     try {
       const next = await window.pianxi.loadFree()
       claimHolding(next)
@@ -2160,6 +2032,13 @@ function fitFreeText() {
   textField.classList.toggle("is-filled", overflows)
 }
 
+textField.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey) return
+  if (event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  sendWithoutAsk = !!(state && state.kind === "chat")
+  send({ preventDefault() {} })
+})
 textField.addEventListener("input", () => {
   fitFreeText()
   rememberDraft()
@@ -2168,6 +2047,10 @@ textField.addEventListener("input", () => {
 textField.addEventListener("paste", async (event) => {
   const images = clipboardImages(event.clipboardData)
   if (!images.length) return
+  if (state && state.kind === "chat") {
+    event.preventDefault()
+    return
+  }
   const askDialog = document.querySelector("#ask-dialog")
   if (askDialog && !askDialog.hidden) return
   event.preventDefault()
@@ -2183,7 +2066,7 @@ textField.addEventListener("paste", async (event) => {
 bindShotOrder()
 composer.addEventListener("submit", send)
 document.addEventListener("dragover", (event) => {
-  if (!fileDrag(event)) return
+  if (!fileDrag(event) || (state && state.kind === "chat")) return
   event.preventDefault()
   event.dataTransfer.dropEffect = "copy"
   composer.classList.add("is-drop")
@@ -2196,13 +2079,9 @@ document.addEventListener("drop", (event) => {
   if (!fileDrag(event)) return
   event.preventDefault()
   composer.classList.remove("is-drop")
+  if (state && state.kind === "chat") return
   const node = event.target instanceof Element ? event.target : event.target && event.target.parentElement
   if (node && node.closest("#free-view, #ask-dialog, #free-ref-menu")) return
-  const slot = node && node.closest(".free-end")
-  if (slot && state && state.kind === "video") {
-    acceptEndDrop(slot.dataset.slot === "last" ? "last" : "first", event.dataTransfer)
-    return
-  }
   acceptDropped(event.dataTransfer)
 })
 window.pianxi.loadFree().then((loaded) => {

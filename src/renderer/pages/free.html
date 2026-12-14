@@ -12,15 +12,15 @@
     <div class="page-head">
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="film"></span>
-        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频、生成图片，或纯聊天。图片可以不选比例，再点一次已选的比例就取消，取消后按提示词自己决定画面。纯聊天用 Doubao-Seed-2.1-turbo，只回文字，同一段对话会接着往下聊。回复完之后，选中回复里的文字，可以收进左侧的提示词收藏。也可以在左侧新建一条提示词，再把写好的提示词贴进去。参考图可以从桌面或文件夹拖进来，输入框聚焦时也可以把剪贴板里的图片直接粘贴进来。拖动已经放上的图可以换顺序，也可以不带。选了视频之后，图片旁边可以单独放首帧和尾帧。左边可以新建对话，每条对话各自留着，换产品就新建一条。对话栏可以收窄。确认费用之后才会生成或发送，结果出现在这条对话里。</span></button></h1>
+        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频、生成图片，或纯聊天。图片可以不选比例，再点一次已选的比例就取消，取消后按提示词自己决定画面。纯聊天用 Doubao-Seed-2.1-turbo，只回文字，同一段对话会接着往下聊。回复完之后，选中回复里的文字，可以收进左侧的提示词收藏。也可以在左侧新建一条提示词，再把写好的提示词贴进去。参考图可以从桌面或文件夹拖进来，输入框聚焦时也可以把剪贴板里的图片直接粘贴进来。拖动已经放上的图可以换顺序，也可以不带。左边可以新建对话，每条对话各自留着，换产品就新建一条。对话栏可以收窄。确认费用之后才会生成或发送，结果出现在这条对话里。</span></button></h1>
       </div>
     </div>
 
     <div id="free-workspace">
       <aside id="free-chats" aria-label="对话">
         <div class="free-chat-head">
+          <button id="free-chat-fold" type="button" data-icon="side-fold" aria-expanded="true" aria-label="收起对话"></button>
           <button id="free-chat-new" class="free-chat-new" data-icon="plus" type="button"><span>新建对话</span></button>
-          <button id="free-chat-fold" type="button" data-icon="back" aria-expanded="true" aria-label="收起对话"></button>
         </div>
         <div id="free-chat-list"></div>
         <section id="free-prompts" aria-label="提示词收藏">
@@ -34,7 +34,7 @@
       <div id="free-main">
     <div id="free-thread">
       <div id="free-empty" class="list-empty">
-        <span class="list-empty-mark" data-icon="film"></span>
+        <span class="list-empty-mark" data-icon="image"></span>
         <p>还没有内容。在下面写下想要的画面，选视频、图片，或切成纯聊天。可以加参考图，也可以只写一段话。</p>
       </div>
       <div id="free-log" hidden></div>
@@ -44,10 +44,6 @@
       <div class="free-compose-top">
         <div id="free-side" class="free-side">
           <button id="free-add" class="free-upload" data-icon="image" type="button">图片</button>
-          <div id="free-ends" class="free-ends" hidden>
-            <div id="free-first" class="free-end" data-slot="first"></div>
-            <div id="free-last" class="free-end" data-slot="last"></div>
-          </div>
           <div id="free-pending" class="free-shots" hidden></div>
         </div>
         <textarea id="free-text" rows="2" placeholder="结合图片，写下想要的画面"></textarea>
@@ -91,7 +87,7 @@
         </div>
         <div class="free-compose-go">
           <span id="free-cost">预计花费</span>
-          <button id="free-go" data-icon="upload" type="submit" aria-label="生成"><span class="wait-label">生成</span></button>
+          <button id="free-go" data-icon="plane" type="submit" aria-label="生成"><span class="wait-label">生成</span></button>
         </div>
       </div>
     </form>

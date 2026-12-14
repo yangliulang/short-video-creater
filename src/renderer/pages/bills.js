@@ -198,10 +198,119 @@ function paintKinds(kinds, total) {
   }
 }
 
+const BILL_PAGE = 48
+let shownItems = []
+let painted = 0
+let sheetNode = null
+let moreNode = null
+let moreWatch = null
+const dayStat = new Map()
+
+function billRow(item) {
+  const row = document.createElement("article")
+  row.className = "bill-row"
+  const copy = document.createElement("div")
+  const rowHead = document.createElement("header")
+  const name = document.createElement("strong")
+  name.textContent = item.name || "模型调用"
+  const time = document.createElement("small")
+  time.textContent = clock(item.at)
+  rowHead.append(name, time)
+  copy.append(rowHead)
+  const detail = [item.basis, item.note].filter(Boolean).join(" · ")
+  if (detail) {
+    const note = document.createElement("small")
+    note.textContent = detail
+    copy.append(note)
+  }
+  const price = document.createElement("span")
+  price.className = item.yuan > 0 ? "bill-money" : "bill-money is-free"
+  price.textContent = money(item.yuan)
+  row.append(copy, price)
+  return row
+}
+
+function billGroup(key, sample) {
+  const section = document.createElement("section")
+  section.className = "bill-group"
+  section.dataset.day = key
+  const head = document.createElement("header")
+  head.className = "bill-group-head"
+  const title = document.createElement("strong")
+  const date = sample && dayFrom(sample.at) ? new Date(sample.at) : null
+  title.textContent = date && !Number.isNaN(date.getTime()) ? dayLabel(date) : key
+  const meta = document.createElement("span")
+  const stat = dayStat.get(key) || { sum: 0, count: 0 }
+  meta.textContent = `${yuanText(stat.sum)} · ${stat.count} 次`
+  head.append(title, meta)
+  section.append(head)
+  return section
+}
+
+function placeBillSentinel() {
+  if (painted >= shownItems.length) {
+    if (moreNode) {
+      if (moreWatch) moreWatch.unobserve(moreNode)
+      moreNode.remove()
+    }
+    return
+  }
+  if (!moreNode) {
+    moreNode = document.createElement("div")
+    moreNode.className = "bill-more"
+    moreNode.setAttribute("aria-hidden", "true")
+  }
+  listNode.append(moreNode)
+  if (!moreWatch && typeof IntersectionObserver === "function") {
+    moreWatch = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) appendBills()
+    }, { root: boardNode, rootMargin: "360px 0px" })
+  }
+  if (moreWatch) moreWatch.observe(moreNode)
+}
+
+function appendBillPage() {
+  if (!sheetNode || painted >= shownItems.length) return false
+  const batch = shownItems.slice(painted, painted + BILL_PAGE)
+  const fragment = document.createDocumentFragment()
+  let section = sheetNode.lastElementChild
+  let sectionKey = section ? section.dataset.day || "" : ""
+  for (const item of batch) {
+    const key = dayFrom(item.at) || "未知日期"
+    if (!section || sectionKey !== key) {
+      if (section && !section.isConnected) fragment.append(section)
+      section = billGroup(key, item)
+      sectionKey = key
+    }
+    section.append(billRow(item))
+  }
+  if (section && !section.isConnected) fragment.append(section)
+  sheetNode.append(fragment)
+  painted += batch.length
+  return true
+}
+
+function appendBills() {
+  if (appendBills.busy || !sheetNode) return
+  appendBills.busy = true
+  let pages = 0
+  while (painted < shownItems.length && pages < 8) {
+    appendBillPage()
+    pages += 1
+    if (boardNode.scrollHeight > boardNode.clientHeight + 360) break
+  }
+  placeBillSentinel()
+  appendBills.busy = false
+}
+
 function paintList() {
-  const shown = selected ? entries.filter((item) => dayFrom(item.at) === selected) : entries
+  shownItems = selected ? entries.filter((item) => dayFrom(item.at) === selected) : entries.slice()
+  painted = 0
+  sheetNode = null
+  dayStat.clear()
+  if (moreWatch && moreNode) moreWatch.unobserve(moreNode)
   listNode.replaceChildren()
-  if (!shown.length) {
+  if (!shownItems.length) {
     const sheet = document.createElement("div")
     sheet.className = "bill-sheet"
     const empty = document.createElement("div")
@@ -217,57 +326,18 @@ function paintList() {
     if (typeof mountIcons === "function") mountIcons(listNode)
     return
   }
-  const sheet = document.createElement("div")
-  sheet.className = "bill-sheet"
-  const groups = []
-  for (const item of shown) {
+  for (const item of shownItems) {
     const key = dayFrom(item.at) || "未知日期"
-    let group = groups.find((row) => row.key === key)
-    if (!group) {
-      group = { key, items: [] }
-      groups.push(group)
-    }
-    group.items.push(item)
+    const stat = dayStat.get(key) || { sum: 0, count: 0 }
+    stat.count += 1
+    if (item.yuan > 0) stat.sum += item.yuan
+    dayStat.set(key, stat)
   }
-  for (const group of groups) {
-    const section = document.createElement("section")
-    section.className = "bill-group"
-    const head = document.createElement("header")
-    head.className = "bill-group-head"
-    const title = document.createElement("strong")
-    const date = group.items[0] && dayFrom(group.items[0].at) ? new Date(group.items[0].at) : null
-    title.textContent = date && !Number.isNaN(date.getTime()) ? dayLabel(date) : group.key
-    const meta = document.createElement("span")
-    const sum = group.items.reduce((total, item) => total + (item.yuan > 0 ? item.yuan : 0), 0)
-    meta.textContent = `${yuanText(sum)} · ${group.items.length} 次`
-    head.append(title, meta)
-    section.append(head)
-    for (const item of group.items) {
-      const row = document.createElement("article")
-      row.className = "bill-row"
-      const copy = document.createElement("div")
-      const rowHead = document.createElement("header")
-      const name = document.createElement("strong")
-      name.textContent = item.name || "模型调用"
-      const time = document.createElement("small")
-      time.textContent = clock(item.at)
-      rowHead.append(name, time)
-      copy.append(rowHead)
-      const detail = [item.basis, item.note].filter(Boolean).join(" · ")
-      if (detail) {
-        const note = document.createElement("small")
-        note.textContent = detail
-        copy.append(note)
-      }
-      const price = document.createElement("span")
-      price.className = item.yuan > 0 ? "bill-money" : "bill-money is-free"
-      price.textContent = money(item.yuan)
-      row.append(copy, price)
-      section.append(row)
-    }
-    sheet.append(section)
-  }
-  listNode.append(sheet)
+  sheetNode = document.createElement("div")
+  sheetNode.className = "bill-sheet"
+  listNode.append(sheetNode)
+  boardNode.scrollTop = 0
+  appendBills()
 }
 
 function render(bill) {

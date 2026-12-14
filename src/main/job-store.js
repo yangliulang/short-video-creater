@@ -137,12 +137,15 @@ function freeStage(dir, record, tasks) {
   const finished = new Set(["succeeded", "failed", "expired", "cancelled", "review"])
   const done = mine.some((task) => task.status === "succeeded" || task.status === "review" || (task.plain && fs.existsSync(task.plain)) || (task.video && fs.existsSync(task.video)))
   const running = !done && mine.some((task) => task.status && !finished.has(task.status))
+  const video = done ? "done" : running ? "current" : "wait"
   return {
     current: done ? "已完成" : running ? "生成视频" : "写下想法",
-    steps: [{
-      label: "生成视频",
-      state: done ? "done" : running ? "current" : "wait",
-    }],
+    steps: [
+      { label: "写下想法", state: done || running ? "done" : "current" },
+      { label: "背景故事", state: "wait" },
+      { label: "人物场景", state: "wait" },
+      { label: "生成视频", state: video },
+    ],
   }
 }
 
@@ -152,7 +155,7 @@ function projectStage(dir, record, tasks) {
   const scriptPath = path.join(dir, "script.json")
   let draft = {}
   if (fs.existsSync(scriptPath)) {
-    try { draft = JSON.parse(fs.readFileSync(scriptPath, "utf8")) } catch { draft = {} }
+    try { draft = readJson(scriptPath) } catch { draft = {} }
   }
   const segments = Array.isArray(draft.segments) ? draft.segments : []
   const stories = Array.isArray(record.stories) ? record.stories : []
@@ -271,12 +274,23 @@ function coverPoster(dir, record) {
   return ""
 }
 
+const jsonCache = new Map()
+
+function readJson(file) {
+  const stat = fs.statSync(file)
+  const hit = jsonCache.get(file)
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.value
+  const value = JSON.parse(fs.readFileSync(file, "utf8"))
+  jsonCache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, value })
+  return value
+}
+
 function listJobs() {
   const tasks = readTasks()
   const items = []
   for (const dir of jobDirectories()) {
     try {
-      const record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8"))
+      const record = readJson(path.join(dir, "result.json"))
       const resultStat = fs.statSync(path.join(dir, "result.json"))
       const scriptPath = path.join(dir, "script.json")
       const edited = fs.existsSync(scriptPath)
@@ -290,12 +304,12 @@ function listJobs() {
       const transcriptPath = path.join(dir, "transcript.json")
       if (record.blank) {
         try {
-          const draft = JSON.parse(fs.readFileSync(scriptPath, "utf8"))
+          const draft = readJson(scriptPath)
           lines = Array.isArray(draft.segments) ? draft.segments.length : 0
         } catch { lines = 0 }
       } else if (fs.existsSync(transcriptPath)) {
         try {
-          const transcript = JSON.parse(fs.readFileSync(transcriptPath, "utf8"))
+          const transcript = readJson(transcriptPath)
           const spoken = spokenLines(transcript, record.boundaries, record.probe && record.probe.duration)
           if (spoken.length) lines = spoken.length
         } catch { /* 列表仍用分析时记下的段数 */ }

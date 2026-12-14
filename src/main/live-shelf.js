@@ -7,7 +7,7 @@ const { app } = require("electron")
 
 const EXTENSION_ID = "pdcealamjckdfdadiihbibflmoglopdh"
 const HOST_NAME = "com.pianxi.shelf"
-const ACTIONS = new Set(["warm", "explain", "stock", "sort", "read", "interact", "grab"])
+const ACTIONS = new Set(["warm", "explain", "stock", "sort", "read", "interact", "grab", "import"])
 
 const queue = []
 const waiters = []
@@ -44,7 +44,7 @@ function installNativeHost() {
   const launcher = writeHostLauncher(script)
   const manifest = {
     name: HOST_NAME,
-    description: "杨六郎直播货架",
+    description: "直播中控连接器",
     path: launcher,
     type: "stdio",
     allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],
@@ -742,12 +742,12 @@ async function deliverShelfToChrome(command) {
   return null
 }
 
-function waitForHost(command) {
+function waitForHost(command, wait = 4500) {
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
       pending.delete(command.id)
       resolve({ ok: false, reason: "offline" })
-    }, 4500)
+    }, wait)
     pending.set(command.id, (message) => {
       clearTimeout(timer)
       resolve(message || { ok: false, reason: "offline" })
@@ -763,7 +763,7 @@ async function askShelf(input) {
   const spoken = String(input && input.text || "").replace(/[`$]/g, "").replace(/\s+/g, " ").trim().slice(0, 80)
   if (action === "interact" && spoken.length < 2) return { ok: false, reason: "need-text" }
   const name = String(input && input.name || "").replace(/\s+/g, " ").trim()
-  if (action !== "interact" && action !== "grab" && name.length < 2) return { ok: false, reason: "need-name" }
+  if (action !== "interact" && action !== "grab" && action !== "import" && name.length < 2) return { ok: false, reason: "need-name" }
   if (action === "stock" && input && input.commit && !String(input.qty || "").replace(/\D/g, "")) return { ok: false, reason: "need-qty" }
   if (action === "sort" && input && input.commit && !String(input.index || "").replace(/\D/g, "")) return { ok: false, reason: "need-index" }
   const command = {
@@ -778,6 +778,7 @@ async function askShelf(input) {
     start: !!(input && input.start),
     half: !!(input && input.half),
   }
+  if (action === "import") return waitForHost(command, 180000)
   const direct = await deliverShelfToChrome(command)
   if (direct && direct.reached) return direct
   return waitForHost(command)

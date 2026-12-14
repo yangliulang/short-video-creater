@@ -3,6 +3,11 @@ body.free-page {
   overflow: hidden;
 }
 
+body.free-page .page-head,
+body.free-page .history-bar {
+  background: transparent;
+}
+
 body.free-page .page-title-row h1 {
   display: flex;
   align-items: center;
@@ -82,8 +87,8 @@ button.free-chat-new {
 }
 
 #free-chat-fold .icon {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   color: var(--muted);
 }
 
@@ -883,35 +888,6 @@ button.free-upload:hover:not(:disabled):not(.ghost) .icon {
   color: var(--text);
 }
 
-.free-ends {
-  display: contents;
-}
-
-.free-end {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  flex: none;
-}
-
-.free-end.is-entering {
-  animation: free-shot-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.free-end-tag {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  z-index: 1;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(8, 7, 6, 0.82);
-  color: #f3ecdf;
-  font-size: 10px;
-  line-height: 16px;
-  pointer-events: none;
-}
-
 #free-pending { display: contents; }
 
 #free-text {
@@ -1408,7 +1384,6 @@ button.free-shot-remove:hover:not(:disabled):not(.ghost) .icon {
   .free-shot,
   .free-shot.is-entering,
   .free-shot.is-leaving,
-  .free-end.is-entering,
   .free-menu.is-open .free-menu-pop,
   #free-ref-menu.is-open,
   .free-chevron .icon,

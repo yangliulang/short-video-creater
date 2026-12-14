@@ -23,6 +23,7 @@ let lineupCenteredId = ""
 let lineupSwitching = false
 let painted = false
 let freshId = ""
+let arrivingIds = new Set()
 let editedId = ""
 
 function motionReduced() {
@@ -202,6 +203,7 @@ function paintList() {
     list.replaceChildren()
     pickedIds = []
     liveLineup = []
+    arrivingIds = new Set()
     painted = true
     paintPickTools()
     paintLineup()
@@ -212,8 +214,13 @@ function paintList() {
     const row = document.createElement("div")
     row.className = "live-product"
     row.dataset.id = item.id
-    if (painted && item.id === freshId && !motionReduced()) row.classList.add("is-arriving")
+    if (painted && (item.id === freshId || arrivingIds.has(item.id)) && !motionReduced()) row.classList.add("is-arriving")
     if (painted && item.id === editedId) row.classList.add("is-edited")
+    const seal = document.createElement("span")
+    seal.className = "kind-seal"
+    seal.textContent = item.shelf ? "自动创建" : "手动创建"
+    row.append(seal)
+    if (item.shelf) row.classList.add("is-shelf")
     if (products.length > 1) {
       const grip = document.createElement("button")
       grip.type = "button"
@@ -260,6 +267,7 @@ function paintList() {
   mountIcons(list)
   const markedId = editedId
   freshId = ""
+  arrivingIds = new Set()
   editedId = ""
   painted = true
   paintPickTools()
@@ -374,6 +382,11 @@ function paintLineup() {
   if (note) note.textContent = inStudio ? `产品列表 · ${source.length} 款` : `已选 ${source.length} 个，按勾选顺序讲`
   go.hidden = inStudio
   go.disabled = !pickedIds.length
+  const drop = document.querySelector("#live-lineup-drop")
+  if (drop) {
+    drop.hidden = inStudio
+    drop.disabled = !pickedIds.length || drop.dataset.busy === "1"
+  }
   const roamOn = !!(lineupRoam && lineupRoam.mode !== "order")
   const orderOn = !!(lineupRoam && lineupRoam.mode === "order")
   const several = source.length > 1
@@ -409,7 +422,13 @@ function paintLineup() {
     const mark = document.createElement("b")
     mark.textContent = String(index + 1)
     const name = document.createElement("span")
-    name.textContent = item.name || "未命名"
+    name.className = "live-lineup-name"
+    const track = document.createElement("span")
+    track.className = "live-lineup-name-track"
+    const label = document.createElement("span")
+    label.textContent = item.name || "未命名"
+    track.append(label)
+    name.append(track)
     button.append(mark, name)
     button.addEventListener("click", () => {
       if (!document.body.classList.contains("is-studio")) {
@@ -429,6 +448,7 @@ function paintLineup() {
   }))
   lineupArriving = new Set()
   placeLineupHost()
+  fitLineupNames(row)
   const shownId = inStudio ? (lineupShownId || (opened && opened.id) || "") : ""
   if (shownId && shownId !== lineupCenteredId) {
     lineupCenteredId = shownId
@@ -461,7 +481,19 @@ function placeLineupHost() {
   const cue = document.querySelector("#cue")
   const inStudio = document.body.classList.contains("is-studio")
   if (inStudio && cue) {
+    const top = cue.querySelector("#cue-top")
     const dock = document.querySelector("#cue-stage-dock")
+    const popped = document.body.classList.contains("is-stage-out")
+    const game = document.querySelector("#desk") && document.querySelector("#desk").classList.contains("is-game")
+    if (popped && !game) {
+      if (dock && dock.parentElement === cue) cue.insertBefore(bar, dock)
+      else if (bar.parentElement !== cue) cue.appendChild(bar)
+      return
+    }
+    if (top) {
+      if (bar.parentElement !== top) top.appendChild(bar)
+      return
+    }
     if (dock && dock.parentElement === cue) cue.insertBefore(bar, dock)
     else if (bar.parentElement !== cue) cue.appendChild(bar)
     return
@@ -644,6 +676,16 @@ async function confirmLineup() {
     if (banner) group.forEach((item) => wearGlobalBanner(item, banner))
   }
   showStudio(group[0])
+  openShelfGame(group[0])
+}
+
+function openShelfGame(product) {
+  if (typeof window.enterStageGame !== "function") return
+  const stage = document.getElementById("stage")
+  const on = !!(stage && stage.classList.contains("is-game"))
+  const want = !!(product && product.shelf)
+  if (on === want) return
+  window.enterStageGame(want)
 }
 
 function readStoredGlobalBanner() {
@@ -756,6 +798,7 @@ async function switchLiveProduct(id) {
   paintPictureList()
   markStageReelCurrent()
   lineupSwitching = false
+  openShelfGame(product)
   return true
 }
 
@@ -1217,13 +1260,93 @@ function startStageReel() {
 }
 
 function syncStudioChrome() {
-  const locked = document.body.classList.contains("is-studio")
   if (window.pianxi && window.pianxi.setStudioSizeLocked) {
-    window.pianxi.setStudioSizeLocked(locked).catch(() => {})
+    window.pianxi.setStudioSizeLocked(false).catch(() => {})
   }
 }
 
+let packReady = false
+let packTicket = 0
+
+function hidePackGate() {
+  packTicket += 1
+  const gate = document.getElementById("live-pack-gate")
+  if (gate) gate.hidden = true
+}
+
+function paintPackGate(status) {
+  const gate = document.getElementById("live-pack-gate")
+  const title = document.getElementById("live-pack-title")
+  const copy = document.getElementById("live-pack-copy")
+  const install = document.getElementById("live-pack-install")
+  const again = document.getElementById("live-pack-again")
+  if (!gate || !title || !copy || !install) return
+  const extensionName = status.extensionName || "直播中控连接器"
+  const reason = status.reason || "随机播放、顺序轮播、预热和讲解，都要经过它跟浏览器里的中控台说话。"
+  if (status.checking) {
+    title.textContent = "正在确认直播中控连接器"
+    copy.textContent = "先看这台电脑有没有 Chrome，以及浏览器里有没有装上直播中控连接器。"
+    install.hidden = true
+  } else if (!status.chrome) {
+    title.textContent = "还没有找到 Chrome"
+    copy.textContent = `直播中控连接器要装在 Chrome 里。${reason}先装上 Chrome，再回来。`
+    install.hidden = false
+    install.textContent = "去安装 Chrome"
+  } else if (!status.installed) {
+    title.textContent = "Chrome 里还没有直播中控连接器"
+    copy.textContent = `${reason}点安装之后，会打开扩展页面。访达停在上一层，并选中这个扩展文件夹。打开右上角的开发者模式，把选中的文件夹拖进页面。`
+    install.hidden = false
+    install.textContent = "安装扩展"
+  } else {
+    title.textContent = "直播中控连接器还没打开"
+    copy.textContent = `扩展已经在 Chrome 里。打开扩展页面，把「${extensionName}」的开关打开。`
+    install.hidden = false
+    install.textContent = "打开扩展页面"
+  }
+  if (again) again.hidden = !!status.checking
+  gate.hidden = false
+  if (typeof mountIcons === "function") mountIcons(gate)
+}
+
+function watchBrowserPack() {
+  if (watchBrowserPack.bound) return
+  watchBrowserPack.bound = true
+  window.addEventListener("focus", () => {
+    if (!document.body.classList.contains("is-studio")) return
+    ensureBrowserPack(true)
+  })
+  window.setInterval(() => {
+    if (!document.body.classList.contains("is-studio")) return
+    ensureBrowserPack(true)
+  }, 4000)
+}
+
+async function ensureBrowserPack(force) {
+  if (!window.pianxi || !window.pianxi.browserPackStatus) return true
+  if (packReady && !force) return true
+  const ticket = ++packTicket
+  const gate = document.getElementById("live-pack-gate")
+  const showing = !!(gate && !gate.hidden)
+  const pending = window.pianxi.browserPackStatus("live-shelf").catch(() => null)
+  const timer = window.setTimeout(() => {
+    if (ticket !== packTicket || packReady || showing) return
+    paintPackGate({ checking: true, chrome: true, installed: false })
+  }, 180)
+  const status = await pending
+  window.clearTimeout(timer)
+  if (ticket !== packTicket) return false
+  packReady = !!(status && status.ready)
+  if (packReady) {
+    const gate = document.getElementById("live-pack-gate")
+    if (gate) gate.hidden = true
+    return true
+  }
+  paintPackGate(status || { chrome: false, installed: false })
+  return false
+}
+
 function showLibrary() {
+  hidePackGate()
   if (lineupRoam) stopLineupRoam()
   opened = null
   liveLineup = []
@@ -1278,6 +1401,7 @@ function showStudio(product) {
   startStageReel()
   markStageReelCurrent()
   syncStudioChrome()
+  ensureBrowserPack(true)
 }
 
 function openDialog(dialog) {
@@ -1365,6 +1489,22 @@ async function askConfirm(title, text, ok) {
   return askDialog(dialog)
 }
 
+async function confirmClearPicture(action) {
+  if (!document.body.classList.contains("is-studio")) return true
+  const kind = typeof window.livePictureOn === "function" ? window.livePictureOn() : ""
+  if (!kind) return true
+  const what = kind === "game" ? "游戏" : "视频"
+  return askConfirm("正在播的画面会断", `${what}还在播。${action}之后，现在的画面会被清掉。`, action)
+}
+
+function menuLeaveLabel(node) {
+  if (!node) return "离开"
+  if (node.matches("[data-sign-out]")) return "退出"
+  if (node.matches(".brand") || node.dataset.page === "home") return "去首页"
+  const name = (node.textContent || "").replace(/\s+/g, "").trim()
+  return name ? `去${name}` : "离开"
+}
+
 function dismissRow(row) {
   const others = [...list.children].filter((node) => node !== row)
   const before = new Map(others.map((node) => [node, node.getBoundingClientRect()]))
@@ -1408,6 +1548,7 @@ async function openProduct(id) {
     products = data.products
     liveLineup = []
     showStudio(data.opened)
+    openShelfGame(data.opened)
   } catch (error) {
     toastError(error, "这个商品没有打开。")
   }
@@ -2909,6 +3050,77 @@ async function designBanner() {
   })
 }
 
+for (const button of document.querySelectorAll(".live-import")) {
+  button.addEventListener("click", () => importShelfProducts())
+}
+
+const packInstall = document.getElementById("live-pack-install")
+const packAgain = document.getElementById("live-pack-again")
+const packBack = document.getElementById("live-pack-back")
+if (packInstall) {
+  packInstall.addEventListener("click", async () => {
+    if (!window.pianxi || !window.pianxi.browserPackInstall) return
+    packInstall.disabled = true
+    try {
+      const result = await window.pianxi.browserPackInstall("live-shelf")
+      if (result && result.reason === "missing-files") showToast("这个应用里没有找到直播中控连接器。")
+    } catch (error) {
+      toastError(error, "没有打开安装。")
+    }
+    packInstall.disabled = false
+  })
+}
+if (packAgain) packAgain.addEventListener("click", () => { ensureBrowserPack(true) })
+if (packBack) packBack.addEventListener("click", async () => {
+  if (document.body.classList.contains("is-studio")) {
+    if (!(await confirmClearPicture("返回商品"))) return
+    showLibrary()
+    return
+  }
+  hidePackGate()
+})
+watchBrowserPack()
+
+async function importShelfProducts() {
+  if (!(await ensureBrowserPack(true))) return
+  const buttons = [...document.querySelectorAll(".live-import")]
+  if (buttons.some((button) => button.dataset.busy === "1")) return
+  buttons.forEach((button) => {
+    button.dataset.busy = "1"
+    button.disabled = true
+  })
+  showToast("正在从百应中控台读取商品。")
+  try {
+    const data = await window.pianxi.importLiveShelf()
+    products = data.products || []
+    const ids = (Array.isArray(data.ids) ? data.ids : []).filter((id) => products.some((item) => item.id === id))
+    try { localStorage.setItem("liulang-product-order", JSON.stringify(products.map((item) => item.id))) } catch { /* 先按这次读到的顺序显示 */ }
+    pickedIds = ids
+    lineupArriving = new Set(ids)
+    arrivingIds = new Set(Array.isArray(data.createdIds) ? data.createdIds : [])
+    freshId = ""
+    paintList()
+    paintLineup()
+    const made = data.created || 0
+    const total = data.total || ids.length
+    const kept = Math.max(0, total - made)
+    const missed = data.missed ? `有 ${data.missed} 张主图没能存下来。` : ""
+    const lead = made && kept
+      ? `按中控台的顺序建好了 ${made} 款，另外 ${kept} 款原来就在，都勾上了。`
+      : made
+        ? `按中控台的顺序建好了 ${made} 款，已经勾上。`
+        : `这 ${total} 款已经在列表里，按中控台的顺序勾上了。`
+    showToast(`${lead}${missed}点确认讲解就进游戏。`)
+  } catch (error) {
+    toastError(error, "没有从中控台建出来。")
+  } finally {
+    buttons.forEach((button) => {
+      button.dataset.busy = ""
+      button.disabled = false
+    })
+  }
+}
+
 for (const button of createButtons) {
   button.addEventListener("click", () => {
     showDraftVideo("", "")
@@ -3168,7 +3380,10 @@ document.addEventListener("click", (event) => {
   if (event.target.closest("#live-script-styles") || event.target.closest("#live-write-script")) return
   menu.hidden = true
 })
-backButton.addEventListener("click", () => showLibrary())
+backButton.addEventListener("click", async () => {
+  if (!(await confirmClearPicture("返回商品"))) return
+  showLibrary()
+})
 
 const SHELF_ACTIONS = [
   ["warm", "预热"],
@@ -3275,22 +3490,83 @@ function closeShelfIfStale() {
   placeShelfMenu(menu, pick)
 }
 
+function fitLineupNames(row) {
+  if (!row) return
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  row.querySelectorAll(".live-lineup-name").forEach((host) => {
+    const track = host.querySelector(".live-lineup-name-track")
+    const label = track && track.querySelector("span:not([data-marquee-copy])")
+    if (!track || !label) return
+    const room = host.clientWidth
+    const capped = track.style.maxWidth
+    track.style.maxWidth = "none"
+    const textWidth = label.offsetWidth
+    track.style.maxWidth = capped
+    const overflow = room > 2 && textWidth > room + 1
+    if (!overflow || reduced) {
+      track.querySelectorAll("[data-marquee-copy]").forEach((node) => node.remove())
+      host.classList.remove("is-marquee")
+      delete host.dataset.shift
+      return
+    }
+    const shift = textWidth + 32
+    if (host.dataset.shift === String(shift) && track.querySelector("[data-marquee-copy]")) return
+    track.querySelectorAll("[data-marquee-copy]").forEach((node) => node.remove())
+    const copy = label.cloneNode(true)
+    copy.dataset.marqueeCopy = "1"
+    copy.setAttribute("aria-hidden", "true")
+    track.append(copy)
+    host.dataset.shift = String(shift)
+    track.style.setProperty("--marquee-shift", `${shift}px`)
+    track.style.setProperty("--marquee-time", `${Math.max(shift / 28, 5)}s`)
+    host.classList.add("is-marquee")
+  })
+}
+
+function watchLineupNames() {
+  const row = document.querySelector("#live-lineup-picks")
+  if (!row || row.dataset.marquee === "1") return
+  row.dataset.marquee = "1"
+  const observer = new ResizeObserver(() => fitLineupNames(row))
+  observer.observe(row)
+  window.addEventListener("resize", () => fitLineupNames(row))
+}
+
 function placeShelfMenu(menu, pick) {
   const box = pick.getBoundingClientRect()
   const rect = menu.getBoundingClientRect()
-  const stage = document.querySelector("#stage")
+  const popped = document.body.classList.contains("is-stage-out")
+  const stage = popped ? null : document.querySelector("#stage")
+  const stageHere = stage && stage.ownerDocument === document ? stage : null
   const cue = document.querySelector("#cue")
-  const stageRight = stage ? stage.getBoundingClientRect().right : 0
-  const cueLeft = cue ? cue.getBoundingClientRect().left : 0
-  const floor = Math.max(stageRight, cueLeft) + 8
-  let left = box.left
-  const maxLeft = window.innerWidth - rect.width - 8
-  if (left > maxLeft) left = maxLeft
-  if (left < floor) left = floor
-  let top = box.top - rect.height - 8
-  if (top < 8) top = box.bottom + 8
-  menu.style.left = `${left}px`
-  menu.style.top = `${top}px`
+  const cueHere = cue && cue.ownerDocument === document ? cue : null
+  const stageRight = stageHere ? stageHere.getBoundingClientRect().right : 0
+  const cueLeft = cueHere ? cueHere.getBoundingClientRect().left : 0
+  const floor = Math.max(stageRight, cueLeft, 12)
+  const gap = 8
+  const edge = 22
+  let left = box.left + (box.width - rect.width) / 2
+  const maxLeft = Math.max(floor, window.innerWidth - rect.width - 12)
+  left = Math.min(maxLeft, Math.max(floor, left))
+  const center = box.left + box.width / 2
+  if (center < left + edge) left = Math.max(floor, center - edge)
+  if (center > left + rect.width - edge) left = Math.min(maxLeft, center - rect.width + edge)
+  const below = box.top - rect.height - gap < 8
+  const top = below ? box.bottom + gap : box.top - rect.height - gap
+  const arrow = Math.max(edge, Math.min(Math.max(edge, rect.width - edge), center - left))
+  menu.classList.toggle("is-below", below)
+  menu.style.setProperty("--shelf-arrow", `${arrow}px`)
+  menu.style.left = `${Math.round(left)}px`
+  menu.style.top = `${Math.round(top)}px`
+}
+
+function repositionShelfMenu() {
+  const menu = document.getElementById("live-shelf-menu")
+  if (!menu || menu.hidden) return
+  const id = menu.dataset.id || ""
+  const pick = id && document.querySelector(`#live-lineup-picks .live-lineup-pick[data-id="${CSS.escape(id)}"]`)
+  if (!pick) return
+  placeShelfMenu(menu, pick)
 }
 
 function openShelfMenu(pick) {
@@ -3441,6 +3717,7 @@ function setShelfExplain(menu, explaining) {
 }
 
 function fillShelfStock(menu) {
+  if (!packReady) return
   const input = menu && menu.querySelector("[data-shelf='stock']")
   const sortInput = menu && menu.querySelector("[data-shelf='sort']")
   const stockBusy = !input || input.dataset.edited === "1" || document.activeElement === input
@@ -3579,6 +3856,7 @@ function pushShelfStock(menu, commit) {
 }
 
 async function sendShelf(menu, action) {
+  if (!(await ensureBrowserPack())) return
   if (!menu || menu.dataset.busy === "1") return
   if (!(menu.dataset.name || "").trim()) {
     showToast("先写上中控台的完整标题，或贴上悬停出来的商品 ID。")
@@ -3627,6 +3905,9 @@ function bindShelfHover() {
 }
 
 bindShelfHover()
+watchLineupNames()
+window.addEventListener("resize", repositionShelfMenu)
+window.addEventListener("scroll", repositionShelfMenu, true)
 
 document.addEventListener("pointerdown", (event) => {
   const menu = document.getElementById("live-shelf-menu")
@@ -3637,6 +3918,94 @@ document.addEventListener("pointerdown", (event) => {
 
 const lineupGo = document.querySelector("#live-lineup-go")
 if (lineupGo) lineupGo.addEventListener("click", () => { confirmLineup() })
+
+function dismissRows(rows) {
+  const going = rows.filter((row) => row && row.isConnected)
+  if (!going.length) return Promise.resolve()
+  const marked = new Set(going)
+  const others = [...list.children].filter((node) => !marked.has(node))
+  const before = new Map(others.map((node) => [node, node.getBoundingClientRect()]))
+  if (motionReduced()) {
+    going.forEach((row) => row.remove())
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    let pending = going.length
+    let done = false
+    function finish() {
+      if (done) return
+      pending -= 1
+      if (pending > 0) return
+      done = true
+      going.forEach((row) => row.remove())
+      for (const node of others) {
+        const prev = before.get(node)
+        const next = node.getBoundingClientRect()
+        const dy = prev.top - next.top
+        if (!dy) continue
+        node.style.transition = "none"
+        node.style.transform = `translateY(${dy}px)`
+      }
+      requestAnimationFrame(() => {
+        for (const node of others) {
+          if (!node.style.transform) continue
+          node.style.transition = "transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)"
+          node.style.transform = ""
+          node.addEventListener("transitionend", () => { node.style.transition = "" }, { once: true })
+        }
+      })
+      resolve()
+    }
+    going.forEach((row) => {
+      row.classList.add("is-leaving")
+      row.addEventListener("animationend", finish, { once: true })
+    })
+    window.setTimeout(() => {
+      if (done) return
+      pending = 1
+      finish()
+    }, 400)
+  })
+}
+
+async function removePickedProducts() {
+  const drop = document.querySelector("#live-lineup-drop")
+  if (drop && drop.dataset.busy === "1") return
+  const chosen = pickedIds.map((id) => products.find((item) => item.id === id)).filter(Boolean)
+  if (!chosen.length) return
+  const shown = chosen.slice(0, 4).map((item) => `「${item.name || "未命名"}」`).join("")
+  const who = chosen.length > 4 ? `${shown}等 ${chosen.length} 个商品` : shown
+  const title = chosen.length === 1 ? "删掉这个商品" : `删掉这 ${chosen.length} 个商品`
+  const okLabel = chosen.length === 1 ? `删掉${chosen[0].name || "未命名"}` : `删掉这 ${chosen.length} 个`
+  const ok = await askConfirm(title, `${who}的片子、横幅、介绍和讲解都会从直播助手里去掉。电脑上的原文件还在。`, okLabel)
+  if (!ok) return
+  if (drop) drop.dataset.busy = "1"
+  const rows = chosen.map((item) => list.querySelector(`.live-product[data-id="${CSS.escape(item.id)}"]`)).filter(Boolean)
+  await dismissRows(rows)
+  let data = null
+  try {
+    for (const item of chosen) data = await window.pianxi.removeLive(item.id)
+  } catch (error) {
+    if (data && data.products) products = data.products
+    pickedIds = pickedIds.filter((id) => products.some((item) => item.id === id))
+    liveLineup = liveLineup.filter((product) => products.some((item) => item.id === product.id))
+    if (drop) delete drop.dataset.busy
+    paintList()
+    paintLineup()
+    toastError(error, "没有全部删掉。")
+    return
+  }
+  products = data.products
+  const gone = new Set(chosen.map((item) => item.id))
+  pickedIds = pickedIds.filter((id) => !gone.has(id))
+  liveLineup = liveLineup.filter((product) => !gone.has(product.id))
+  if (drop) delete drop.dataset.busy
+  paintList()
+  paintLineup()
+}
+
+const lineupDrop = document.querySelector("#live-lineup-drop")
+if (lineupDrop) lineupDrop.addEventListener("click", () => { removePickedProducts() })
 const pickAllButton = document.querySelector("#live-pick-all")
 if (pickAllButton) pickAllButton.addEventListener("click", () => pickAll())
 bindProductSort()
@@ -3925,6 +4294,8 @@ function markLectureOn() {
   const button = document.querySelector("#live-read")
   if (button) button.setAttribute("aria-pressed", "true")
   setCueReadLabel(document.querySelector("#live-pause"), "暂停")
+  if (!lectureMotion) lectureMotion = "read"
+  paintLectureMotion()
 }
 
 function waitCueQuiet() {
@@ -4549,6 +4920,10 @@ function requestShelfExplain(product, start) {
 }
 
 function explainShelfProduct(product) {
+  if (!packReady) {
+    ensureBrowserPack(true)
+    return
+  }
   if (!product) return
   const name = String(product.consoleName || "").trim()
   if (name.length < 2) {
@@ -4731,9 +5106,13 @@ function beginDeskLecture() {
   startCarriedLecture(lectureCarry())
 }
 
-function toggleLineupPlay(mode) {
-  if (lineupRoam && (lineupRoam.mode || "random") === mode) stopLineupRoam()
-  else startLineupRoam(mode)
+async function toggleLineupPlay(mode) {
+  if (lineupRoam && (lineupRoam.mode || "random") === mode) {
+    stopLineupRoam()
+    return
+  }
+  if (!(await ensureBrowserPack())) return
+  startLineupRoam(mode)
 }
 
 const lineupRoamButton = document.querySelector("#live-lineup-roam")
@@ -4763,14 +5142,35 @@ document.addEventListener("selectstart", (event) => {
   event.preventDefault()
 })
 
-document.addEventListener("click", (event) => {
-  if (!opened) return
-  const liveNav = event.target.closest('.app-nav [data-page="live"]')
-  const button = event.target.closest('[data-nav="back"]')
-  if (!liveNav && (!button || button.disabled)) return
+document.addEventListener("click", async (event) => {
+  const target = event.target
+  if (!target || !target.closest) return
+  const signingOut = target.closest("[data-sign-out]")
+  const going = target.closest("[data-go]")
+  const back = target.closest('[data-nav="back"]')
+  const liveNav = target.closest('.app-nav [data-page="live"]')
+  const inStudio = document.body.classList.contains("is-studio")
+  const libraryShortcut = opened && (liveNav || (back && !back.disabled))
+  const menuLeave = inStudio && (signingOut || going)
+  if (!libraryShortcut && !menuLeave) return
+  if (going && !liveNav && !signingOut && location.pathname.endsWith(going.dataset.go || "")) return
   event.preventDefault()
   event.stopPropagation()
-  showLibrary()
+  const action = (liveNav || (back && !going)) ? "返回商品" : menuLeaveLabel(signingOut || going)
+  if (!(await confirmClearPicture(action))) return
+  if (signingOut) {
+    try { sessionStorage.removeItem("liulang-gate") } catch { /* 这次先退出 */ }
+    location.replace(pageHref("login"))
+    return
+  }
+  if (liveNav || (back && !going)) {
+    showLibrary()
+    return
+  }
+  if (typeof window.pianxiFlush === "function") {
+    try { await window.pianxiFlush() } catch { /* 离开前保存失败也继续走 */ }
+  }
+  location.assign(going.dataset.go)
 }, true)
 
 videoButton.addEventListener("click", async () => {
@@ -4923,7 +5323,6 @@ scriptButton.addEventListener("click", async () => {
     if (gap) gap.remove()
     host.append(fieldRow({ key: "", text: "" }, { keyLabel: "开场", textLabel: "写下这一段要讲的话", long: true }))
   }
-  dialog.querySelector("#live-script-clear").onclick = () => { clearLectureScript() }
   const ok = await askDialog(dialog)
   if (!ok) return
   try {
@@ -5000,6 +5399,7 @@ window.noteGameRoamLevel = noteGameRoamLevel
 window.pokeGameExplain = pokeGameExplain
 let speechAsking = false
 let speechHold = null
+let lectureMotion = ""
 let speechAt = 0
 let replyBlocking = false
 let replyPlaying = false
@@ -5016,7 +5416,21 @@ function setCueReadLabel(button, text) {
   if (typeof decorateIcon === "function") decorateIcon(button)
 }
 
+function paintLectureMotion() {
+  const read = document.querySelector("#live-read")
+  const replay = document.querySelector("#live-replay")
+  const active = !!(speechBusy || speechHold)
+  const held = !!(speechHold && !speechBusy)
+  ;[[read, "read"], [replay, "replay"]].forEach(([button, name]) => {
+    if (!button) return
+    const on = active && lectureMotion === name
+    button.classList.toggle("is-turning", on)
+    button.classList.toggle("is-held", on && held)
+  })
+}
+
 function resetReadButton() {
+  lectureMotion = ""
   const button = document.querySelector("#live-read")
   if (button) {
     setCueReadLabel(button, "开始讲解")
@@ -5026,6 +5440,7 @@ function resetReadButton() {
   if (replay) replay.setAttribute("aria-pressed", "false")
   const pause = document.querySelector("#live-pause")
   setCueReadLabel(pause, "暂停")
+  paintLectureMotion()
 }
 
 const speechNodes = new Set()
@@ -5118,6 +5533,7 @@ function rewindAudio(audio) {
 
 function playKeptSpeech(audios) {
   if (stageGameOn()) return
+  lectureMotion = "replay"
   const button = document.querySelector("#live-replay")
   if (button) button.setAttribute("aria-pressed", "true")
   document.querySelectorAll("#cue section.is-reading").forEach((section) => section.classList.remove("is-reading"))
@@ -5141,6 +5557,11 @@ function runSpeech(list, index, fromStart) {
   speechToken = token
   speechBusy = true
   speechHold = null
+  if (!lectureMotion) {
+    const replay = document.querySelector("#live-replay")
+    lectureMotion = replay && replay.getAttribute("aria-pressed") === "true" ? "replay" : "read"
+  }
+  paintLectureMotion()
   if (speechFeed && speechFeed.playlist === list) speechFeed.token = token
   setCueReadLabel(document.querySelector("#live-pause"), "暂停")
   let cursor = index
@@ -5326,6 +5747,7 @@ function pauseSpeech() {
   document.querySelectorAll("#cue section.is-reading").forEach((item) => item.classList.remove("is-reading"))
   if (section) section.classList.add("is-reading")
   setCueReadLabel(document.querySelector("#live-pause"), "继续")
+  paintLectureMotion()
 }
 
 function nextSpokenAudio() {
@@ -5993,6 +6415,10 @@ function noteInteractSent(ticket) {
 }
 
 async function sendInteract(ticket, mode) {
+  if (!packReady) {
+    ensureBrowserPack(true)
+    return
+  }
   if (!interactStill(ticket, mode)) {
     if (mode === "later") noteInteractSent(ticket)
     return
@@ -6085,9 +6511,22 @@ function closeInteractBox() {
   }, { once: true })
 }
 
+function restorePoppedInteract() {
+  if (!document.body.classList.contains("is-stage-out")) return
+  const steer = document.querySelector("#live-steer-box")
+  const grab = document.querySelector("#live-grab-box")
+  if (steer && !steer.hidden) return
+  if (grab && !grab.hidden) return
+  openInteractBox()
+}
+
 document.querySelector("#live-interact")?.addEventListener("click", () => {
   const box = document.querySelector("#live-interact-box")
   if (!box) return
+  if (document.body.classList.contains("is-stage-out")) {
+    openInteractBox()
+    return
+  }
   if (box.hidden || box.classList.contains("is-leaving")) openInteractBox()
   else closeInteractBox()
 })
@@ -6353,6 +6792,10 @@ function qaLeave(ticket, mode, job) {
 }
 
 async function pullGrab(ticket, mode) {
+  if (!packReady) {
+    ensureBrowserPack(true)
+    return
+  }
   if (stageGameOn()) {
     if (mode === "later") queueNextQa(ticket, true)
     return
@@ -6450,6 +6893,7 @@ function closeGrabBox() {
   if (motionReduced() || !box.classList.contains("is-in")) {
     box.classList.remove("is-in", "is-leaving")
     box.hidden = true
+    restorePoppedInteract()
     return
   }
   box.classList.remove("is-in")
@@ -6457,6 +6901,7 @@ function closeGrabBox() {
   box.addEventListener("animationend", () => {
     box.classList.remove("is-leaving")
     box.hidden = true
+    restorePoppedInteract()
   }, { once: true })
 }
 
@@ -6880,23 +7325,11 @@ document.querySelector("#live-reply-box")?.addEventListener("submit", async (eve
   }
 })
 
-document.querySelector("#live-clear-script").addEventListener("click", () => { clearLectureScript() })
-
 function lectureGoing() {
   if (lectureLeft() > 0) return true
   if (speechBusy || speechHold || speechFeed) return true
   return !!document.querySelector("#cue .cue-list section.is-reading")
 }
-
-document.querySelector("#live-more").addEventListener("click", async () => {
-  if (!lectureGoing()) {
-    showToast("还没开始讲解。")
-    return
-  }
-  const extra = await askMoreTime()
-  if (!extra) return
-  if (addLectureTime(extra)) showToast("时间加上了。")
-})
 
 document.querySelector("#live-pause").addEventListener("click", () => {
   const replyAudio = document.querySelector("#live-reply-audio")
@@ -6930,19 +7363,6 @@ document.querySelector("#live-replay").addEventListener("click", () => {
   playKeptSpeech(kept)
 })
 
-function customDuration() {
-  const hourInput = document.querySelector("#live-hour-h")
-  const minuteInput = document.querySelector("#live-hour-m")
-  let hours = Math.floor(Number(hourInput.value))
-  let minutes = Math.floor(Number(minuteInput.value))
-  if (!Number.isFinite(hours) || hours < 0) hours = 0
-  if (!Number.isFinite(minutes) || minutes < 0) minutes = 0
-  hours += Math.floor(minutes / 60)
-  minutes %= 60
-  if (hours > 12) return -1
-  return (hours * 60 + minutes) * 60 * 1000
-}
-
 function lineupClockHeld() {
   return document.body.classList.contains("is-studio") && liveLineup.length > 1 && lectureEndsAt > Date.now()
 }
@@ -6955,32 +7375,22 @@ function askHours() {
     })
   }
   const dialog = document.querySelector("#live-hours")
-  const hourInput = dialog.querySelector("#live-hour-h")
-  const minuteInput = dialog.querySelector("#live-hour-m")
-  const extendButton = dialog.querySelector("#live-hour-extend")
-  hourInput.value = ""
-  minuteInput.value = ""
-  extendButton.setAttribute("aria-pressed", "true")
+  const extendBox = dialog.querySelector("#live-hour-extend")
+  extendBox.checked = true
   openDialog(dialog)
   return new Promise((resolve) => {
     const form = dialog.querySelector("form")
     const cancel = dialog.querySelector("[data-cancel]")
-    const picks = [...dialog.querySelectorAll("[data-hours]")]
-    picks.forEach((button) => button.setAttribute("aria-pressed", "false"))
     let settled = false
-    function picked(duration) {
+    function picked() {
       return {
-        duration,
-        extend: extendButton.getAttribute("aria-pressed") === "true",
+        duration: 0,
+        extend: extendBox.checked,
       }
     }
     async function finish(value) {
       if (settled) return
       settled = true
-      picks.forEach((button) => button.removeEventListener("click", onPick))
-      hourInput.removeEventListener("input", onCustom)
-      minuteInput.removeEventListener("input", onCustom)
-      extendButton.removeEventListener("click", onExtend)
       form.removeEventListener("submit", onSubmit)
       cancel.removeEventListener("click", onCancel)
       dialog.removeEventListener("click", onBackdrop)
@@ -6988,44 +7398,13 @@ function askHours() {
       await closeDialog(dialog)
       resolve(value)
     }
-    function onExtend() {
-      const on = extendButton.getAttribute("aria-pressed") === "true"
-      extendButton.setAttribute("aria-pressed", on ? "false" : "true")
-    }
-    function onPick(event) {
-      const button = event.currentTarget
-      const on = button.getAttribute("aria-pressed") === "true"
-      picks.forEach((item) => item.setAttribute("aria-pressed", "false"))
-      if (on) return
-      button.setAttribute("aria-pressed", "true")
-      hourInput.value = ""
-      minuteInput.value = ""
-    }
-    function onCustom() {
-      if (!hourInput.value && !minuteInput.value) return
-      picks.forEach((button) => button.setAttribute("aria-pressed", "false"))
-    }
     function onSubmit(event) {
       event.preventDefault()
-      const selected = picks.find((button) => button.getAttribute("aria-pressed") === "true")
-      const duration = selected ? Number(selected.dataset.hours) * 60 * 60 * 1000 : customDuration()
-      if (duration < 0) {
-        showToast("最长 12 小时。")
-        return
-      }
-      if (!duration) {
-        showToast("先选一个时间。")
-        return
-      }
-      finish(picked(duration))
+      finish(picked())
     }
     function onCancel() { finish(null) }
     function onBackdrop(event) { if (event.target === dialog) onCancel() }
     function onKey(event) { if (event.key === "Escape") onCancel() }
-    picks.forEach((button) => button.addEventListener("click", onPick))
-    hourInput.addEventListener("input", onCustom)
-    minuteInput.addEventListener("input", onCustom)
-    extendButton.addEventListener("click", onExtend)
     form.addEventListener("submit", onSubmit)
     cancel.addEventListener("click", onCancel)
     dialog.addEventListener("click", onBackdrop)
@@ -8313,6 +8692,7 @@ function closeSteerBox() {
   if (motionReduced() || !box.classList.contains("is-in")) {
     box.classList.remove("is-in", "is-leaving")
     box.hidden = true
+    restorePoppedInteract()
     return
   }
   box.classList.remove("is-in")
@@ -8320,6 +8700,7 @@ function closeSteerBox() {
   box.addEventListener("animationend", () => {
     box.classList.remove("is-leaving")
     box.hidden = true
+    restorePoppedInteract()
   }, { once: true })
 }
 
@@ -8481,6 +8862,8 @@ function stopSteerLive() {
   markCueLive("#live-steer", false)
   closeSteerBox()
 }
+
+window.stopSteerLive = stopSteerLive
 
 function markCueLive(id, on) {
   const button = document.querySelector(id)
@@ -9092,7 +9475,7 @@ document.querySelector("#live-read").addEventListener("click", async () => {
   let picked = null
   try {
     picked = await askHours()
-    if (!picked || !picked.duration) return
+    if (!picked) return
     if (freeStart) {
       let estimate
       try {
@@ -9109,7 +9492,7 @@ document.querySelector("#live-read").addEventListener("click", async () => {
         picked = null
         return
       }
-      const follow = picked.extend ? "后面时间没到，就接着按这盆自由讲。" : "这一次先讲开场。"
+      const follow = picked.extend ? "讲到后面，就接着按这盆自由讲。" : "这一次先讲开场。"
       const ok = await askCost("按这盆自由开讲", `上一场的讲解已经结束。按「${opened.name}」这盆盆栽自由写开场，大约 ${estimate.money}。${follow}确认后才会写，写完就开讲。`, { cancel: "先不讲", ok: "开讲" })
       if (!ok) {
         picked = null
@@ -9179,7 +9562,8 @@ document.querySelector("#live-read").addEventListener("click", async () => {
   }
   if (!opened || !picked) return
   if (heldSpeech) {
-    startLectureClock(picked.duration)
+    if (picked.duration) startLectureClock(picked.duration)
+    lectureMotion = "read"
     document.querySelector("#live-read").setAttribute("aria-pressed", "true")
     if (speechFeed) speechFeed.extend = picked.extend
     resumeSpeech()
@@ -9208,7 +9592,8 @@ document.querySelector("#live-read").addEventListener("click", async () => {
     off: null,
   }
   speechFeed = feed
-  startLectureClock(picked.duration)
+  if (picked.duration) startLectureClock(picked.duration)
+  lectureMotion = "read"
   document.querySelector("#live-read").setAttribute("aria-pressed", "true")
   if (freeStart) document.querySelectorAll("#cue .cue-sound").forEach((node) => node.remove())
   document.querySelectorAll("#cue section.is-reading").forEach((section) => section.classList.remove("is-reading"))

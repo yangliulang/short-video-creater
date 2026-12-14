@@ -1,6 +1,28 @@
 body.logs {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+body.logs .page-head,
+body.logs .app-chrome {
+  flex: none;
+}
+
+body.logs .app-chrome {
+  position: relative;
+  top: auto;
+}
+
+body.logs #log-empty,
+body.logs #log-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 body.logs .page-title-row {
@@ -52,6 +74,11 @@ body.logs #log-clear[hidden] { display: none; }
   border: 1px solid var(--line);
   border-radius: 16px;
   cursor: pointer;
+  contain: layout style;
+}
+
+.log-more {
+  height: 1px;
 }
 
 .log-open {

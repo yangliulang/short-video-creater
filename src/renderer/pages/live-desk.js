@@ -38,8 +38,7 @@ const placeWindowDrag = () => {
   if (!drag || !cue) return;
   const box = cue.getBoundingClientRect();
   const popped = document.body.classList.contains("is-stage-out");
-  const scale = popped ? 1 : (box.height / DESK_H || 1);
-  const band = popped ? 28 : Math.max(32, Math.round(64 * scale));
+  const band = popped ? 28 : 40;
   drag.style.left = `${box.left}px`;
   drag.style.top = `${box.top}px`;
   drag.style.width = `${box.width}px`;
@@ -120,7 +119,7 @@ const copyStageStyles = (doc) => {
   baked.textContent = parts.join("\n");
   doc.head.append(baked);
   const layout = doc.createElement("style");
-  layout.textContent = "html,body.live-page.is-studio{position:relative !important;margin:0 !important;width:100% !important;height:100% !important;min-height:0 !important;padding:0 !important;background:#000 !important;overflow:hidden !important}body.live-page::before{content:none !important;display:none !important}#stage{width:1080px !important;height:1920px !important;overflow:hidden !important;flex:none !important}#film,#film-still{position:absolute !important}#stage-pop-drag{position:absolute;z-index:8;top:0;left:0;right:0;height:44px;background:rgba(0,0,0,.01);-webkit-app-region:drag;cursor:grab}";
+  layout.textContent = "html,body.live-page.is-studio{position:relative !important;margin:0 !important;width:100% !important;height:100% !important;min-height:0 !important;padding:0 !important;background:#000 !important;overflow:hidden !important}body.live-page::before{content:none !important;display:none !important}#stage{width:1080px !important;height:1920px !important;overflow:hidden !important;flex:none !important;-webkit-app-region:no-drag !important}#film,#film-still{position:absolute !important}#stage-pop-drag{position:absolute;z-index:80;top:0;left:0;right:0;height:28px;background:transparent;box-shadow:none;border:0;-webkit-app-region:drag}";
   doc.head.append(layout);
 };
 
@@ -141,18 +140,19 @@ const dockStage = () => {
   if (stageDocking) return;
   stageDocking = true;
   const stage = document.getElementById("stage");
-  const desk = document.getElementById("desk");
-  const cue = document.getElementById("cue");
-  if (stage && desk && cue && stage.parentElement !== desk) {
+  const slot = document.getElementById("stage-slot");
+  if (stage && slot && stage.parentElement !== slot) {
     stage.style.transform = "";
     stage.style.transformOrigin = "";
     stage.style.position = "";
     stage.style.left = "";
     stage.style.top = "";
     stage.style.margin = "";
-    desk.insertBefore(stage, cue);
+    slot.appendChild(stage);
   }
   document.body.classList.remove("is-stage-out");
+  if (typeof placeLineupHost === "function") placeLineupHost();
+  if (typeof closeInteractBox === "function") closeInteractBox();
   const pop = stagePop;
   stagePop = null;
   labelStagePop(false);
@@ -212,7 +212,7 @@ const popStage = () => {
     pop.document.body.className = "live-page is-studio";
     const drag = pop.document.createElement("div");
     drag.id = "stage-pop-drag";
-    pop.document.body.append(drag, stage);
+    pop.document.body.append(stage, drag);
     resumeStagePlayback(stage);
   } catch {
     stagePop = null;
@@ -221,6 +221,8 @@ const popStage = () => {
     return;
   }
   document.body.classList.add("is-stage-out");
+  if (typeof placeLineupHost === "function") placeLineupHost();
+  if (typeof openInteractBox === "function") openInteractBox();
   labelStagePop(true);
   fitStage();
   const settle = () => {
@@ -249,19 +251,42 @@ const fitStage = () => {
   const view = document.getElementById("live-viewport");
   if (!desk || !view) return;
   const popped = document.body.classList.contains("is-stage-out");
+  const slot = document.getElementById("stage-slot");
+  const stage = document.getElementById("stage");
+  const cue = document.getElementById("cue");
+  desk.style.left = "0";
+  desk.style.top = "0";
+  desk.style.width = "100%";
+  desk.style.height = "100%";
+  desk.style.transform = "none";
   if (popped) {
-    desk.style.left = "0";
-    desk.style.top = "0";
-    desk.style.width = "100%";
-    desk.style.height = "100%";
-    desk.style.transform = "none";
-  } else {
-    desk.style.left = "";
-    desk.style.top = "";
-    desk.style.width = "";
-    desk.style.height = "";
-    const scale = Math.min(view.clientWidth / DESK_W, view.clientHeight / DESK_H);
-    desk.style.transform = `translate(-50%, -50%) scale(${Math.max(scale, 0)})`;
+    if (slot) {
+      slot.style.width = "";
+      slot.style.height = "";
+    }
+    if (cue) cue.style.removeProperty("--cue-s");
+  } else if (view.clientWidth > 2 && view.clientHeight > 2) {
+    const minCue = 420;
+    let stageW = Math.round(view.clientHeight * STAGE_W / DESK_H);
+    if (view.clientWidth - stageW < minCue) stageW = Math.max(220, view.clientWidth - minCue);
+    const stageH = Math.round(stageW * DESK_H / STAGE_W);
+    if (slot) {
+      slot.style.width = `${stageW}px`;
+      slot.style.height = `${stageH}px`;
+    }
+    if (stage && slot && stage.parentElement === slot) {
+      stage.style.position = "absolute";
+      stage.style.left = "0";
+      stage.style.top = "0";
+      stage.style.transformOrigin = "top left";
+      stage.style.transform = `scale(${stageW / STAGE_W})`;
+    }
+    if (cue) {
+      const roomW = Math.max(1, view.clientWidth - stageW);
+      const roomH = view.clientHeight;
+      const scale = Math.max(0.92, Math.min(1.55, Math.min(roomW / 640, roomH / 780)));
+      cue.style.setProperty("--cue-s", scale.toFixed(3));
+    }
   }
   fitFilm();
   fitPopStage();
@@ -1289,7 +1314,13 @@ const setStageGame = (on) => {
   if (!stage || !board) return;
   const desk = document.getElementById("desk");
   if (desk) desk.classList.toggle("is-game", on);
+  if (typeof placeLineupHost === "function") placeLineupHost();
   if (button) button.setAttribute("aria-pressed", on ? "true" : "false");
+  for (const id of ["live-steer", "live-clock-toggle", "live-banner-toggle"]) {
+    const rail = document.getElementById(id);
+    if (rail) rail.disabled = !!on;
+  }
+  if (on && typeof window.stopSteerLive === "function") window.stopSteerLive();
   if (on) {
     loadCueFolder();
     board.hidden = false;
@@ -1854,7 +1885,13 @@ const mountCard = (content) => {
 
 const mountCue = (script) => {
   const blocks = script?.blocks?.length ? script.blocks : [];
-  document.querySelector("#cue .cue-title").textContent = script?.name || script?.title || "";
+  const cueName = script?.name || script?.title || "";
+  document.querySelector("#cue .cue-title").textContent = cueName;
+  const footName = document.querySelector("#cue .cue-foot-name");
+  if (footName) {
+    footName.textContent = cueName;
+    footName.title = cueName;
+  }
   const list = document.querySelector("#cue .cue-list");
   list.replaceChildren(...blocks.map((block, index) => window.buildCueSection(block, index)));
 };
@@ -1887,6 +1924,24 @@ function pauseLiveDesk() {
   if (video) video.pause();
 }
 
+function livePictureOn() {
+  const desk = document.getElementById("desk");
+  if (desk && desk.classList.contains("is-game")) return "game";
+  const docs = [document];
+  if (stagePop && !stagePop.closed) {
+    try { docs.push(stagePop.document); } catch { /* 弹出的窗口已经关了 */ }
+  }
+  const playing = docs.some((doc) => {
+    const film = doc.getElementById("film");
+    if (!film) return false;
+    const still = doc.getElementById("film-still");
+    if (still && !still.hidden) return false;
+    if (!film.currentSrc && !film.getAttribute("src")) return false;
+    return !film.paused && !film.ended;
+  });
+  return playing ? "video" : "";
+}
+
 const raiseStagePiece = (node) => {
   const piece = node && node.closest ? node.closest("#stage > *") : null;
   if (!piece || piece.id === "film") return;
@@ -1909,6 +1964,10 @@ if (stage && stage.dataset.raise !== "1") {
 }
 
 window.addEventListener("resize", fitStage);
+const liveViewport = document.getElementById("live-viewport");
+if (liveViewport && typeof ResizeObserver === "function") {
+  new ResizeObserver(() => fitStage()).observe(liveViewport);
+}
 window.addEventListener("pagehide", () => {
   const pop = stagePop;
   stagePop = null;
@@ -1918,7 +1977,9 @@ const stagePopButton = document.getElementById("live-stage-pop");
 if (stagePopButton) stagePopButton.addEventListener("click", () => { popStage(); });
 
 window.openLiveDesk = openLiveDesk;
+window.enterStageGame = (on = true) => setStageGame(!!on);
 window.pauseLiveDesk = pauseLiveDesk;
+window.livePictureOn = livePictureOn;
 window.fitLiveDesk = fitStage;
 window.fitLiveFilm = fitFilm;
 })();

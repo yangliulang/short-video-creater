@@ -1774,6 +1774,15 @@ function openBriefIdea(anchor, segment) {
   wish.focus()
 }
 
+function filmPickLabel(icon, text) {
+  const node = document.createElement("p")
+  node.className = "film-pick-label"
+  node.dataset.icon = icon
+  node.textContent = text
+  mountIcons(node)
+  return node
+}
+
 function openMaterialIdea(anchor, shots) {
   const pop = document.createElement("div")
   pop.className = "cast-confirm is-entering"
@@ -1781,15 +1790,11 @@ function openMaterialIdea(anchor, shots) {
   const text = document.createElement("p")
   let kind = ""
   let seconds = 15
-  const lengthLabel = document.createElement("p")
-  lengthLabel.className = "film-pick-label"
-  lengthLabel.textContent = "时长"
+  const lengthLabel = filmPickLabel("clock", "时长")
   const lengths = document.createElement("div")
   lengths.className = "film-lengths"
   const lengthButtons = {}
-  const kindLabel = document.createElement("p")
-  kindLabel.className = "film-pick-label"
-  kindLabel.textContent = "类型（可不选）"
+  const kindLabel = filmPickLabel("list", "类型（可不选）")
   const kinds = document.createElement("div")
   kinds.className = "film-kinds"
   const kindButtons = {}
@@ -1833,9 +1838,7 @@ function openMaterialIdea(anchor, shots) {
     lengths.append(button)
   }
   paintKinds()
-  const wishLabel = document.createElement("p")
-  wishLabel.className = "film-pick-label"
-  wishLabel.textContent = "给 AI 的建议"
+  const wishLabel = filmPickLabel("spark", "给 AI 的建议")
   const wish = document.createElement("textarea")
   wish.className = "idea-wish"
   wish.rows = 4
@@ -1843,9 +1846,7 @@ function openMaterialIdea(anchor, shots) {
   wish.placeholder = "可不写。输入 @ 点名素材或场景；也可口述：先讲好养、再讲好看"
   wish.setAttribute("aria-label", "给 AI 的建议")
   bindMentionField(wish)
-  const pickLabel = document.createElement("p")
-  pickLabel.className = "film-pick-label"
-  pickLabel.textContent = "素材与场景"
+  const pickLabel = filmPickLabel("image", "素材与场景")
   const list = document.createElement("div")
   list.className = "idea-shots"
   const chosen = new Set(shots.length === 1 ? [shots[0].id] : [])
@@ -2395,11 +2396,8 @@ function render() {
   closeMentionMenu()
   titleNode.textContent = draft.title || "片子"
   document.title = `口播编辑 · ${draft.title || "片子"}`
-  const identity = [`${draft.segments.length} 段`]
-  if (draft.duration) identity.push(clock(draft.duration))
-  if (draft.width && draft.height) identity.push(`${draft.width}×${draft.height}`)
-  if (draft.frameRate) identity.push(`每秒 ${draft.frameRate} 帧`)
-  summaryNode.textContent = identity.join(" · ")
+  summaryNode.hidden = true
+  summaryNode.textContent = ""
   document.querySelector("#open-analysis").hidden = !!draft.blank
   document.querySelector("#add-segment").hidden = false
   document.querySelector("#whole-bar").hidden = false
@@ -2477,9 +2475,9 @@ window.addEventListener("resize", markStuckSections)
 markStuckSections()
 
 function markStuckSegments() {
-  const bar = document.querySelector(".history-bar")
-  if (!bar) return
-  const edge = bar.getBoundingClientRect().bottom
+  const scroller = document.querySelector("body.script main")
+  if (!scroller) return
+  const edge = scroller.getBoundingClientRect().top
   for (const head of document.querySelectorAll(".segment-time")) {
     const card = head.closest(".segment")
     if (!card) continue
@@ -2490,6 +2488,8 @@ function markStuckSegments() {
   }
 }
 window.addEventListener("scroll", markStuckSegments, { passive: true })
+const scriptMain = document.querySelector("body.script main")
+if (scriptMain) scriptMain.addEventListener("scroll", markStuckSegments, { passive: true })
 window.addEventListener("resize", markStuckSegments)
 markStuckSegments()
 
@@ -2751,11 +2751,11 @@ function explainAnalyzeError(message) {
       detail: "可以原样再试一次。如果连续超时，把视频先下到本地，再拖进下面，就不用走链接下载。",
     }
   }
-  if (/找不到 Hypit/.test(text)) {
+  if (/找不到分析组件|找不到 Hypit/.test(text)) {
     return {
-      toast: "没有找到 Hypit。",
-      title: "本机分析工具的路径不对",
-      detail: "到设置里把 Hypit 的安装路径填上，保存后再回来分析。链接不用改。",
+      toast: "没有找到分析组件。",
+      title: "分析组件没有装好",
+      detail: "分析用的组件应该随应用一起装上。重新安装应用后再试。链接不用改。",
     }
   }
   if (/端口被占用/.test(text)) {
@@ -4262,7 +4262,7 @@ document.querySelector("#whole-film-tasks").addEventListener("click", async () =
   if (!draft) return
   clearTimeout(saveTimer)
   try { await persist(false) } catch { /* 先去任务页看进度 */ }
-  location.assign(pageHref("tasks", { job: draft.id }))
+  location.assign(pageHref("archive", { job: draft.id }))
 })
 document.querySelector("#whole-film-open").addEventListener("click", openWholeFilm)
 document.querySelector("#whole-film-close").addEventListener("click", closeWholeFilm)

@@ -212,7 +212,6 @@
 
 #speech-bank-folder,
 #speech-bank-go,
-#save-hypit,
 #save-library,
 #pick-library,
 #add-role {
@@ -226,8 +225,7 @@
 #speech-bank-go .icon,
 #add-role .icon,
 #save-library .icon,
-#pick-library .icon,
-#save-hypit .icon { color: var(--accent); }
+#pick-library .icon { color: var(--accent); }
 
 #cast-list {
   display: grid;

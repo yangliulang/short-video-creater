@@ -34,8 +34,10 @@ function createBoardLinks(options) {
   function linkFor(card) {
     const side = sideOf(card)
     const key = keyOf(card)
-    if (!key) return null
-    return links.find((item) => (side === "poster" ? item.poster === key : item.film === key)) || null
+    const extra = String(card && card.dataset.linkAliases || "").split("|").filter(Boolean)
+    const keys = new Set([key, ...extra].filter(Boolean))
+    if (!keys.size) return null
+    return links.find((item) => keys.has(side === "poster" ? item.poster : item.film)) || null
   }
 
   function actionLinkId() {
@@ -86,10 +88,7 @@ function createBoardLinks(options) {
     if (destroyed) return
     const width = board.clientWidth
     const height = Math.max(board.scrollHeight, board.clientHeight)
-    wires.setAttribute("viewBox", `0 0 ${width} ${height}`)
-    wires.setAttribute("width", String(width))
-    wires.setAttribute("height", String(height))
-    wires.replaceChildren()
+    const drawn = []
     for (const link of links) {
       const film = findCard("film", link.film)
       const poster = findCard("poster", link.poster)
@@ -98,17 +97,30 @@ function createBoardLinks(options) {
       const to = portPoint(poster)
       if (!from || !to) continue
       const hot = activeId === link.id || wireHotId === link.id
+      drawn.push({ link, from, to, hot, d: curvePath(from, to) })
+    }
+    const signature = `${width}x${height}|${drawn.map((item) => `${item.link.id}:${item.hot ? 1 : 0}:${item.d}`).join("|")}`
+    if (!drag && signature === paintWires.signature) {
+      placeActions()
+      return
+    }
+    paintWires.signature = drag ? "" : signature
+    wires.setAttribute("viewBox", `0 0 ${width} ${height}`)
+    wires.setAttribute("width", String(width))
+    wires.setAttribute("height", String(height))
+    wires.replaceChildren()
+    for (const item of drawn) {
       const hit = document.createElementNS("http://www.w3.org/2000/svg", "path")
-      hit.setAttribute("d", curvePath(from, to))
+      hit.setAttribute("d", item.d)
       hit.setAttribute("class", "board-link-wire is-hit")
       hit.setAttribute("stroke-width", "18")
-      hit.dataset.linkId = link.id
+      hit.dataset.linkId = item.link.id
       wires.append(hit)
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path")
-      path.setAttribute("d", curvePath(from, to))
-      path.setAttribute("class", `board-link-wire${hot ? " is-hot" : ""}`)
-      path.setAttribute("stroke-width", hot ? "3" : "1")
-      path.dataset.linkId = link.id
+      path.setAttribute("d", item.d)
+      path.setAttribute("class", `board-link-wire${item.hot ? " is-hot" : ""}`)
+      path.setAttribute("stroke-width", item.hot ? "3" : "1")
+      path.dataset.linkId = item.link.id
       wires.append(path)
     }
     if (drag && drag.path) {
@@ -428,10 +440,6 @@ function createBoardLinks(options) {
     if (!activeId) requestWireHot("")
   }
 
-  function onResize() {
-    paintWires()
-  }
-
   board.addEventListener("pointerdown", onPointerDown)
   board.addEventListener("click", onClick)
   board.addEventListener("pointermove", noteWirePointer, { passive: true })
@@ -443,26 +451,27 @@ function createBoardLinks(options) {
   }
   let layoutFrame = 0
   const layoutWatch = typeof ResizeObserver === "function"
-    ? new ResizeObserver(() => {
-      if (destroyed || layoutFrame) return
-      layoutFrame = requestAnimationFrame(() => {
-        layoutFrame = 0
-        paintWires()
-      })
-    })
+    ? new ResizeObserver(() => scheduleWires())
     : null
 
   function watchCards() {
-    if (!layoutWatch) return
-    for (const card of board.querySelectorAll(cardSelector)) {
-      if (card.dataset.wireWatch) continue
-      card.dataset.wireWatch = "1"
-      layoutWatch.observe(card)
+    if (!layoutWatch || watchCards.ready) return
+    watchCards.ready = true
+    for (const node of board.querySelectorAll(".project-list, #project-orphans, .task-list")) {
+      layoutWatch.observe(node)
     }
   }
 
-  window.addEventListener("resize", onResize)
-  board.addEventListener("scroll", onResize, true)
+  function scheduleWires() {
+    if (destroyed || layoutFrame) return
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = 0
+      if (!destroyed) paintWires()
+    })
+  }
+
+  window.addEventListener("resize", scheduleWires)
+  board.addEventListener("scroll", scheduleWires, { capture: true, passive: true })
 
   return {
     async refresh() {
@@ -492,8 +501,8 @@ function createBoardLinks(options) {
         actions.removeEventListener("pointerenter", onActionsEnter)
         actions.removeEventListener("pointerleave", onActionsLeave)
       }
-      window.removeEventListener("resize", onResize)
-      board.removeEventListener("scroll", onResize, true)
+      window.removeEventListener("resize", scheduleWires)
+      board.removeEventListener("scroll", scheduleWires, true)
     },
   }
 }

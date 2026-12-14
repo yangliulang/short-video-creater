@@ -25,10 +25,16 @@
         <div id="live-empty" class="list-empty">
           <span class="list-empty-mark" data-icon="package"></span>
           <p>还没有商品。写上名字和概述，再放片子、横幅和讲解。</p>
-          <button class="live-create" type="button" data-icon="plus">创建商品</button>
+          <div class="live-create-row">
+            <button class="live-create" type="button" data-icon="plus">创建商品</button>
+            <button class="live-import ghost" type="button" data-icon="package">从百应中控台创建</button>
+          </div>
         </div>
         <div id="live-create-bar" hidden>
-          <button class="live-create" type="button" data-icon="plus">创建商品</button>
+          <div class="live-create-row">
+            <button class="live-create" type="button" data-icon="plus">创建商品</button>
+            <button class="live-import ghost" type="button" data-icon="package">从百应中控台创建</button>
+          </div>
           <div id="live-pick-tools" hidden>
             <span id="live-pick-count">已选 0 个</span>
             <button id="live-pick-all" class="ghost" type="button">全选</button>
@@ -56,6 +62,7 @@
         <div id="live-banner-picks" class="live-banner-picks" hidden></div>
         <div id="live-viewport">
           <div id="desk">
+            <div id="stage-slot">
             <div id="stage">
               <video id="film" muted loop playsinline autoplay disablepictureinpicture disableremoteplayback></video>
               <img id="film-still" alt="" draggable="false" hidden />
@@ -102,6 +109,7 @@
                 </div>
               </aside>
             </div>
+            </div>
             <aside id="cue">
               <div id="live-clock" class="cue-clock" hidden>
                 <span class="cue-clock-label">还剩</span>
@@ -111,6 +119,7 @@
                   <b data-part="s">00</b><i>秒</i>
                 </span>
               </div>
+              <div id="cue-top">
               <header class="cue-head">
                 <div class="cue-mast">
                   <div class="cue-kicker">直播中控台</div>
@@ -120,11 +129,10 @@
                   <button id="live-read" class="cue-read" type="button" data-icon="play" aria-pressed="false">开始讲解</button>
                   <button id="live-replay" class="cue-read" type="button" data-icon="refresh" aria-pressed="false">复述一遍</button>
                   <button id="live-pause" class="cue-read" type="button" data-icon="pause">暂停</button>
-                  <button id="live-more" class="cue-read" type="button" data-icon="clock">加时长</button>
-                  <button id="live-clear-script" class="cue-read" type="button" data-icon="stop">结束直播</button>
                 </div>
               </header>
               <div class="cue-scroll">
+                <p class="cue-script-name">口播稿 / 口播声音</p>
                 <section id="cue-audio" class="cue-audio" aria-label="音频">
                   <div class="cue-audio-card">
                     <div class="cue-audio-folder">
@@ -171,7 +179,11 @@
                   <p>还没有讲解。</p>
                 </div>
               </div>
-              <p class="cue-foot">分享直播时，只框左边这一屏。</p>
+              <p class="cue-foot">
+                <span class="cue-foot-kicker">直播中控台</span>
+                <span class="cue-foot-name"></span>
+              </p>
+              </div>
               <div class="cue-reply-dock">
                 <form id="live-grab-box" class="cue-reply-box" hidden>
                   <p class="cue-preset-note">别人刚说的。按眼前这棵树答一句，接在正在读的后面。</p>
@@ -215,31 +227,44 @@
               </div>
               <div id="cue-stage-dock" class="cue-stage-dock">
                 <form id="live-picture-box" class="cue-stage-pane">
-                  <h3>调控画面</h3>
-                  <p class="cue-preset-note">点一段视频或一张图片，直播画面就换成它。正在讲的内容不动。</p>
+                  <h3>调控画面<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">点一段视频或一张图片，直播画面就换成它。正在讲的内容不动。</span></button></h3>
                   <div id="live-picture-list"></div>
                 </form>
                 <form id="live-lens-box" class="cue-stage-pane">
-                  <h3>镜头控制</h3>
-                  <p class="cue-preset-note">往右推是放大。往左只能回到现在这一屏的大小。自动运镜会轻轻推进，并慢慢移动画面。</p>
-                  <label class="live-lens-rod">画面缩放
-                    <input id="live-lens-range" type="range" min="1" max="1.8" step="any" value="1" />
-                    <span id="live-lens-read">原始大小</span>
-                  </label>
-                  <div class="live-lens-actions">
-                    <button id="live-lens-auto" class="cue-read" type="button" data-icon="film" aria-pressed="false">自动运镜</button>
-                    <button id="live-lens-keep" class="cue-read" type="button" data-icon="pin" aria-pressed="false">记住这个画面</button>
-                  </div>
-                  <div class="live-lens-stick-block">
-                    <p>摇杆</p>
-                    <div id="live-lens-stick" class="live-lens-stick is-locked">
-                      <span id="live-lens-knob"></span>
+                  <h3>镜头控制<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">往右推是放大。往左只能回到现在这一屏的大小。自动运镜会轻轻推进，并慢慢移动画面。</span></button></h3>
+                  <div class="live-lens-body">
+                    <div class="live-lens-main">
+                      <label class="live-lens-rod">画面缩放
+                        <input id="live-lens-range" type="range" min="1" max="1.8" step="any" value="1" />
+                        <span id="live-lens-read">原始大小</span>
+                      </label>
+                      <div class="live-lens-actions">
+                        <button id="live-lens-auto" class="cue-read" type="button" data-icon="film" aria-pressed="false">自动运镜</button>
+                        <button id="live-lens-keep" class="cue-read" type="button" data-icon="pin" aria-pressed="false">记住这个画面</button>
+                      </div>
                     </div>
-                    <p class="live-lens-stick-note">放大之后，按住圆点往哪边拉，画面就往哪边走。</p>
+                    <div class="live-lens-stick-block">
+                      <p>摇杆<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">放大之后，按住圆点往哪边拉，画面就往哪边走。</span></button></p>
+                      <div id="live-lens-stick" class="live-lens-stick is-locked">
+                        <span id="live-lens-knob"></span>
+                      </div>
+                    </div>
                   </div>
                 </form>
               </div>
             </aside>
+          </div>
+        </div>
+      </div>
+      <div id="live-pack-gate" hidden>
+        <div class="live-pack-card">
+          <div class="live-pack-mark" data-icon="package"></div>
+          <h2 id="live-pack-title">正在确认直播中控连接器</h2>
+          <p id="live-pack-copy">先看这台电脑有没有 Chrome，以及浏览器里有没有装上直播中控连接器。</p>
+          <div class="live-pack-actions">
+            <button id="live-pack-install" type="button">安装扩展</button>
+            <button id="live-pack-again" class="ghost" type="button">我装好了</button>
+            <button id="live-pack-back" class="ghost" type="button">先返回</button>
           </div>
         </div>
       </div>
@@ -336,49 +361,15 @@
 
     <div id="live-hours" class="name-dialog" hidden>
       <form class="name-dialog-card live-hour-card">
-        <strong>讲解时间</strong>
-        <p>选这场讲多久，勾上自动续写。时间没到就接着写，写出来的话会合成声音并接着播。新的话不和前面重复。时间到了就暂停讲解，并关掉直播伴侣。</p>
-        <div class="live-hour-picks">
-          <button type="button" data-hours="1">1 小时</button>
-          <button type="button" data-hours="2">2 小时</button>
-          <button type="button" data-hours="3">3 小时</button>
-          <button type="button" data-hours="4">4 小时</button>
-        </div>
-        <div class="live-hour-custom">
-          <span>自己定</span>
-          <input id="live-hour-h" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="小时" />
-          <span>小时</span>
-          <input id="live-hour-m" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="分钟" />
-          <span>分钟</span>
-        </div>
-        <button id="live-hour-extend" class="live-hour-extend" type="button" aria-pressed="false">自动续写</button>
+        <strong>开始讲解</strong>
+        <p>勾上自动续写，这段讲完就接着写，写出来的话会合成声音并接着播。新的话不和前面重复。</p>
+        <label class="live-hour-extend">
+          <input id="live-hour-extend" type="checkbox" checked />
+          <span>自动续写</span>
+        </label>
         <div class="name-dialog-actions">
           <button class="ghost" type="button" data-cancel>先不讲</button>
           <button type="submit">开始讲解</button>
-        </div>
-      </form>
-    </div>
-
-    <div id="live-more-time" class="name-dialog" hidden>
-      <form class="name-dialog-card live-hour-card">
-        <strong>加时长</strong>
-        <p>加在现在剩下的时间上。讲解接着讲，不用重新开始。</p>
-        <div class="live-hour-picks">
-          <button type="button" data-minutes="30">30 分钟</button>
-          <button type="button" data-minutes="60">1 小时</button>
-          <button type="button" data-minutes="120">2 小时</button>
-          <button type="button" data-minutes="180">3 小时</button>
-        </div>
-        <div class="live-hour-custom">
-          <span>自己定</span>
-          <input id="live-more-h" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="小时" />
-          <span>小时</span>
-          <input id="live-more-m" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-label="分钟" />
-          <span>分钟</span>
-        </div>
-        <div class="name-dialog-actions">
-          <button class="ghost" type="button" data-cancel>先不加</button>
-          <button type="submit">加上</button>
         </div>
       </form>
     </div>
@@ -422,9 +413,6 @@
       <form class="name-dialog-card live-editor-card">
         <strong>直播话术/直播讲解</strong>
         <p>这些话出现在右边，直播时照着讲。这场结束后，点开讲就按这盆盆栽自由讲，不再照旧稿。分享画面时不要把这一边框进去。</p>
-        <div class="live-block-actions">
-          <button id="live-script-clear" class="ghost" type="button" data-icon="trash">结束直播</button>
-        </div>
         <div id="live-script-rows"></div>
         <div class="name-dialog-actions">
           <button id="live-script-add" class="ghost" type="button" data-icon="plus">加一段</button>
@@ -442,6 +430,7 @@
         <button id="live-lineup-order" type="button" hidden aria-pressed="false">顺序轮播</button>
         <button id="live-lineup-reel" type="button" hidden aria-pressed="true">隐藏滚屏</button>
       </div>
+      <button id="live-lineup-drop" type="button" data-icon="trash" hidden>删除</button>
       <button id="live-lineup-go" type="button">确认讲解</button>
     </div>
 

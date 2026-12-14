@@ -8,6 +8,7 @@ function gateFiles() {
   const home = os.homedir()
   return [
     path.join(home, "Library", "Application Support", "pianxi", "live-shelf.json"),
+    path.join(home, "Library", "Application Support", "X-Agent", "live-shelf.json"),
     path.join(home, "Library", "Application Support", "杨六郎Agent", "live-shelf.json"),
   ]
 }
@@ -114,7 +115,7 @@ process.stdin.on("data", (chunk) => {
 })
 process.stdin.on("end", () => process.exit(0))
 
-function readResult(id) {
+function readResult(id, wait = 8000) {
   return new Promise((resolve) => {
     const ready = pending.findIndex((item) => item && item.id === id)
     if (ready >= 0) {
@@ -124,7 +125,7 @@ function readResult(id) {
     const timer = setTimeout(() => {
       if (inboxWait) inboxWait = null
       resolve(null)
-    }, 8000)
+    }, wait)
     inboxWait = (message) => {
       clearTimeout(timer)
       resolve(message && message.id === id ? message : null)
@@ -142,7 +143,7 @@ async function loop() {
   const command = data && data.command
   if (!command || !command.id) return loop()
   writeMessage(command)
-  const result = await readResult(command.id)
+  const result = await readResult(command.id, command.action === "import" ? 180000 : 8000)
   await request("POST", `http://127.0.0.1:${gate.port}/shelf/result?token=${encodeURIComponent(gate.token)}`, result || {
     id: command.id,
     ok: false,

@@ -16,6 +16,7 @@
       </div>
     </div>
 
+    <div class="page-scroll">
     <section id="settings-home">
       <button class="settings-row" data-panel="key" type="button">
         <strong data-icon="key">API Key</strong>
@@ -24,10 +25,6 @@
       <button class="settings-row" data-panel="cast" type="button">
         <strong data-icon="user">人物角色</strong>
         <span id="cast-state">还没有角色</span>
-      </button>
-      <button class="settings-row" data-panel="hypit" type="button">
-        <strong data-icon="folder">Hypit 路径</strong>
-        <span id="hypit-state">本机分析用</span>
       </button>
       <button class="settings-row" data-panel="library" type="button">
         <strong data-icon="save">保存地址</strong>
@@ -105,21 +102,6 @@
       </div>
     </section>
 
-    <section id="settings-hypit" class="settings-panel" hidden>
-      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
-      <label>
-        <span class="field-title">
-          Hypit 路径
-          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-            <span class="page-tip-text">分析时用的本机 Hypit。路径对的话不用改。</span>
-          </button>
-        </span>
-        <input id="hypit-path" type="text" spellcheck="false" />
-      </label>
-      <button id="save-hypit" data-icon="save" type="button">保存</button>
-      <span id="hypit-saved" class="settings-saved"></span>
-    </section>
-
     <section id="settings-library" class="settings-panel" hidden>
       <button class="ghost settings-back" data-icon="back" type="button">返回</button>
       <label>
@@ -166,6 +148,7 @@
       </div>
       <button id="add-role" data-icon="plus" type="button">加一个角色</button>
     </section>
+    </div>
 
     <div id="shot-view" hidden>
       <button id="shot-view-close" data-icon="close" type="button">关闭</button>

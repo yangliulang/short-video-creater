@@ -1,4 +1,6 @@
 const fs = require("fs")
+const http = require("http")
+const https = require("https")
 const path = require("path")
 const { execFileSync } = require("child_process")
 const { app } = require("electron")
@@ -217,8 +219,12 @@ function sanitizeDesk(raw) {
 function normalize(raw) {
   const product = blank(raw && raw.name)
   product.id = clip(raw && raw.id, 40) || product.id
-  product.name = clip(raw && raw.name, 24) || product.name
-  product.title = clip(raw && raw.title, 24) || product.name
+  const rawClips = Array.isArray(raw && raw.clips) ? raw.clips.map((file) => String(file || "")) : []
+  const shelf = !!(raw && raw.shelf) || rawClips.some((file) => file.includes(`${path.sep}live-shelf-pics${path.sep}`))
+  if (shelf) product.shelf = true
+  const nameMax = shelf ? 60 : 24
+  product.name = clip(raw && raw.name, nameMax) || product.name
+  product.title = clip(raw && raw.title, nameMax) || product.name
   product.consoleName = text(raw && raw.consoleName, 120) || savedConsoleName(product.id)
   product.category = clip(raw && raw.category, 16)
   product.brief = text(raw && raw.brief, 800)
@@ -288,6 +294,7 @@ function summary(product) {
     banners: product.banners.length,
     intro: product.intro.length,
     script: product.script.length,
+    shelf: !!product.shelf,
   }
 }
 
@@ -333,12 +340,84 @@ function liveOpen(id) {
   return { products: board.products.map(summary), opened: detail(product) }
 }
 
+function sniffPicture(body) {
+  if (body[0] === 0x89 && body[1] === 0x50) return ".png"
+  if (body[0] === 0xff && body[1] === 0xd8) return ".jpg"
+  if (body.slice(0, 4).toString() === "RIFF" && body.slice(8, 12).toString() === "WEBP") return ".webp"
+  return ".jpg"
+}
+
+function fetchShelfPicture(url, hops = 0) {
+  return new Promise((resolve, reject) => {
+    let parsed
+    try { parsed = new URL(url) } catch { reject(new Error("bad")); return }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") { reject(new Error("bad")); return }
+    const lib = parsed.protocol === "https:" ? https : http
+    const req = lib.get(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        Referer: "https://buyin.jinritemai.com/",
+        Accept: "image/avif,image/webp,image/png,image/jpeg,*/*",
+      },
+    }, (res) => {
+      const code = res.statusCode || 0
+      if (code >= 300 && code < 400 && res.headers.location && hops < 4) {
+        res.resume()
+        fetchShelfPicture(new URL(res.headers.location, url).href, hops + 1).then(resolve, reject)
+        return
+      }
+      const type = String(res.headers["content-type"] || "")
+      if (code !== 200 || /video|text\/html/.test(type)) {
+        res.resume()
+        reject(new Error("bad"))
+        return
+      }
+      const chunks = []
+      let size = 0
+      res.on("data", (chunk) => {
+        size += chunk.length
+        if (size > 8 * 1024 * 1024) req.destroy()
+        else chunks.push(chunk)
+      })
+      res.on("end", () => {
+        const body = Buffer.concat(chunks)
+        if (body.length < 32) reject(new Error("bad"))
+        else resolve(body)
+      })
+    })
+    req.setTimeout(15000, () => req.destroy(new Error("bad")))
+    req.on("error", reject)
+  })
+}
+
+async function saveShelfPictures(id, urls) {
+  const dir = path.join(app.getPath("userData"), "live-shelf-pics", id)
+  fs.mkdirSync(dir, { recursive: true })
+  const files = []
+  let count = 0
+  for (const raw of Array.isArray(urls) ? urls : []) {
+    if (files.length >= 12) break
+    const url = String(raw || "").trim()
+    if (!/^https?:\/\//i.test(url)) continue
+    count += 1
+    try {
+      const body = await fetchShelfPicture(url)
+      const file = path.join(dir, `${String(count).padStart(2, "0")}${sniffPicture(body)}`)
+      fs.writeFileSync(file, body)
+      const abs = realFile(file, IMAGE)
+      if (abs && !files.includes(abs)) files.push(abs)
+    } catch { /* 这一张没有下下来，继续下一张 */ }
+  }
+  return files
+}
+
 function liveCreate(input) {
   const source = input && typeof input === "object" ? input : { name: input }
-  const name = clip(source.name, 24)
+  const name = clip(source.name, source.fromShelf ? 60 : 24)
   if (!name) throw new Error("先写上商品名称。")
   load()
   const product = blank(name)
+  product.name = name
   product.title = name
   product.consoleName = keepConsoleName(product.id, source.consoleName)
   product.category = clip(source.category, 16)
@@ -363,9 +442,56 @@ function liveCreate(input) {
   }
   product.banners = banners
   product.clips = sanitizeClips(source.clips)
+  if (source.fromShelf) product.shelf = true
   board.products.unshift(product)
   save()
   return { products: board.products.map(summary), opened: detail(product) }
+}
+
+async function liveImportShelf(goods) {
+  load()
+  const items = (Array.isArray(goods) ? goods : []).map((item, at) => ({
+    name: clip(item && item.name, 60),
+    id: String(item && item.id || "").replace(/\D/g, "").slice(0, 24),
+    index: String(item && item.index || "").replace(/\D/g, ""),
+    at,
+    images: Array.isArray(item && item.images) ? item.images : [],
+  })).filter((item) => item.id.length >= 8 && item.name)
+  const seen = new Set()
+  const unique = []
+  for (const item of items) {
+    if (seen.has(item.id)) continue
+    seen.add(item.id)
+    unique.push(item)
+  }
+  const ranked = unique.every((item) => item.index) ? unique.slice().sort((a, b) => Number(a.index) - Number(b.index) || a.at - b.at) : unique
+  const ids = []
+  const createdIds = []
+  let missed = 0
+  for (const item of ranked) {
+    const wanted = item.images.filter((url) => /^https?:\/\//i.test(String(url || ""))).slice(0, 12).length
+    const files = await saveShelfPictures(item.id, item.images)
+    missed += Math.max(0, wanted - files.length)
+    let product = board.products.find((entry) => String(entry.consoleName || "").replace(/\D/g, "") === item.id)
+    if (!product) {
+      const made = liveCreate({ name: item.name, consoleName: item.id, clips: files, fromShelf: true })
+      product = find(made.opened.id)
+      if (product) createdIds.push(product.id)
+    } else if (!(product.clips || []).length && files.length) {
+      product.clips = sanitizeClips(files)
+      save()
+    }
+    if (product) ids.push(product.id)
+  }
+  if (ids.length) liveReorder(ids)
+  return {
+    products: board.products.map(summary),
+    ids,
+    createdIds,
+    created: createdIds.length,
+    total: ranked.length,
+    missed,
+  }
 }
 
 function liveSave(id, patch) {
@@ -373,7 +499,7 @@ function liveSave(id, patch) {
   if (!product) throw new Error("这个商品不在了。")
   const next = patch || {}
   if (next.name != null) {
-    const name = clip(next.name, 24)
+    const name = clip(next.name, product.shelf ? 60 : 24)
     if (!name) throw new Error("先写上商品名称。")
     product.name = name
     product.title = name
@@ -385,7 +511,7 @@ function liveSave(id, patch) {
   if (next.specs != null) product.specs = sanitizeSpecs(next.specs)
   if (next.topics != null) product.topics = topicIdList(next.topics)
   if (next.title != null && next.name == null) {
-    const title = clip(next.title, 24)
+    const title = clip(next.title, product.shelf ? 60 : 24)
     if (title) product.title = title
   }
   if (next.video != null) {
@@ -1892,6 +2018,7 @@ module.exports = {
   liveBoard,
   liveOpen,
   liveCreate,
+  liveImportShelf,
   liveSave,
   liveReorder,
   liveRemove,

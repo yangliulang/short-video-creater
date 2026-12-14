@@ -55,7 +55,7 @@ function connect(url) {
         },
       })
     })
-    ws.addEventListener("error", () => reject(new Error("没有连上六郎爆款的调试端口。先打开六郎爆款。")))
+    ws.addEventListener("error", () => reject(new Error("没有连上 X-Agent 的调试端口。先打开 X-Agent。")))
     ws.addEventListener("message", (event) => {
       const message = JSON.parse(event.data)
       if (!message.id || !pending.has(message.id)) return
@@ -183,10 +183,6 @@ async function main() {
     await shoot("设置")
     if (await click('[data-panel="key"]')) {
       await shoot("设置-接口密钥")
-      await click(".settings-back")
-    }
-    if (await click('[data-panel="hypit"]')) {
-      await shoot("设置-本机分析")
       await click(".settings-back")
     }
     if (await click('[data-panel="cast"]')) {

@@ -253,6 +253,56 @@ function titleEditor(project, title, reportError) {
   return row
 }
 
+function projectSeal(project) {
+  if (project.poster) return "店铺图片"
+  if (project.free) return "自由创作"
+  if (project.long) return "长视频"
+  if (project.blank) return "口播"
+  return "视频复刻"
+}
+
+function projectSteps(project) {
+  const labels = project.poster
+    ? ["生成主图", "生成带货视频", "详情图", "保存到项目"]
+    : [project.free ? "写下想法" : (project.blank ? "写口播" : "分析成片"), "背景故事", "人物场景", "生成视频"]
+  const given = new Map(((project.stage && project.stage.steps) || []).map((step) => [step.label, step.state || "wait"]))
+  const video = given.get("生成视频")
+  return labels.map((label, index) => {
+    if (given.has(label)) return { label, state: given.get(label) }
+    if (index === 0 && (video === "done" || video === "current")) return { label, state: "done" }
+    return { label, state: "wait" }
+  })
+}
+
+const coverWatch = typeof IntersectionObserver === "function"
+  ? new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      const media = entry.target
+      const src = media.dataset.src || ""
+      coverWatch.unobserve(media)
+      if (src && media.getAttribute("src") !== src) media.src = src
+    }
+  }, { rootMargin: "480px 0px" })
+  : null
+
+function mountCover(media, src) {
+  if (!media) return
+  if (media.tagName === "IMG") {
+    media.loading = "lazy"
+    media.decoding = "async"
+    media.src = src
+    return
+  }
+  media.preload = "none"
+  if (!coverWatch) {
+    media.src = src
+    return
+  }
+  media.dataset.src = src
+  coverWatch.observe(media)
+}
+
 function renderProject(project, reportError) {
   const card = document.createElement("article")
   card.className = "project board-link-card"
@@ -277,7 +327,7 @@ function renderProject(project, reportError) {
       media.preload = "metadata"
       media.tabIndex = -1
     } else media.alt = ""
-    media.src = project.frame
+    mountCover(media, project.frame)
     open.append(media)
   } else {
     const blank = document.createElement("span")
@@ -297,23 +347,22 @@ function renderProject(project, reportError) {
   text.className = "project-copy"
   const title = document.createElement("strong")
   title.textContent = project.title
-  const meta = document.createElement("em")
   const pieces = []
-  if (project.poster) pieces.push("店铺图")
-  else if (project.free) pieces.push("自由创作")
-  else if (project.blank) pieces.push(project.lines ? `${project.lines} 段口播` : "还没有口播")
-  else {
+  if (project.blank && !project.free && !project.poster) pieces.push(project.lines ? `${project.lines} 段口播` : "还没有口播")
+  else if (!project.poster && !project.free) {
     pieces.push(clock(project.duration))
     if (project.lines) pieces.push(`${project.lines} 段口播`)
   }
+  const meta = document.createElement("em")
   meta.textContent = pieces.join(" · ")
+  meta.hidden = pieces.length === 0
   const state = document.createElement("small")
   const current = project.stage && project.stage.current
   const progress = current === "已完成" ? "视频已经生成" : current === "已保存" ? "店铺图已经保存" : `进行到：${current || "分析成片"}`
   state.textContent = `${when(project.updated)} · ${progress}`
   const steps = document.createElement("ol")
   steps.className = "project-steps"
-  for (const step of (project.stage && project.stage.steps) || []) {
+  for (const step of projectSteps(project)) {
     const item = document.createElement("li")
     item.className = step.state
     const node = document.createElement("span")
@@ -369,6 +418,55 @@ function renderProject(project, reportError) {
   }
   actions.append(edit, remove)
   card.append(open, actions)
+  if (!project.poster) {
+    const seal = document.createElement("span")
+    seal.className = "kind-seal"
+    seal.textContent = projectSeal(project)
+    card.append(seal)
+  }
+  if (document.body.classList.contains("archive")) {
+    const clips = projectClips(project)
+    if (project.poster) clips.hidden = true
+    card.append(clips)
+  }
   if (typeof mountIcons === "function") mountIcons(port)
   return card
+}
+
+function projectClips(project) {
+  const group = document.createElement("section")
+  group.className = "task-group project-clips is-folded"
+  group.dataset.job = project.id || ""
+  group.dataset.group = project.id || ""
+  if (project.poster) group.dataset.poster = project.id || ""
+  const emptyHint = project.poster
+    ? "还没有成片。在产品图里生成之后，会列在这里。"
+    : "还没有成片。在编辑里确认生成之后，会列在这里。"
+  group.innerHTML = `
+    <div class="project-clips-bar">
+      <button class="task-group-toggle" data-icon="chevron" type="button" aria-expanded="false"><span>展开</span></button>
+      <span class="project-clips-count">还没有成片</span>
+      <button class="task-group-films" data-icon="folder" type="button" hidden>打开文件夹</button>
+      <button class="task-group-merge" data-icon="film" type="button" hidden><span>合并原片</span></button>
+      <button class="task-group-subs" data-icon="pencil" type="button" hidden>合成字幕</button>
+      <button class="task-group-clear" data-icon="trash" type="button" hidden>删除成片记录</button>
+    </div>
+    <div class="task-group-fold">
+      <div class="task-group-fold-body">
+        <div class="task-pick-bar" hidden>
+          <span>已选 0 条</span>
+          <button class="task-pick-merge" data-icon="film" type="button">合成视频</button>
+          <button class="task-pick-subs" data-icon="pencil" type="button">合成字幕</button>
+          <button class="task-pick-clear ghost" type="button">取消选择</button>
+        </div>
+        <div class="task-group-items" hidden></div>
+        <div class="project-clips-empty list-empty">
+          <span class="list-empty-mark" data-icon="${project.poster ? "image" : "film"}"></span>
+          <p>${emptyHint}</p>
+        </div>
+      </div>
+    </div>
+  `
+  if (typeof mountIcons === "function") mountIcons(group)
+  return group
 }

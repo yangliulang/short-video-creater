@@ -1,10 +1,16 @@
+const embedded = document.body.classList.contains("archive")
 const focusJob = new URLSearchParams(location.search).get("job") || ""
 let revealedJob = false
 const taskList = document.querySelector("#task-list")
 const taskEmpty = document.querySelector("#task-empty")
 const posterList = document.querySelector("#poster-task-list")
 const posterEmpty = document.querySelector("#poster-task-empty")
-const taskBoard = document.querySelector(".task-board")
+const taskBoard = document.querySelector(embedded ? ".project-board" : ".task-board")
+const openClips = new Set()
+try {
+  const saved = JSON.parse(sessionStorage.getItem("pianxi-open-clips") || "[]")
+  if (Array.isArray(saved)) saved.forEach((id) => { if (id) openClips.add(id) })
+} catch { /* 这一页先按收起显示 */ }
 const taskLinkWires = document.querySelector("#task-link-wires")
 const taskLinkActions = document.querySelector("#task-link-actions")
 const taskLinkCut = document.querySelector("#task-link-cut")
@@ -18,6 +24,7 @@ let pickingMerge = false
 let firstPaint = true
 let pulling = false
 let latestJobs = []
+let latestTaskItems = []
 const hiddenPosterIds = new Set()
 let taskLinks = []
 let linkDrag = null
@@ -70,7 +77,7 @@ function taskCard() {
       <div class="film-task-title">
         <strong></strong>
         <span class="film-task-status"></span>
-        <button class="film-task-drop ghost" type="button">删除</button>
+        <button class="film-task-drop ghost" type="button">删除记录</button>
       </div>
       <small class="film-task-meta"></small>
       <ol class="film-task-stages">
@@ -89,23 +96,27 @@ function taskCard() {
     </div>
     <div class="film-task-media">
       <div class="film-task-plain" hidden>
-        <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
         <button class="film-task-clip" data-kind="plain" type="button" aria-label="预览无字幕">
           <video muted playsinline preload="metadata" tabindex="-1"></video>
           <span>无字幕</span>
         </button>
-        <button class="film-task-edit" type="button">继续编辑</button>
-        <button class="film-task-continue" type="button">接着创作</button>
+        <div class="film-task-hover">
+          <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
+          <button class="film-task-edit" type="button">编辑</button>
+          <button class="film-task-continue" type="button">创作</button>
+        </div>
       </div>
       <div class="film-task-shot" hidden>
-        <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
         <button class="film-task-clip" data-kind="video" type="button" aria-label="预览成片">
           <video muted playsinline preload="metadata" tabindex="-1"></video>
           <span>有字幕</span>
         </button>
-        <button class="film-task-resub" type="button">字幕合成</button>
-        <button class="film-task-edit" type="button">继续编辑</button>
-        <button class="film-task-continue" type="button" hidden>接着创作</button>
+        <div class="film-task-hover">
+          <label class="film-task-pick"><input type="checkbox" aria-label="选中这条视频"></label>
+          <button class="film-task-edit" type="button">编辑</button>
+          <button class="film-task-continue" type="button" hidden>创作</button>
+          <button class="film-task-resub" type="button">字幕合成</button>
+        </div>
       </div>
     </div>
   `
@@ -163,12 +174,11 @@ function synthesisBusy(task) {
 
 function paintStages(card, task) {
   const marks = stageMarks(task)
-  const busy = synthesisBusy(task)
   for (const item of card.querySelectorAll(".film-task-stages li")) {
     const mark = marks[item.dataset.stage]
     item.textContent = mark.text
     item.className = mark.className
-    item.hidden = busy && item.dataset.stage === "subs"
+    item.hidden = false
   }
 }
 function paintProgress(card, task, now) {
@@ -293,8 +303,19 @@ function motionReduced() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
 }
 
+function rememberClip(group) {
+  if (!embedded || !group) return
+  const id = group.dataset.job || group.dataset.group || ""
+  if (!id) return
+  const open = !group.classList.contains("is-folded") && !group.classList.contains("is-closing")
+  if (open) openClips.add(id)
+  else openClips.delete(id)
+  try { sessionStorage.setItem("pianxi-open-clips", JSON.stringify([...openClips])) } catch { /* 记不住就这一次先展开 */ }
+}
+
 function setGroupFold(group, folded, animate) {
   const toggle = group.querySelector(".task-group-toggle")
+  if (!toggle) return
   const label = toggle.querySelector("span")
   const opening = !folded && group.classList.contains("is-folded")
   toggle.setAttribute("aria-expanded", folded ? "false" : "true")
@@ -302,14 +323,18 @@ function setGroupFold(group, folded, animate) {
   if (!animate || motionReduced()) {
     group.classList.toggle("is-folded", folded)
     group.classList.remove("is-opening", "is-closing")
+    if (!folded) armFoldMedia(group)
     paintLinkWires()
+    rememberClip(group)
     return
   }
   if (opening) {
     group.classList.remove("is-folded", "is-closing")
     group.classList.add("is-opening")
+    armFoldMedia(group)
     trackWireMotion(360)
     window.setTimeout(() => group.classList.remove("is-opening"), 320)
+    rememberClip(group)
     return
   }
   if (!folded || group.classList.contains("is-closing")) return
@@ -320,22 +345,41 @@ function setGroupFold(group, folded, animate) {
     group.classList.add("is-folded")
     group.classList.remove("is-closing")
     paintLinkWires()
+    rememberClip(group)
   }, 280)
 }
 
 function showMedia(node, url) {
   if (!node || !url || node.dataset.clip === url) return
   node.dataset.clip = url
+  node.preload = "metadata"
   node.src = url
+}
+
+function armFoldMedia(group) {
+  if (!group) return
+  for (const button of group.querySelectorAll("[data-pending]")) {
+    const video = button.querySelector("video")
+    showMedia(video, button.dataset.pending || "")
+    delete button.dataset.pending
+  }
 }
 
 function paintClip(button, url, label) {
   const video = button.querySelector("video")
   const show = Boolean(url)
   if (show) {
-    showMedia(video, `${url}#t=0.1`)
+    const full = `${url}#t=0.1`
+    const folded = Boolean(button.closest(".is-folded"))
+    if (folded && (!video || video.dataset.clip !== full)) button.dataset.pending = full
+    else {
+      showMedia(video, full)
+      delete button.dataset.pending
+    }
     button.querySelector("span").textContent = label
     button.setAttribute("aria-label", `预览${label}`)
+  } else {
+    delete button.dataset.pending
   }
   const arrived = show && button.hidden && !firstPaint
   button.hidden = !show
@@ -458,7 +502,8 @@ function paintGroup(group, bundle, enter) {
   fillSource(group, coverTask(bundle.tasks))
   group.querySelector(".task-group-copy strong").textContent = lead.name || "未命名片子"
   const count = bundle.tasks.length
-  group.querySelector(".task-group-copy small").textContent = count > 1 ? `原片 · ${count} 条成片` : "原片 · 1 条成片"
+  group.querySelector(".task-group-copy small").textContent = `${count} 条成片`
+  paintKind(group, jobFor(bundle), bundle.tasks)
   const list = group.querySelector(".task-group-items")
   const ids = new Set(bundle.tasks.map((task) => task.id))
   for (const card of [...list.children]) {
@@ -509,6 +554,57 @@ function placeGroups(listNode, emptyNode, groups) {
   })
 }
 
+function sealText(job) {
+  if (!job) return "视频复刻"
+  if (job.poster) return "店铺图片"
+  if (job.free) return "自由创作"
+  if (job.long) return "长视频"
+  if (job.blank) return "口播"
+  return "视频复刻"
+}
+
+function jobFor(bundle) {
+  const ids = new Set()
+  if (bundle && bundle.key) ids.add(bundle.key)
+  for (const task of (bundle && bundle.tasks) || []) {
+    if (task.jobId) ids.add(task.jobId)
+    if (task.groupKey) ids.add(task.groupKey)
+  }
+  return latestJobs.find((job) => job && ids.has(job.id)) || null
+}
+
+function filledSteps(job, tasks) {
+  const labels = job && job.poster
+    ? ["生成主图", "生成带货视频", "详情图", "保存到项目"]
+    : [job && job.free ? "写下想法" : (job && job.blank ? "写口播" : "分析成片"), "背景故事", "人物场景", "生成视频"]
+  const given = new Map(((job && job.stage && job.stage.steps) || []).map((step) => [step.label, step.state || "wait"]))
+  if (!job) {
+    const list = Array.isArray(tasks) ? tasks : []
+    const done = list.some((task) => task.status === "succeeded" || task.status === "review")
+    const running = !done && list.some((task) => task.status && !["succeeded", "failed", "expired", "cancelled", "review"].includes(task.status))
+    given.set("生成视频", done ? "done" : running ? "current" : "wait")
+    if (done || running) given.set(labels[0], "done")
+  }
+  const video = given.get("生成视频")
+  return labels.map((label, index) => {
+    if (given.has(label)) return { label, state: given.get(label) }
+    if (index === 0 && (video === "done" || video === "current")) return { label, state: "done" }
+    return { label, state: "wait" }
+  })
+}
+
+function paintKind(group, job, tasks) {
+  if (!group) return
+  let seal = group.querySelector(".kind-seal")
+  if (!seal) {
+    seal = document.createElement("span")
+    seal.className = "kind-seal"
+    group.append(seal)
+  }
+  seal.textContent = sealText(job)
+  paintSteps(group, filledSteps(job, tasks))
+}
+
 function paintSteps(host, steps) {
   if (!host) return
   const items = Array.isArray(steps) ? steps : []
@@ -548,8 +644,8 @@ function dressPoster(group, job, count) {
   const title = group.querySelector(".task-group-copy strong")
   const meta = group.querySelector(".task-group-copy small")
   title.textContent = job.title || job.name || "商品图"
-  meta.textContent = count ? `商品图 · ${count} 条视频` : "商品图"
-  paintSteps(group, job.stage && job.stage.steps)
+  meta.textContent = count ? `${count} 条视频` : "还没有视频"
+  paintKind(group, job, [])
   let edit = group.querySelector(".task-group-edit")
   if (!edit) {
     edit = document.createElement("button")
@@ -952,10 +1048,127 @@ async function mergeActiveLink() {
   }
 }
 
+function clipKey(tasks, projectId) {
+  const keys = [...new Set((Array.isArray(tasks) ? tasks : []).map((task) => String(task.groupKey || task.source || task.jobId || task.id || "")).filter(Boolean))]
+  return keys.length === 1 ? keys[0] : projectId
+}
+
+function clipNote(tasks, poster) {
+  const list = Array.isArray(tasks) ? tasks : []
+  const live = list.some((task) => ["submitting", "queued", "running", "subtitling"].includes(task.status))
+  const review = list.some((task) => task.status === "review")
+  const bits = [list.length ? `${list.length} 条${poster ? "视频" : "成片"}` : "还没有成片"]
+  if (live) bits.push("正在生成")
+  if (review) bits.push("待校对")
+  return bits.join(" · ")
+}
+
+function paintEmbeddedGroup(group, tasks) {
+  const list = group.querySelector(".task-group-items")
+  const empty = group.querySelector(".project-clips-empty")
+  const countNode = group.querySelector(".project-clips-count")
+  const poster = Boolean(group.dataset.poster)
+  const count = tasks.length
+  if (countNode) countNode.textContent = clipNote(tasks, poster)
+  if (empty) empty.hidden = count > 0
+  if (list) list.hidden = count === 0
+  const merge = group.querySelector(".task-group-merge")
+  if (merge) merge.hidden = poster || count < 2
+  const films = group.querySelector(".task-group-films")
+  if (films) films.hidden = poster || count === 0
+  const clear = group.querySelector(".task-group-clear")
+  if (clear) clear.hidden = count === 0
+  group.dataset.group = clipKey(tasks, group.dataset.job || "")
+  group.dataset.films = group.dataset.job || group.dataset.group || ""
+  if (!list) return
+  const ids = new Set(tasks.map((task) => task.id))
+  for (const card of [...list.children]) {
+    if (!ids.has(card.dataset.id)) card.remove()
+  }
+  tasks.forEach((task, index) => {
+    let card = list.querySelector(`[data-id="${CSS.escape(task.id)}"]`)
+    const fresh = !card
+    if (!card) card = taskCard()
+    fillCard(card, task, fresh && !firstPaint)
+    const current = list.children[index]
+    if (current !== card) list.insertBefore(card, current || null)
+  })
+  paintGroupSubs(group, tasks)
+  if (poster) group.hidden = count === 0
+  const wantOpen = openClips.has(group.dataset.job)
+  const isOpen = !group.classList.contains("is-folded") && !group.classList.contains("is-closing")
+  if (wantOpen !== isOpen && !group.classList.contains("is-opening") && !group.classList.contains("is-closing")) {
+    setGroupFold(group, !wantOpen, false)
+  }
+}
+
+function linkAliases(tasks, projectId) {
+  const keys = new Set()
+  for (const task of tasks) {
+    for (const key of [task.groupKey, task.source, task.jobId]) {
+      const text = String(key || "")
+      if (text && text !== projectId) keys.add(text)
+    }
+  }
+  return [...keys].join("|")
+}
+
+function paintOrphans(bundles) {
+  const node = document.querySelector("#project-orphans")
+  if (!node) return
+  node.hidden = bundles.length === 0
+  if (!bundles.length) {
+    node.replaceChildren()
+    return
+  }
+  let list = node.querySelector(".orphan-list")
+  let empty = node.querySelector(".orphan-empty")
+  if (!list) {
+    node.innerHTML = `<p class="note">这些成片记录没有对应的项目，还能在这里预览和删除。</p><div class="orphan-list task-list"></div><div class="orphan-empty" hidden></div>`
+    list = node.querySelector(".orphan-list")
+    empty = node.querySelector(".orphan-empty")
+  }
+  placeGroups(list, empty, bundles)
+  for (const group of list.querySelectorAll(".task-group")) {
+    group.classList.add("board-link-card")
+    group.dataset.linkSide = "film"
+    group.dataset.linkKey = group.dataset.group || ""
+    const port = group.querySelector(".task-link-port")
+    if (port) port.classList.add("board-link-port")
+  }
+}
+
+function paintEmbedded(items) {
+  if (!window.archiveProjectsReady || !taskBoard) return
+  const known = window.archiveProjectIds instanceof Set ? window.archiveProjectIds : new Set()
+  const claimed = new Set()
+  for (const card of taskBoard.querySelectorAll(".project")) {
+    const id = card.dataset.linkKey || ""
+    const host = card.querySelector(".project-clips")
+    if (!host) continue
+    const mine = items.filter((task) => id && belongsToJob(task, id) && !claimed.has(task.id))
+    mine.forEach((task) => claimed.add(task.id))
+    card.dataset.linkAliases = linkAliases(mine, id)
+    paintEmbeddedGroup(host, mine)
+  }
+  const loose = items.filter((task) => !claimed.has(task.id) && ![...known].some((id) => belongsToJob(task, id)))
+  paintOrphans(groupTasks(loose))
+  syncPicks()
+  if (window.projectBoardLinks && typeof window.projectBoardLinks.paint === "function") window.projectBoardLinks.paint()
+  revealJob()
+}
+
 function paintTasks(tasks) {
   const items = Array.isArray(tasks) ? tasks : []
   tasksById.clear()
   items.forEach((task) => tasksById.set(task.id, task))
+  if (embedded) {
+    paintEmbedded(items)
+    noteReviews(items)
+    refreshOpenPlayer(items)
+    firstPaint = false
+    return
+  }
   const posterJobs = latestJobs.filter((job) => job.poster && (hiddenPosterIds.has(job.id) ? items.some((task) => belongsToJob(task, job.id)) : true))
   const posterIds = new Set(posterJobs.map((job) => job.id))
   const films = items.filter((task) => !posterIds.has(task.jobId) && !posterJobs.some((job) => belongsToJob(task, job.id)))
@@ -981,8 +1194,10 @@ function pickedIds(group) {
 }
 
 function syncPicks() {
+  const scope = embedded ? taskBoard : taskList
+  if (!scope) return
   const alive = new Set()
-  for (const card of taskList.querySelectorAll(".film-task")) {
+  for (const card of scope.querySelectorAll(".film-task")) {
     const id = card.dataset.id || ""
     if (id) alive.add(id)
     const on = pickedFilms.has(id)
@@ -990,7 +1205,7 @@ function syncPicks() {
     for (const input of card.querySelectorAll(".film-task-pick input")) input.checked = on
   }
   for (const id of [...pickedFilms]) if (!alive.has(id)) pickedFilms.delete(id)
-  for (const group of taskList.querySelectorAll(".task-group")) {
+  for (const group of scope.querySelectorAll(".task-group")) {
     const bar = group.querySelector(".task-pick-bar")
     if (!bar) continue
     const ids = pickedIds(group)
@@ -1011,6 +1226,20 @@ function syncPicks() {
 
 function revealJob() {
   if (!focusJob || revealedJob) return
+  if (embedded && !window.archiveProjectsReady) return
+  if (embedded) {
+    revealedJob = true
+    const card = taskBoard && taskBoard.querySelector(`.project[data-link-key="${CSS.escape(focusJob)}"]`)
+    const group = card && card.querySelector(".project-clips")
+    if (!card || !group) {
+      showToast("找不到这个项目。")
+      return
+    }
+    openClips.add(focusJob)
+    setGroupFold(group, false, true)
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    return
+  }
   revealedJob = true
   const task = [...tasksById.values()].find((item) => item.jobId === focusJob || item.groupKey === focusJob || String(item.groupKey || "").includes(`/${focusJob}/`))
   const posterGroup = taskBoard.querySelector(`[data-poster="${CSS.escape(focusJob)}"]`)
@@ -1024,10 +1253,35 @@ function revealJob() {
   group.scrollIntoView({ block: "nearest", behavior: "smooth" })
 }
 
+function taskListStamp(tasks, links) {
+  const rows = (Array.isArray(tasks) ? tasks : []).map((task) => [
+    task.id, task.status, task.phase, task.label, task.version, task.duration, task.resolution,
+    task.videoUrl || "", task.plainUrl || "", Array.isArray(task.preview) ? task.preview.join("\n") : "",
+  ].join(":"))
+  const wires = (Array.isArray(links) ? links : []).map((item) => `${item.id}:${item.film}:${item.poster}`)
+  return `${rows.join("|")}#${wires.join("|")}`
+}
+
 async function pullTasks() {
   if (pulling) return
   pulling = true
   try {
+    if (embedded) {
+      const [tasks, links] = await Promise.all([
+        window.pianxi.listFilmTasks(),
+        window.pianxi.listTaskLinks(),
+      ])
+      const nextTasks = Array.isArray(tasks) ? tasks : []
+      const nextLinks = Array.isArray(links) ? links : []
+      const stamp = taskListStamp(nextTasks, nextLinks)
+      taskLinks = nextLinks
+      latestTaskItems = nextTasks
+      if (stamp !== pullTasks.stamp) {
+        pullTasks.stamp = stamp
+        paintTasks(latestTaskItems)
+      }
+      return
+    }
     const [tasks, jobs, hidden, links] = await Promise.all([
       window.pianxi.listFilmTasks(),
       window.pianxi.listJobs(),
@@ -1038,9 +1292,14 @@ async function pullTasks() {
     hiddenPosterIds.clear()
     for (const id of Array.isArray(hidden) ? hidden : []) hiddenPosterIds.add(id)
     taskLinks = Array.isArray(links) ? links : []
-    paintTasks(tasks)
+    latestTaskItems = Array.isArray(tasks) ? tasks : []
+    paintTasks(latestTaskItems)
   } catch (error) {
-    if (!taskList.children.length) {
+    if (embedded) {
+      showToast(error && error.message ? error.message : "成片记录没有打开。")
+      return
+    }
+    if (taskList && !taskList.children.length) {
       taskEmpty.hidden = false
       taskList.hidden = true
       const text = taskEmpty.querySelector("p")
@@ -1151,6 +1410,15 @@ function waitMotion() {
 async function dropGroup(group) {
   const posterId = group.dataset.poster || ""
   const ids = [...group.querySelectorAll(".film-task")].map((card) => card.dataset.id).filter(Boolean)
+  if (embedded) {
+    if (!ids.length) return
+    group.classList.add("is-leaving")
+    await waitMotion()
+    await window.pianxi.dropFilmTasks(ids)
+    group.classList.remove("is-leaving")
+    await pullTasks()
+    return
+  }
   group.classList.add("is-leaving")
   await waitMotion()
   if (posterId) await window.pianxi.dismissPosterTask(posterId)
@@ -1165,14 +1433,14 @@ async function dropTask(card) {
   card.classList.add("is-leaving")
   await waitMotion()
   const tasks = await window.pianxi.dropFilmTask(card.dataset.id)
-  if (last && group && !group.dataset.poster) {
+  if (last && group && !group.dataset.poster && !embedded) {
     group.classList.add("is-leaving")
     await waitMotion()
   }
   paintTasks(tasks)
 }
 
-taskBoard.addEventListener("pointerdown", (event) => {
+if (taskBoard && !embedded) taskBoard.addEventListener("pointerdown", (event) => {
   const port = event.target.closest(".task-link-port")
   if (!port) return
   startLinkDrag(port, event)
@@ -1287,15 +1555,14 @@ taskBoard.addEventListener("click", (event) => {
   if (clear) {
     const group = clear.closest(".task-group")
     if (!group) return
-    const name = (group.querySelector(".task-group-copy strong").textContent || "").trim() || "这一组"
+    const nameNode = group.querySelector(".task-group-copy strong") || (group.closest(".project") && group.closest(".project").querySelector(".project-copy strong"))
+    const name = (nameNode && nameNode.textContent || "").trim() || "这一组"
     const poster = Boolean(group.dataset.poster)
     const count = group.querySelectorAll(".film-task").length
     const message = poster
-      ? (count
-        ? `删掉「${name}」在任务列表里的记录？删掉之后，这里就看不到这个商品图和它的 ${count} 条带货视频了。商品图和已经生成的片子还留着。`
-        : `删掉「${name}」在任务列表里的记录？删掉之后，这里就看不到这个商品图了。商品图还留着。`)
-      : `删掉「${name}」里的全部成片任务？删掉之后，任务列表里就看不到这一组了。已经生成的片子还留着。`
-    askDrop(clear, message, () => dropGroup(group), "删除")
+      ? `删掉「${name}」里的 ${count} 条视频记录？删掉之后，这里就看不到这些记录了。商品图和已经生成的片子还留着。`
+      : `删掉「${name}」里的全部成片记录？删掉之后，这里就看不到这些记录了。项目和已经生成的片子还留着。`
+    askDrop(clear, message, () => dropGroup(group), "删除成片记录")
     return
   }
   const drop = event.target.closest(".film-task-drop")
@@ -1307,11 +1574,14 @@ taskBoard.addEventListener("click", (event) => {
     const title = task.name ? `${task.name} · ${row}` : row
     const kept = task.videoUrl || task.plainUrl
     const message = kept
-      ? `删掉「${title}」这条任务记录？删掉之后，任务列表里就看不到这一条了。已经生成的片子还留着。`
-      : `删掉「${title}」这条任务记录？删掉之后，任务列表里就看不到这一条了。`
-    askDrop(drop, message, () => dropTask(card))
+      ? `删掉「${title}」这条成片记录？删掉之后，这里就看不到这一条了。已经生成的片子还留着。`
+      : `删掉「${title}」这条成片记录？删掉之后，这里就看不到这一条了。`
+    askDrop(drop, message, () => dropTask(card), "删除这条记录")
     return
   }
+  if (embedded) {
+    /* 项目页的关联线由项目板自己处理 */
+  } else {
   const wire = event.target.closest(".task-link-wire")
   if (wire && wire.dataset.linkId) {
     setActiveLink(wire.dataset.linkId)
@@ -1322,6 +1592,7 @@ taskBoard.addEventListener("click", (event) => {
     setActiveLink(groupHit.dataset.linkId)
   } else if (!groupHit && !event.target.closest("#task-link-actions") && !event.target.closest("#task-link-cut") && !event.target.closest("#task-link-merge")) {
     setActiveLink("")
+  }
   }
   const source = event.target.closest(".task-group-play")
   if (source) {
@@ -1376,7 +1647,7 @@ taskBoard.addEventListener("click", (event) => {
     const group = films.closest(".task-group")
     const open = group && group.dataset.poster
       ? window.pianxi.revealPoster(group.dataset.poster)
-      : window.pianxi.openFilmsFolder(group && group.dataset.group)
+      : window.pianxi.openFilmsFolder(group && (group.dataset.films || group.dataset.group))
     open.then((error) => {
       if (error) showToast(String(error))
     }).catch((error) => {
@@ -1391,6 +1662,7 @@ taskBoard.addEventListener("click", (event) => {
     const key = group.dataset.poster || group.dataset.group
     const tasks = [...tasksById.values()].filter((task) => {
       if (group.dataset.poster) return belongsToJob(task, group.dataset.poster)
+      if (group.dataset.job) return belongsToJob(task, group.dataset.job)
       return (task.groupKey || task.id) === key
     })
     const ready = readySubTasks(tasks)
@@ -1536,7 +1808,8 @@ function reviewLines() {
 }
 
 function paintBurnMeter(id, ratio) {
-  const card = taskList.querySelector(`.film-task[data-id="${CSS.escape(id)}"]`)
+  const scope = embedded ? taskBoard : taskList
+  const card = scope && scope.querySelector(`.film-task[data-id="${CSS.escape(id)}"]`)
   if (!card) return
   const shot = card.querySelector(".film-task-shot")
   const plain = card.querySelector('[data-kind="plain"]')
@@ -2082,12 +2355,18 @@ subReviewLooks.addEventListener("click", (event) => {
 
 function tickProgress() {
   const now = Date.now()
-  for (const card of taskBoard.querySelectorAll(".film-task")) {
+  const cards = embedded
+    ? taskBoard.querySelectorAll(".project-clips:not(.is-folded) .film-task")
+    : taskBoard.querySelectorAll(".film-task")
+  for (const card of cards) {
     const task = tasksById.get(card.dataset.id)
     if (task) paintProgress(card, task, now)
   }
 }
 
-pullTasks()
-window.setInterval(pullTasks, 4000)
-window.setInterval(tickProgress, 1000)
+window.refreshProjectTasks = () => paintTasks(latestTaskItems)
+if (taskBoard) {
+  pullTasks()
+  window.setInterval(pullTasks, 4000)
+  window.setInterval(tickProgress, 1000)
+}

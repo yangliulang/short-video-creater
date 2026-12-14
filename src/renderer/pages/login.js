@@ -73,17 +73,19 @@ function finishMotion(node, className) {
   })
 }
 
-async function swapPanel(from, to) {
+async function swapPanel(from, to, next) {
   if (reduceMotion()) {
     from.hidden = true
     from.classList.remove("is-leaving", "is-entering")
     to.hidden = false
+    setTabs(next)
     return
   }
   from.classList.add("is-leaving")
   await finishMotion(from, "is-leaving")
   from.hidden = true
   to.hidden = false
+  setTabs(next)
   to.classList.add("is-entering")
   await finishMotion(to, "is-entering")
 }
@@ -99,12 +101,11 @@ async function showMode(next) {
   if (swapping || next === mode) return
   const previous = mode
   mode = next
-  setTabs(next)
   const from = previous === "touch" ? touchPanel : form
   const to = next === "touch" ? touchPanel : form
   swapping = true
   try {
-    await swapPanel(from, to)
+    await swapPanel(from, to, next)
   } finally {
     swapping = false
   }

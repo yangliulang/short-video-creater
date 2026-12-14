@@ -1,7 +1,7 @@
 body.listing {
   display: flex;
   flex-direction: column;
-  padding-bottom: 28px;
+  padding-bottom: 0;
 }
 
 .listing-note,

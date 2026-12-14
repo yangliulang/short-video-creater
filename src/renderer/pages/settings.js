@@ -1,7 +1,6 @@
 const home = document.querySelector("#settings-home")
 const panels = {
   key: document.querySelector("#settings-key"),
-  hypit: document.querySelector("#settings-hypit"),
   library: document.querySelector("#settings-library"),
   cast: document.querySelector("#settings-cast"),
   account: document.querySelector("#settings-account"),
@@ -10,10 +9,8 @@ const keyInput = document.querySelector("#ark-key")
 const speechKeyInput = document.querySelector("#speech-key")
 const speechCloneKeyInput = document.querySelector("#speech-clone-key")
 const speechSpeakerInput = document.querySelector("#speech-speaker")
-const hypitInput = document.querySelector("#hypit-path")
 const libraryInput = document.querySelector("#library-path")
 const keyState = document.querySelector("#key-state")
-const hypitState = document.querySelector("#hypit-state")
 const libraryState = document.querySelector("#library-state")
 const castState = document.querySelector("#cast-state")
 const accountState = document.querySelector("#account-state")
@@ -22,7 +19,7 @@ const accountPass = document.querySelector("#account-pass")
 const accountAgain = document.querySelector("#account-pass-again")
 const castList = document.querySelector("#cast-list")
 const castEmpty = document.querySelector("#cast-empty")
-let settings = { hypitPath: "", arkKey: "", libraryPath: "", libraryRoot: "", defaultLibraryPath: "" }
+let settings = { arkKey: "", libraryPath: "", libraryRoot: "", defaultLibraryPath: "" }
 let libraryDraft = ""
 let roles = []
 let castSeen = false
@@ -166,8 +163,6 @@ function shortPath(value) {
 
 function paintSummary() {
   keyState.textContent = settings.arkKey ? "已填写" : "还没填写"
-  const hypit = settings.hypitPath || ""
-  hypitState.textContent = hypit ? hypit.split(/[/\\]/).pop() : "还没填写"
   const custom = String(settings.libraryPath || "").trim()
   const place = settings.libraryRoot || settings.defaultLibraryPath || ""
   libraryState.textContent = custom ? shortPath(place) || "已设置" : "默认位置"
@@ -907,23 +902,6 @@ document.querySelector("#settings-key").addEventListener("click", async (event) 
   }
 })
 
-document.querySelector("#save-hypit").addEventListener("click", async () => {
-  const hypitPath = hypitInput.value.trim()
-  if (!hypitPath) {
-    showToast("先填上 Hypit 路径。")
-    hypitInput.focus()
-    return
-  }
-  try {
-    settings = await window.pianxi.saveSettings({ hypitPath })
-    document.querySelector("#hypit-saved").textContent = "已保存在本机。"
-    paintSummary()
-  } catch (error) {
-    document.querySelector("#hypit-saved").textContent = ""
-    showToast(spokenError(error))
-  }
-})
-
 document.querySelector("#pick-library").addEventListener("click", async () => {
   try {
     const picked = await window.pianxi.pickLibraryPath()
@@ -1088,7 +1066,6 @@ async function load() {
   ])
   settings = saved || settings
   roles = cast && Array.isArray(cast.roles) ? cast.roles : []
-  hypitInput.value = settings.hypitPath || ""
   keyInput.value = settings.arkKey || ""
   speechKeyInput.value = settings.speechKey || ""
   speechCloneKeyInput.value = settings.speechCloneKey || ""

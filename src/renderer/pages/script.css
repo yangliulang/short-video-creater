@@ -1,13 +1,18 @@
 body.script {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
 }
 
 body.script .script-bar {
   order: -1;
-  position: sticky;
-  top: 0;
+  position: relative;
+  top: auto;
+  flex: none;
   z-index: 9;
   display: flex;
   justify-content: space-between;
@@ -16,7 +21,7 @@ body.script .script-bar {
   width: auto;
   margin: 0;
   padding: 14px 20px;
-  background: var(--veil);
+  background: transparent;
   transition: top 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -43,7 +48,9 @@ body.script .script-bar p {
 
 body.script .app-chrome {
   order: 0;
-  top: var(--script-bar-h, 72px);
+  position: relative;
+  top: auto;
+  flex: none;
 }
 
 body.script .script-layout { order: 1; }
@@ -146,6 +153,8 @@ body.script main {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: auto;
+  overscroll-behavior: none;
 }
 
 body.script main:has(#empty:not([hidden])) {
@@ -193,7 +202,11 @@ body.script #add-segment {
 
 body.script:has(#whole-bar:not([hidden])) {
   --whole-bar-h: 64px;
-  padding-bottom: var(--whole-bar-h);
+  padding-bottom: 0;
+}
+
+body.script:has(#whole-bar:not([hidden])) .script-layout {
+  padding-bottom: calc(var(--whole-bar-h) + 12px);
 }
 
 body.script .whole-bar {
@@ -451,6 +464,18 @@ body.script #whole-film-open {
   margin: 2px 0 0;
   color: var(--muted);
   font-size: 12px;
+}
+
+.film-pick-label.with-icon {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+}
+
+.film-pick-label .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
 }
 
 .film-kind-bar {
@@ -740,7 +765,9 @@ body.script .script-layout {
   grid-template-rows: minmax(0, 1fr);
   gap: 20px;
   width: auto;
-  min-height: calc(100vh - var(--chrome-h) - var(--script-bar-h, 96px) - 68px);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   margin: 0;
   padding: 16px 20px 20px;
   align-items: stretch;
@@ -753,14 +780,15 @@ body.script:has(.generate-preview, .restore-panel, .whole-film:not([hidden]), .n
 
 body.script .script-layout > aside {
   --rail-pad: 10px;
-  position: sticky;
-  top: calc(var(--chrome-h) + var(--script-bar-h, 96px) + 12px);
-  align-self: start;
+  position: relative;
+  top: auto;
+  align-self: stretch;
   box-sizing: border-box;
   display: grid;
   align-content: start;
   gap: 12px;
-  height: calc(100vh - var(--chrome-h) - var(--script-bar-h, 96px) - 68px);
+  height: auto;
+  min-height: 0;
   padding: var(--rail-pad);
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -785,6 +813,9 @@ body.script .script-layout > aside .section-head {
   overflow: hidden;
   background: var(--panel);
   border-radius: 15px 15px 0 0;
+  transition:
+    margin-bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.script .script-layout > aside .section-head::after {
@@ -885,6 +916,15 @@ body.script .is-folded .fold-body {
   grid-template-rows: 0fr;
 }
 
+body.script .script-layout > aside section.is-folded {
+  padding-bottom: 0;
+}
+
+body.script .script-layout > aside section.is-folded .section-head {
+  margin-bottom: 0;
+  border-radius: 15px;
+}
+
 body.script .fold-inner {
   display: grid;
   gap: 12px;
@@ -907,6 +947,7 @@ body.script .segment {
 body.script .script-layout > aside section {
   padding: 0 0 16px;
   overflow: visible;
+  transition: padding-bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body.script .ghost {
@@ -968,6 +1009,11 @@ body.script .product-card .ghost {
   border: 1px solid var(--line);
   border-radius: 12px;
   box-shadow: 0 16px 40px var(--shadow);
+  -webkit-app-region: no-drag;
+}
+
+.mention-menu * {
+  -webkit-app-region: no-drag;
 }
 
 .mention-menu .list-empty {
@@ -1157,7 +1203,7 @@ body.script .segment.is-leaving {
 
 body.script button.segment-time {
   position: sticky;
-  top: calc(var(--script-bar-h, 96px) + 40px);
+  top: 0;
   z-index: 4;
   align-self: stretch;
   display: flex;
@@ -1394,6 +1440,11 @@ body.script .cast-confirm {
   box-shadow: 0 12px 28px var(--shadow);
   overflow-x: hidden;
   overflow-y: hidden;
+  -webkit-app-region: no-drag;
+}
+
+body.script .cast-confirm * {
+  -webkit-app-region: no-drag;
 }
 
 body.script .cast-confirm-body {
@@ -2077,13 +2128,17 @@ body.script #frame-original {
   body.script .cast-confirm.is-entering,
   body.script .cast-portrait.is-entering,
   body.script .cast-thumb.is-entering { animation: none; }
-  body.script .segment.is-leaving { transition: none; }
+  body.script .segment.is-leaving,
+  body.script .fold-body,
+  body.script .script-layout > aside section,
+  body.script .script-layout > aside .section-head { transition: none; }
 }
 
 @media (max-width: 860px) {
   body.script .script-layout,
   body.script .segment { grid-template-columns: 1fr; }
-  body.script .script-layout { grid-template-rows: auto; }
+  body.script .script-layout { grid-template-rows: auto; overflow: auto; }
+  body.script main { overflow: visible; }
   body.script .script-layout > aside {
     position: static;
     height: auto;

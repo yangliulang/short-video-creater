@@ -504,30 +504,11 @@ function addFreeImages(images) {
   return { jobId: id, images: saved }
 }
 
-function promptFor(text, images, ends) {
+function promptFor(text, images) {
   const lines = [String(text || "").trim()]
-  const first = Boolean(ends && ends.first)
-  const last = Boolean(ends && ends.last)
-  const notes = []
-  const sameProduct = "这些图是同一件商品的不同角度。先看清是同一件商品，再当作商品样子的参考。不要逐张展示，也不要在这些角度之间渐变。"
-  const holdOpen = "视频一开始的大小、比例和场景构图都要跟这张图一样，不要一进来就改视角、缩放或推拉，先保持不变。"
-  if (first && images.length) {
-    notes.push(`第一张图是开场画面。${holdOpen}整段的背景、桌面和光线也保持这张图，不要换成后面商品图里的背景。`)
-    notes.push(last ? `中间${sameProduct}` : `从第二张开始，${sameProduct}`)
-  } else if (first) {
-    notes.push(`第一张图是首帧。${holdOpen}`)
-  }
-  if (!first && images.length) {
-    notes.push(last ? `除最后一张以外，${sameProduct}` : sameProduct)
-  }
-  if (last) {
-    notes.push(first || images.length
-      ? "最后一张图是尾帧。视频的最后一帧要停在这张图上。"
-      : "附上的图是尾帧。视频的最后一帧要停在这张图上。")
-  }
-  if (notes.length) {
+  if (images.length) {
     lines.push("")
-    lines.push(notes.join("\n"))
+    lines.push("这些图是同一件商品的不同角度。先看清是同一件商品，再当作商品样子的参考。不要逐张展示，也不要在这些角度之间渐变。")
   }
   return lines.join("\n")
 }
@@ -693,22 +674,15 @@ async function generateFree(input) {
   const resolution = RESOLUTIONS.includes(input && input.resolution) ? input.resolution : (RESOLUTIONS.includes(state.resolution) ? state.resolution : "720p")
   const tier = TIERS.includes(input && input.tier) ? input.tier : state.tier
   const count = COUNTS.includes(Number(input && input.count)) ? Number(input.count) : state.count
-  const kept = (rel) => {
-    const file = String(rel || "").trim()
-    return file && fileInside(dir, file) ? file : ""
-  }
-  const firstFrame = kind === "video" ? kept(input && input.firstFrame) : ""
-  const lastFrame = kind === "video" ? kept(input && input.lastFrame) : ""
-  const skip = new Set([firstFrame, lastFrame].filter(Boolean))
-  const images = (Array.isArray(input && input.images) ? input.images : []).slice(0, kind === "video" ? VIDEO_REFS : IMAGE_REFS).map((rel) => String(rel || "").trim()).filter((rel) => dir && fileInside(dir, rel) && !skip.has(rel))
+  const images = (Array.isArray(input && input.images) ? input.images : []).slice(0, kind === "video" ? VIDEO_REFS : IMAGE_REFS).map((rel) => String(rel || "").trim()).filter((rel) => dir && fileInside(dir, rel))
   const turn = {
     id: `free-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     kind,
     text,
     reply: "",
     images,
-    firstFrame,
-    lastFrame,
+    firstFrame: "",
+    lastFrame: "",
     result: "",
     results: [],
     tier,
@@ -738,10 +712,8 @@ async function generateFree(input) {
     if (kind === "chat") return await generateFreeChat(dir, state, turn, images)
     if (kind === "image") return await generateFreeImage(dir, turn, images, ratio, tier, count)
     const created = await generateFilm(id, {
-      prompt: promptFor(text, images, { first: firstFrame, last: lastFrame }),
+      prompt: promptFor(text, images),
       refs: images.map((rel) => ({ type: "job", path: rel, label: "参考", detail: "参考图" })),
-      firstFrame,
-      lastFrame,
       duration: seconds,
       ratio,
       resolution,

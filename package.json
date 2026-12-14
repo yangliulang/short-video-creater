@@ -2,11 +2,11 @@
   "name": "pianxi",
   "version": "0.1.0",
   "private": true,
-  "description": "杨六郎Agent：用本机 Hypit 分析一条片子",
+  "description": "X-Agent",
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/brand-electron-host.js && electron .",
-    "dist": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg",
+    "dist": "node scripts/vendor-analysis.js && CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac dmg",
     "dist:win": "electron-builder --win nsis --x64"
   },
   "devDependencies": {
@@ -15,7 +15,7 @@
   },
   "build": {
     "appId": "local.pianxi.app",
-    "productName": "杨六郎Agent",
+    "productName": "X-Agent",
     "directories": {
       "output": "dist"
     },
@@ -36,6 +36,10 @@
       {
         "from": "src/main/shelf-host.js",
         "to": "live-shelf/shelf-host.js"
+      },
+      {
+        "from": "build/vendor",
+        "to": "vendor"
       }
     ],
     "mac": {
@@ -63,7 +67,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "杨六郎Agent"
+      "shortcutName": "X-Agent"
     }
   }
 }

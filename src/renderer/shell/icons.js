@@ -5,6 +5,8 @@ const PIANXI_LOGO = `<svg viewBox="0 0 40 40" aria-hidden="true">
 
 const PIANXI_ICONS = {
   back: `<path d="M19 12H5M12 19l-7-7 7-7"/>`,
+  "side-fold": `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15.5 15-3-3 3-3"/>`,
+  "side-open": `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m12.5 9 3 3-3 3"/>`,
   forward: `<path d="M5 12h14M12 5l7 7-7 7"/>`,
   home: `<path class="icon-roof" d="M3 10.2 12 3.2 21 10.2"/><path class="icon-walls" d="M5.2 10.2V20h3.8V14.4h6v5.6H18.8V10.2"/><path class="icon-door" d="M9 20V14.8"/><path class="icon-window" d="M14.2 11.4h2.3v2h-2.3z"/>`,
   help: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.5 1.8c-1.2 1.1-2 1.4-2 3M12 17.5v.1"/>`,
@@ -34,7 +36,9 @@ const PIANXI_ICONS = {
   trash: `<path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/>`,
   image: `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>`,
   star: `<path fill="currentColor" stroke="none" d="M12 2.6 14.7 8.8 21.4 9.5 16.4 14.1 17.8 20.7 12 17.4 6.2 20.7 7.6 14.1 2.6 9.5 9.3 8.8z"/>`,
+  spark: `<path d="M12 2.8 14.1 9 20.4 11 14.1 13 12 19.2 9.9 13 3.6 11 9.9 9z"/><path d="M18.2 15.2 18.9 16.7 20.4 17.3 18.9 17.9 18.2 19.4 17.5 17.9 16 17.3 17.5 16.7z"/>`,
   upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/>`,
+  plane: `<path fill="currentColor" fill-rule="evenodd" stroke="none" d="M22 2 15 22 11 13 2 9zm-2.3 1.66.64.64-8.14 8.14-.64-.64z"/>`,
   user: `<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>`,
   lock: `<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>`,
   fingerprint: `<path d="M12 10.6v2.8c0 2.2.7 3.8 2 5.2"/><path d="M9.1 10.2a2.9 2.9 0 0 1 5.8.5c0 2-.5 3.5-1.4 4.8"/><path d="M7.1 9.2a5 5 0 0 1 9.8 1.4c0 1.6-.3 3-.8 4.2"/><path d="M5.1 8.4a7.2 7.2 0 0 1 13.8 2.6c0 2.4-.5 4.4-1.4 6.1"/><path d="M8.4 18.8c-.9-1.3-1.4-2.8-1.4-4.6"/>`,

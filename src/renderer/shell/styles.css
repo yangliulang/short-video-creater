@@ -127,6 +127,7 @@ html:has(
   #shot-view:not([hidden]),
   #task-player:not([hidden]),
   #poster-confirm:not([hidden]),
+  #poster-spend:not([hidden]),
   #poster-view:not([hidden]),
   #poster-shop:not([hidden]),
   #sub-review:not([hidden]),
@@ -141,6 +142,7 @@ html:has(
   #shot-view:not([hidden]),
   #task-player:not([hidden]),
   #poster-confirm:not([hidden]),
+  #poster-spend:not([hidden]),
   #poster-view:not([hidden]),
   #poster-shop:not([hidden]),
   #sub-review:not([hidden]),
@@ -196,6 +198,8 @@ body.archive #archive {
 }
 
 .page-head {
+  position: relative;
+  z-index: 15;
   padding: 22px 0 4px;
 }
 
@@ -242,8 +246,7 @@ body.live-page .page-head {
   min-height: var(--page-head-h, 56px);
   margin: 0;
   padding: 0 20px;
-  background: var(--veil);
-  -webkit-app-region: drag;
+  background: transparent;
 }
 
 body.tasks .page-head button,
@@ -294,6 +297,55 @@ body.live-page .app-chrome {
   top: var(--page-head-h, 56px);
 }
 
+body.settings,
+body.help,
+body.about,
+body.posters,
+body.watch,
+body.listing,
+body.long-page,
+body.free-page,
+body.live-page {
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+body.settings .page-head,
+body.help .page-head,
+body.about .page-head,
+body.posters .page-head,
+body.watch .page-head,
+body.listing .page-head,
+body.long-page .page-head,
+body.free-page .page-head,
+body.live-page .page-head,
+body.settings .app-chrome,
+body.help .app-chrome,
+body.about .app-chrome,
+body.posters .app-chrome,
+body.watch .app-chrome,
+body.listing .app-chrome,
+body.long-page .app-chrome,
+body.free-page .app-chrome,
+body.live-page .app-chrome {
+  flex: none;
+  position: relative;
+  top: auto;
+}
+
+.page-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: none;
+  padding-bottom: 28px;
+}
+
 .piece-banner {
   display: flex;
   align-items: center;
@@ -342,7 +394,12 @@ body.live-page .app-chrome {
   background: var(--pop);
   box-shadow: 0 12px 28px var(--shadow);
   overscroll-behavior: none;
+  -webkit-app-region: no-drag;
   animation: confirm-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cast-confirm * {
+  -webkit-app-region: no-drag;
 }
 
 .cast-confirm::before,
@@ -491,6 +548,11 @@ p { color: var(--muted); line-height: 1.5; }
 
 .page-head p { margin: 6px 0 0; }
 
+.page-title-row,
+.page-title-row :where(h1, h1 *, .page-title-icon, .page-title-icon *) {
+  -webkit-app-region: drag;
+}
+
 .page-title-row {
   display: flex;
   align-items: center;
@@ -498,6 +560,10 @@ p { color: var(--muted); line-height: 1.5; }
   width: 100%;
   min-width: 0;
   min-height: 32px;
+}
+
+.page-title-row :is(button, a, input, textarea, select, .page-tip) {
+  -webkit-app-region: no-drag;
 }
 
 .page-title-row > button {
@@ -728,45 +794,50 @@ p { color: var(--muted); line-height: 1.5; }
   border: 0;
 }
 
-.side-title-drag,
+.side-title-drag { display: none; }
+
+* {
+  -webkit-app-region: no-drag;
+}
+
 .title-drag {
+  display: block;
   position: fixed;
+  z-index: 4;
   top: 0;
-  height: 52px;
+  left: var(--side-w);
+  right: 0;
+  height: 40px;
   -webkit-app-region: drag;
 }
 
-.side-title-drag {
-  left: 0;
-  z-index: 30;
-  width: var(--side-w);
-}
-
-.title-drag {
-  left: var(--side-w);
+.app-side::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 92px;
   right: 0;
-  z-index: 12;
+  height: 36px;
+  -webkit-app-region: drag;
 }
 
-.app-chrome:not(.at-home) .title-drag {
-  height: 40px;
+.page-head,
+.script-bar,
+.history-bar,
+.page-head *,
+.script-bar *,
+.history-bar * {
+  -webkit-app-region: drag;
 }
 
-html:has(#task-player:not([hidden])) .side-title-drag,
-html:has(#task-player:not([hidden])) .title-drag,
-html:has(#sub-review:not([hidden])) .side-title-drag,
-html:has(#sub-review:not([hidden])) .title-drag,
-html:has(#frame-overlay:not([hidden])) .side-title-drag,
-html:has(#frame-overlay:not([hidden])) .title-drag,
-html:has(#poster-view:not([hidden])) .side-title-drag,
-html:has(#poster-view:not([hidden])) .title-drag,
-html:has(#shot-view:not([hidden])) .side-title-drag,
-html:has(#shot-view:not([hidden])) .title-drag,
-html:has(.name-dialog:not([hidden])) .side-title-drag,
-html:has(.name-dialog:not([hidden])) .title-drag,
-html:has(.whole-film:not([hidden])) .side-title-drag,
-html:has(.whole-film:not([hidden])) .title-drag {
-  pointer-events: none;
+.page-head :is(button, a, input, textarea, select, label, .page-tip),
+.script-bar :is(button, a, input, textarea, select, label, .page-tip),
+.history-bar :is(button, a, input, textarea, select, label, .page-tip),
+.page-head :is(button, a, input, textarea, select, label, .page-tip) *,
+.script-bar :is(button, a, input, textarea, select, label, .page-tip) *,
+.history-bar :is(button, a, input, textarea, select, label, .page-tip) * {
+  -webkit-app-region: no-drag;
 }
 
 .app-side {
@@ -778,7 +849,7 @@ html:has(.whole-film:not([hidden])) .title-drag {
   display: flex;
   flex-direction: column;
   width: var(--side-w);
-  padding: 52px 12px 14px;
+  padding: 44px 12px 14px;
   overflow: hidden;
   background: var(--side);
   border-right: 1px solid var(--line);
@@ -828,14 +899,16 @@ html[data-theme="day"] .side-glow { opacity: 0.55; }
   justify-content: flex-start;
   gap: 10px;
   height: 40px;
-  padding: 0 8px;
+  padding: 0 8px 0 12px;
   background: transparent;
   color: var(--text);
   border: 0;
   border-radius: 10px;
+  -webkit-app-region: no-drag;
 }
 
 .app-bar .brand strong {
+  -webkit-app-region: drag;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0;
@@ -1022,9 +1095,8 @@ button.ghost .icon {
   gap: 8px;
   height: 40px;
   padding: 0 16px;
-  background: var(--history);
+  background: transparent;
   border-top: 1px solid var(--line);
-  -webkit-app-region: drag;
   transition: background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -1848,6 +1920,15 @@ body.footer-away footer {
   line-height: 1.45;
 }
 
+body.home .title-drag {
+  pointer-events: none;
+}
+
+body.home .home-drag {
+  height: 22px;
+  -webkit-app-region: drag;
+}
+
 body.home .home-hero,
 body.home .home-board,
 body.home #history {
@@ -1860,7 +1941,7 @@ body.home .home-hero {
   display: flex;
   align-items: center;
   min-height: 210px;
-  margin-top: 22px;
+  margin-top: 0;
   padding: 28px 36px;
   border-radius: 18px;
   background:
@@ -2127,23 +2208,6 @@ body.home .home-posters .home-new-actions button {
   border-color: color-mix(in srgb, var(--gold) 70%, var(--line));
 }
 
-body.home .home-long .home-new-glow span:nth-child(1) {
-  background: #7aa2ff;
-}
-
-body.home .home-long .home-new-glow span:nth-child(2) {
-  background: #c4b5fd;
-}
-
-body.home .home-long .home-new-glow span:nth-child(3) {
-  background: #67e8f9;
-}
-
-body.home .home-long .home-new-actions button {
-  color: #8eb4ff;
-  border-color: color-mix(in srgb, #8eb4ff 70%, var(--line));
-}
-
 body.home .home-free .home-new-glow span:nth-child(1) {
   background: #6ee7b7;
 }
@@ -2252,9 +2316,63 @@ body.home .history-head .ghost:hover {
   border-color: var(--hover-line);
 }
 
+body.archive {
+  box-sizing: border-box;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+body.archive .page-head,
+body.archive .app-chrome {
+  flex: none;
+}
+
+body.archive .app-chrome {
+  position: relative;
+  top: auto;
+}
+
+body.archive .history-bar {
+  overflow: hidden;
+  transition:
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.archive.is-history-tucked .history-bar {
+  height: 0;
+  opacity: 0;
+  border-top-width: 0;
+  pointer-events: none;
+}
+
 body.archive #archive {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
   width: calc(100% - 40px);
   margin: 8px auto 0;
+  transition: margin-top 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.archive.is-history-tucked #archive {
+  margin-top: 0;
+}
+
+body.archive .archive-filters,
+body.archive #archive-count {
+  flex: none;
+}
+
+body.archive .project-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: none;
 }
 
 .archive-filters {
@@ -2428,6 +2546,18 @@ body.archive #archive {
   gap: 28px;
   align-items: start;
   min-height: 0;
+}
+
+body.archive .project-board {
+  flex: none;
+  min-height: 100%;
+  align-items: stretch;
+  padding-top: 20px;
+  padding-bottom: 32px;
+}
+
+body.archive .project {
+  contain: layout style;
 }
 
 .project-column {
@@ -2912,6 +3042,35 @@ body.records .project-copy small {
   line-height: 1.4;
 }
 
+.kind-seal {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  left: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 72px;
+  height: 30px;
+  padding: 0 8px;
+  border: 2px solid var(--gold);
+  border-radius: 2px;
+  background: var(--panel);
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+  transform: rotate(-22deg);
+  box-shadow:
+    inset 0 0 0 3px var(--panel),
+    inset 0 0 0 4px var(--gold),
+    0 8px 16px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+}
+
 :is(body.records, body.tasks) .project-steps {
   display: flex;
   align-items: flex-start;
@@ -2982,6 +3141,15 @@ body.records .project-copy small {
   border-radius: 50%;
   background: var(--card, var(--panel));
   box-sizing: border-box;
+}
+
+:is(body.records, body.tasks) .project-steps li.wait {
+  color: color-mix(in srgb, var(--muted) 78%, transparent);
+}
+
+:is(body.records, body.tasks) .project-steps li.wait .step-node {
+  border-color: color-mix(in srgb, var(--muted) 55%, var(--line));
+  background: transparent;
 }
 
 :is(body.records, body.tasks) .project-steps li.done,
@@ -3106,7 +3274,9 @@ body.records .project-delete,
   body.long-page .page-head,
   body.free-page .page-head,
   body.live-page .page-head,
-  #app-toast {
+  #app-toast,
+  body.archive .history-bar,
+  body.archive #archive {
     transition: none;
   }
 }

@@ -9,7 +9,7 @@ function createWindow() {
     height: 800,
     minWidth: 1280,
     minHeight: 800,
-    title: "杨六郎Agent",
+    title: "X-Agent",
     icon: path.join(__dirname, "..", "..", "build", "icon.png"),
     show: false,
     backgroundColor: COLORS[theme] || COLORS.night,

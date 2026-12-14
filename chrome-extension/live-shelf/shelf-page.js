@@ -440,6 +440,238 @@ globalThis.__pianxiShelfRun = (input) => {
         }
         return { ok: true, reached: true, acted: true, action: "grab", comments }
       }
+      const shelfImage = (value) => {
+        const text = String(value || "").trim()
+        if (!text) return ""
+        const raw = text.startsWith("//") ? `https:${text}` : text
+        if (!/^https?:\/\//i.test(raw)) return ""
+        if (/\.(mp4|mov|m4v|webm)(\?|$)/i.test(raw)) return ""
+        return raw.slice(0, 800)
+      }
+      const shelfPictures = (value, found = [], depth = 0) => {
+        if (depth > 5 || found.length >= 12) return found
+        if (typeof value === "string") {
+          const url = shelfImage(value)
+          if (url && found.indexOf(url) < 0) found.push(url)
+          return found
+        }
+        if (Array.isArray(value)) {
+          value.forEach((item) => shelfPictures(item, found, depth + 1))
+          return found
+        }
+        if (!value || typeof value !== "object") return found
+        Object.keys(value).forEach((key) => {
+          if (/video|play|stream|qr/i.test(key)) return
+          if (!depth && !/img|image|pic|cover|photo|thumb|main/i.test(key)) return
+          shelfPictures(value[key], found, depth + 1)
+        })
+        return found
+      }
+      const shelfSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      const shelfVisible = (node) => !!(node && node.getClientRects && node.getClientRects().length)
+      const shelfRowById = (id, productId) => {
+        const items = [...document.querySelectorAll(".rpa_lc__live-goods__goods-item")]
+        const ids = new Set([id, productId].filter(Boolean))
+        return items.find((item) => ids.has(idOf(item))) || null
+      }
+      const shelfReveal = async (item) => {
+        const ready = shelfRowById(item.id, item.productId)
+        if (ready) return ready
+        const scroller = scrollerOf()
+        if (!scroller || item.at < 0) return null
+        const rows = [...document.querySelectorAll(".rpa_lc__live-goods__goods-item")]
+        const stride = rows.length >= 2 ? Math.max(1, rows[1].offsetTop - rows[0].offsetTop) : 216
+        const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+        scroller.scrollTop = Math.min(max, Math.max(0, item.at * stride - 24))
+        const start = Date.now()
+        while (Date.now() - start < 700) {
+          const row = shelfRowById(item.id, item.productId)
+          if (row) return row
+          await shelfSleep(40)
+        }
+        return shelfRowById(item.id, item.productId)
+      }
+      const shelfCover = (row) => {
+        const imgs = [...row.querySelectorAll("img")].filter((img) => {
+          const rect = img.getBoundingClientRect()
+          return rect.width >= 32 && rect.height >= 32 && shelfVisible(img)
+        })
+        imgs.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        return imgs[0] || null
+      }
+      const shelfPreviewNodes = () => [...document.querySelectorAll("[class*='image-preview'], [class*='ImagePreview']")].filter((node) => {
+        if (!shelfVisible(node)) return false
+        const rect = node.getBoundingClientRect()
+        return rect.width > 240 && rect.height > 240
+      })
+      const shelfPreviewRoots = () => shelfPreviewNodes().filter((node) => {
+        const parent = node.parentElement
+        return !parent || !parent.closest("[class*='image-preview'], [class*='ImagePreview']")
+      })
+      const shelfLayers = () => {
+        const roots = shelfPreviewRoots()
+        if (roots.length) return roots
+        return [...document.querySelectorAll(".auxo-image-preview-wrap, .auxo-image-preview")].filter(shelfVisible)
+      }
+      const shelfClosePreviews = async () => {
+        for (let pass = 0; pass < 12; pass += 1) {
+          const roots = shelfPreviewRoots()
+          if (!roots.length) return
+          const layer = roots[roots.length - 1]
+          const close = layer.querySelector(".auxo-image-preview-operations-operation-close, .auxo-image-preview-close, [class*='operation-close'], [class*='preview-close'], [aria-label='close'], [aria-label='关闭'], .anticon-close")
+          const button = close ? (close.closest("[class*='operation'], button") || close) : null
+          if (button) button.click()
+          else {
+            const mask = [...document.querySelectorAll(".auxo-image-preview-mask, [class*='preview-mask']")].filter(shelfVisible).pop()
+            if (mask) mask.click()
+            else layer.click()
+          }
+          await shelfSleep(140)
+          if (shelfPreviewRoots().length >= roots.length) {
+            const wrap = layer.querySelector(".auxo-image-preview-wrap, [class*='preview-wrap']") || layer
+            if (wrap.focus) {
+              try { wrap.focus() } catch { /* 这个框不吃焦点 */ }
+            }
+            const event = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true })
+            wrap.dispatchEvent(event)
+            window.dispatchEvent(event)
+            await shelfSleep(140)
+          }
+        }
+      }
+      const shelfBigSrc = (layer) => {
+        const imgs = [...layer.querySelectorAll("img")].filter((img) => {
+          const rect = img.getBoundingClientRect()
+          return rect.width >= 80 && rect.height >= 80 && shelfVisible(img)
+        })
+        imgs.sort((a, b) => {
+          const ar = a.getBoundingClientRect()
+          const br = b.getBoundingClientRect()
+          return (br.width * br.height) - (ar.width * ar.height)
+        })
+        return imgs[0] ? shelfImage(imgs[0].currentSrc || imgs[0].src) : ""
+      }
+      const shelfCloseLayer = async () => {
+        await shelfClosePreviews()
+      }
+      const shelfGallery = async (row) => {
+        const cover = shelfCover(row)
+        if (!cover) return []
+        const before = new Set(shelfLayers())
+        const link = cover.closest("a")
+        if (link) link.addEventListener("click", (event) => event.preventDefault(), { capture: true, once: true })
+        const stay = location.href
+        cover.click()
+        if (location.href !== stay) {
+          history.back()
+          await shelfSleep(300)
+          return []
+        }
+        let layer = null
+        const opened = Date.now()
+        while (Date.now() - opened < 1800) {
+          layer = shelfLayers().find((node) => !before.has(node)) || null
+          if (layer) break
+          await shelfSleep(80)
+        }
+        if (!layer) return []
+        const thumbs = [...layer.querySelectorAll("img")].filter((img) => {
+          const rect = img.getBoundingClientRect()
+          return rect.width >= 36 && rect.width <= 140 && rect.height >= 36 && rect.height <= 140 && shelfVisible(img)
+        })
+        thumbs.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left || a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+        const strip = []
+        for (const img of thumbs) {
+          const src = shelfImage(img.currentSrc || img.src)
+          if (src && strip.indexOf(src) < 0) strip.push(src)
+          if (strip.length >= 12) break
+        }
+        if (strip.length >= 2) {
+          await shelfCloseLayer()
+          return strip
+        }
+        const gathered = []
+        for (let n = 0; n < 12; n += 1) {
+          const src = shelfBigSrc(layer)
+          if (!src || gathered.indexOf(src) >= 0) break
+          gathered.push(src)
+          const next = layer.querySelector(".auxo-image-preview-switch-right, [class*='switch-right']")
+          const turned = next && (String(next.className).includes("disabled") || next.getAttribute("aria-disabled") === "true")
+          const progress = String(layer.innerText || "").match(/(\d+)\s*\/\s*(\d+)/)
+          if (!next || turned || (progress && Number(progress[1]) >= Number(progress[2]))) break
+          next.click()
+          const spin = Date.now()
+          while (Date.now() - spin < 500) {
+            await shelfSleep(60)
+            const now = shelfBigSrc(layer)
+            if (now && now !== src) break
+          }
+        }
+        await shelfCloseLayer()
+        return gathered
+      }
+      const importGoods = async () => {
+        const list = catalog()
+        const rows = []
+        list.forEach((entry, at) => {
+          const name = String(entry.title || entry.elastic_title || entry.name || "").replace(/\s+/g, " ").trim()
+          const id = String(entry.promotion_id || entry.product_id || "").replace(/\D/g, "")
+          if (!id || id.length < 8) return
+          const qtyRaw = entry.stock_info && entry.stock_info.stock_num
+          const qty = qtyRaw == null || qtyRaw === "" ? "" : String(qtyRaw).replace(/\D/g, "").slice(0, 7)
+          const index = entry.index == null || entry.index === "" ? "" : String(entry.index).replace(/\D/g, "").slice(0, 4)
+          rows.push({
+            name: (name || `商品${index || at + 1}`).slice(0, 80),
+            id,
+            productId: String(entry.product_id || "").replace(/\D/g, ""),
+            qty,
+            index,
+            at,
+            stored: shelfPictures(entry),
+          })
+        })
+        if (!rows.length) return { ok: false, reached: true, reason: "missing", action: "import", goods: [] }
+        const ranked = rows.every((item) => item.index) ? rows.slice().sort((a, b) => Number(a.index) - Number(b.index) || a.at - b.at) : rows
+        const scroller = scrollerOf()
+        const home = scroller ? scroller.scrollTop : 0
+        const homeUrl = location.href
+        const opened = []
+        const nativeOpen = window.open
+        window.open = function (...args) {
+          const child = nativeOpen.apply(this, args)
+          if (child) opened.push(child)
+          return child
+        }
+        const goods = []
+        for (const item of ranked) {
+          let images = []
+          try {
+            const row = await shelfReveal(item)
+            images = row ? await shelfGallery(row) : []
+          } catch { images = [] }
+          if (!images.length) images = item.stored.slice(0, 12)
+          if (!images.length) {
+            const row = shelfRowById(item.id, item.productId)
+            const cover = row ? shelfCover(row) : null
+            const src = cover ? shelfImage(cover.currentSrc || cover.src) : ""
+            if (src) images = [src]
+          }
+          goods.push({ name: item.name, id: item.id, qty: item.qty, index: item.index, images })
+        }
+        window.open = nativeOpen
+        opened.forEach((child) => {
+          try { child.close() } catch { /* 这个预览窗口已经关了 */ }
+        })
+        if (location.href !== homeUrl) history.back()
+        if (scroller) scroller.scrollTop = home
+        await shelfClosePreviews()
+        shelfPreviewRoots().forEach((node) => node.remove())
+        document.querySelectorAll(".auxo-image-preview-mask, .auxo-image-preview-root, .auxo-image-preview-wrap").forEach((node) => {
+          if (shelfVisible(node)) node.remove()
+        })
+        return { ok: true, reached: true, acted: true, action: "import", goods }
+      }
+      if (command.action === "import") return importGoods()
       if (command.action === "grab") return grab()
       if (command.action === "interact") return interact()
       if (command.action === "explain" && command.start && !command.half) return { ok: true, reached: true, skipped: true, action: "explain" }

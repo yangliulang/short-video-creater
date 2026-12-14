@@ -1,5 +1,5 @@
 appId: local.pianxi.app
-productName: 杨六郎Agent
+productName: X-Agent
 directories:
   output: dist
 files:
@@ -9,6 +9,8 @@ files:
 extraResources:
   - from: build/app-seed
     to: seed
+  - from: build/vendor
+    to: vendor
 mac:
   icon: build/icon.png
   identity: null
@@ -16,9 +18,9 @@ mac:
   target:
     - dmg
   extendInfo:
-    CFBundleDisplayName: 杨六郎Agent
+    CFBundleDisplayName: X-Agent
 dmg:
-  title: 杨六郎Agent
+  title: X-Agent
 win:
   icon: build/icon.png
   target:
@@ -31,4 +33,4 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: 杨六郎Agent
+  shortcutName: X-Agent

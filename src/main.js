@@ -2,7 +2,7 @@ const fs = require("fs")
 const path = require("path")
 const { app, protocol, BrowserWindow, session, nativeImage, shell, Menu, screen } = require("electron")
 
-const APP_TITLE = "杨六郎Agent"
+const APP_TITLE = "X-Agent"
 const APP_ICON = path.join(__dirname, "..", "build", "icon.png")
 
 function pageProtocol(url) {
@@ -238,15 +238,15 @@ function installAppMenu() {
     {
       label: APP_TITLE,
       submenu: [
-        { role: "about", label: `关于${APP_TITLE}` },
+        { role: "about", label: `关于 ${APP_TITLE}` },
         { type: "separator" },
         { role: "services", submenu: [] },
         { type: "separator" },
-        { role: "hide", label: `隐藏${APP_TITLE}` },
+        { role: "hide", label: `隐藏 ${APP_TITLE}` },
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { role: "quit", label: `退出${APP_TITLE}` },
+        { role: "quit", label: `退出 ${APP_TITLE}` },
       ],
     },
     {

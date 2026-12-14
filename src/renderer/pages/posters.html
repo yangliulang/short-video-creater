@@ -16,6 +16,7 @@
       </div>
     </div>
 
+    <div class="page-scroll">
     <form id="poster-form" class="poster-composer">
       <section class="poster-zone poster-zone-name">
         <header>
@@ -94,6 +95,7 @@
         <button id="poster-publish" data-icon="kind-sell" type="button">发布商品</button>
       </div>
     </section>
+    </div>
 
     <div id="poster-confirm" class="poster-confirm" hidden>
       <form class="poster-confirm-card">
@@ -106,35 +108,50 @@
           <section class="poster-confirm-group" id="poster-confirm-options">
             <header class="poster-confirm-group-head">
               <h3>
-                <span>生成选项</span>
+                <span data-icon="spark">生成选项</span>
                 <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                  <span class="page-tip-text">口播视频和出图质量分开选，互不影响。</span>
+                  <span class="page-tip-text">选好产品类型和设计风格后，头图、主图、详情图和口播视频都按这套要求来。口播和出图质量仍然分开选。</span>
                 </button>
               </h3>
             </header>
             <div class="poster-confirm-group-body">
-              <label class="poster-confirm-field poster-video-choice">
-                <input id="poster-with-video" type="checkbox" />
-                <span>同时生成口播视频</span>
-              </label>
-              <div id="poster-seal-block" class="poster-seal-block">
+              <div class="poster-option-switches">
                 <label class="poster-confirm-field poster-video-choice">
-                  <input id="poster-with-seal" type="checkbox" />
-                  <span>生成防盗卡</span>
-                  <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                    <span class="page-tip-text">勾选后先生成一张品牌卡，再随机摆进主图和详情图的桌面或植物旁，用来防盗图。</span>
-                  </button>
+                  <input id="poster-with-video" type="checkbox" />
+                  <span data-icon="film"><span class="poster-choice-text">同时生成口播视频</span></span>
                 </label>
-                <div id="poster-seal-name-wrap" class="poster-confirm-field poster-seal-name" hidden>
-                  <div class="poster-confirm-field-label">
-                    <strong>卡片名称</strong>
+                <div id="poster-seal-block" class="poster-seal-block">
+                  <label class="poster-confirm-field poster-video-choice">
+                    <input id="poster-with-seal" type="checkbox" />
+                    <span data-icon="lock">生成防盗卡</span>
+                    <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+                      <span class="page-tip-text">勾选后先生成一张品牌卡，再随机摆进主图和详情图的桌面或植物旁，用来防盗图。</span>
+                    </button>
+                  </label>
+                  <div id="poster-seal-name-wrap" class="poster-confirm-field poster-seal-name" hidden>
+                    <div class="poster-confirm-field-label">
+                      <strong data-icon="pencil">卡片名称</strong>
+                    </div>
+                    <input id="poster-seal-name" type="text" maxlength="20" placeholder="例如：森氧绿植" autocomplete="off" />
                   </div>
-                  <input id="poster-seal-name" type="text" maxlength="20" placeholder="例如：森氧绿植" autocomplete="off" />
                 </div>
+              </div>
+              <div id="poster-style" class="poster-confirm-field poster-style">
+                <div class="poster-confirm-field-label">
+                  <strong data-icon="package">产品类型</strong>
+                </div>
+                <div id="poster-trade-choices" class="poster-quality-choices" role="group" aria-label="产品类型"></div>
+                <input id="poster-trade-note" class="poster-style-note" type="text" maxlength="40" placeholder="例如：宠物用品" hidden />
+                <div class="poster-confirm-field-label">
+                  <strong data-icon="spark">设计风格</strong>
+                </div>
+                <div id="poster-look-choices" class="poster-quality-choices" role="group" aria-label="设计风格"></div>
+                <input id="poster-look-note" class="poster-style-note" type="text" maxlength="80" placeholder="例如：暖色木桌，留白多" hidden />
+                <p id="poster-style-line" class="poster-style-line"></p>
               </div>
               <div id="poster-quality" class="poster-confirm-field poster-quality">
                 <div class="poster-confirm-field-label">
-                  <strong>图片质量</strong>
+                  <strong data-icon="image">图片质量</strong>
                   <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
                     <span class="page-tip-text">Seedream 5.5 支持 1K / 1.5K / 2K。</span>
                   </button>
@@ -147,17 +164,19 @@
               </div>
               <div id="poster-counts" class="poster-confirm-field poster-counts">
                 <div class="poster-confirm-field-label">
-                  <strong>生成张数</strong>
+                  <strong data-icon="list">生成张数</strong>
                   <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                    <span class="page-tip-text">不填就按原来的 5 张主图和 12 张详情图。只填一边时，另一边这次不生成。</span>
+                    <span class="page-tip-text">不填就是全部：5 张主图、12 张详情图。填了数字，就按这个数量生成。</span>
                   </button>
                 </div>
                 <div class="poster-count-row">
-                  <label>主图
-                    <input id="poster-main-count" type="number" inputmode="numeric" placeholder="全部" />
+                  <label class="poster-count">
+                    <span>主图</span>
+                    <input id="poster-main-count" type="number" inputmode="numeric" min="0" max="5" step="1" placeholder="不填就是 5" aria-label="主图张数" />
                   </label>
-                  <label>详情图
-                    <input id="poster-detail-count" type="number" inputmode="numeric" placeholder="全部" />
+                  <label class="poster-count">
+                    <span>详情图</span>
+                    <input id="poster-detail-count" type="number" inputmode="numeric" min="0" max="12" step="1" placeholder="不填就是 12" aria-label="详情图张数" />
                   </label>
                 </div>
               </div>
@@ -167,9 +186,9 @@
           <section id="poster-locks" class="poster-confirm-group poster-locks" hidden>
             <header class="poster-confirm-group-head">
               <h3>
-                <span>固定产品和规格</span>
+                <span data-icon="lock">固定产品和规格</span>
                 <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                  <span class="page-tip-text">产品可从参考图框选，最多 2 块，整轮长相按锁定来。规格选单张图里放几盆；主图和详情图都会按这个数量做排版。</span>
+                  <span class="page-tip-text">产品可从参考图框选，最多 2 块，整轮长相按锁定来。商品数量不填就是 1 个；主图和详情图都按这个数量排版。</span>
                 </button>
               </h3>
             </header>
@@ -182,17 +201,15 @@
               </div>
               <div class="poster-lock-block poster-units">
                 <div class="poster-confirm-field-label">
-                  <strong>规格</strong>
+                  <strong data-icon="package">单张图要展示的商品数量</strong>
                   <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                    <span class="page-tip-text">一张图里出现几盆。选 2 盆或 3 盆时，模型会按这个数量做组合排版。</span>
+                    <span class="page-tip-text">不填就是一张图里 1 个商品。填了数字，就按这个数量排。</span>
                   </button>
                 </div>
-                <div id="poster-units-choices" class="poster-quality-choices" role="group" aria-label="规格">
-                  <button type="button" data-units="1">1 盆</button>
-                  <button type="button" data-units="2" class="is-chosen">2 盆</button>
-                  <button type="button" data-units="3">3 盆</button>
-                  <button type="button" data-units="4">4 盆</button>
-                </div>
+                <label class="poster-count">
+                  <span>数量</span>
+                  <input id="poster-units" type="number" inputmode="numeric" min="1" max="12" step="1" placeholder="不填就是 1" aria-label="单张图要展示的商品数量" />
+                </label>
               </div>
             </div>
           </section>
@@ -200,7 +217,7 @@
           <section id="poster-video-refs" class="poster-confirm-group poster-video-refs" hidden>
             <header class="poster-confirm-group-head">
               <h3>
-                <span>视频参考图</span>
+                <span data-icon="film">视频参考图</span>
                 <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
                   <span class="page-tip-text">从主图里选 2～4 张，不用产品原图。</span>
                 </button>
@@ -214,6 +231,22 @@
         <div class="poster-confirm-actions">
           <button id="poster-confirm-cancel" class="ghost" type="button">取消</button>
           <button id="poster-confirm-go" type="button">确认生成</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="poster-spend" class="poster-confirm" hidden>
+      <form id="poster-spend-form" class="poster-confirm-card">
+        <header class="poster-confirm-head">
+          <h2>再确认一次</h2>
+        </header>
+        <div class="poster-confirm-body">
+          <p id="poster-spend-copy" class="poster-confirm-lead"></p>
+          <dl id="poster-spend-list" class="poster-spend-list"></dl>
+        </div>
+        <div class="poster-confirm-actions">
+          <button id="poster-spend-back" class="ghost" type="button">再改一下</button>
+          <button id="poster-spend-go" type="button">开始生成</button>
         </div>
       </form>
     </div>

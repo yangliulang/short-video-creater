@@ -548,24 +548,12 @@ async function generateFilm(id, input, onStatus) {
     const voiceRefs = refs.filter((ref) => ref && ref.type === "voice")
     const images = imageRefs.map((ref) => filmImage(dir, ref))
     const audios = voiceRefs.map((ref) => filmAudio(ref))
-    const firstRel = String(input && input.firstFrame || "").trim()
-    const lastRel = String(input && input.lastFrame || "").trim()
-    const firstRef = firstRel ? { type: "job", path: firstRel, label: "首帧", detail: "首帧" } : null
-    const lastRef = lastRel ? { type: "job", path: lastRel, label: "尾帧", detail: "尾帧" } : null
-    const firstUrl = firstRef ? filmImage(dir, firstRef) : ""
-    const lastUrl = lastRef ? filmImage(dir, lastRef) : ""
-    // 只有首帧、没有参考图时才能用首尾帧角色。带了参考图就不能混用，改走参考图并在提示词里标明首尾。
-    const strictEnds = Boolean(firstUrl) && !images.length && !audios.length
-    const endNote = [firstUrl ? "首帧" : "", lastUrl ? "尾帧" : ""].filter(Boolean).join("、")
-    const sentImages = []
-    if (firstRef) sentImages.push(sentFilmImage(dir, firstRef, 0))
-    imageRefs.forEach((ref, index) => sentImages.push(sentFilmImage(dir, ref, index)))
-    if (lastRef) sentImages.push(sentFilmImage(dir, lastRef, sentImages.length))
+    const sentImages = imageRefs.map((ref, index) => sentFilmImage(dir, ref, index))
     return await trackRemote({
       name: "生成视频",
       model: FILM_MODEL,
       url: TASK_URL,
-      note: `${seconds} 秒 · ${resolution} · ${strictEnds ? "按首帧" : ratio} · ${images.length} 张参考图${endNote ? ` · ${endNote}` : ""}${audios.length ? ` · ${audios.length} 段声音` : ""}`,
+      note: `${seconds} 秒 · ${resolution} · ${ratio} · ${images.length} 张参考图${audios.length ? ` · ${audios.length} 段声音` : ""}`,
       sent: {
         prompt,
         quality: resolution,
@@ -581,14 +569,7 @@ async function generateFilm(id, input, onStatus) {
       }
       content.push({ type: "image_url", image_url: { url }, role: "reference_image" })
     }
-    if (strictEnds) {
-      content.push({ type: "image_url", image_url: { url: firstUrl }, role: "first_frame" })
-      if (lastUrl) content.push({ type: "image_url", image_url: { url: lastUrl }, role: "last_frame" })
-    } else {
-      if (firstUrl) pushReference(firstUrl, firstRef)
-      images.forEach((url, index) => pushReference(url, imageRefs[index]))
-      if (lastUrl) pushReference(lastUrl, lastRef)
-    }
+    images.forEach((url, index) => pushReference(url, imageRefs[index]))
     audios.forEach((url) => {
       content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" })
     })
@@ -596,13 +577,13 @@ async function generateFilm(id, input, onStatus) {
       model: FILM_MODEL,
       content,
       resolution,
-      ratio: strictEnds ? "adaptive" : ratio,
+      ratio,
       duration: seconds,
       generate_audio: true,
       watermark: false,
       output_format: "mp4",
     }
-    if (!strictEnds && (firstUrl || lastUrl || images.length || audios.length)) request.omni_reference_task_type = "reference"
+    if (images.length || audios.length) request.omni_reference_task_type = "reference"
     const packed = JSON.stringify(request)
     if (packed.length > 60 * 1024 * 1024) throw new Error("参考图太大了。少 @ 几张再生成。")
     // 提交不设超时：多张参考图上传可能很久，一直等到方舟返回任务号。

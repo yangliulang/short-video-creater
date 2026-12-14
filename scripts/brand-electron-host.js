@@ -7,7 +7,7 @@ const root = path.join(__dirname, "..")
 const app = path.join(root, "node_modules/electron/dist/Electron.app")
 const plist = path.join(app, "Contents/Info.plist")
 const icon = path.join(root, "build/icon.png")
-const name = "杨六郎Agent"
+const name = "X-Agent"
 
 if (!fs.existsSync(plist) || !fs.existsSync(icon)) process.exit(0)
 

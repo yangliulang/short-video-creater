@@ -15,7 +15,7 @@ function reply(message) {
 
 async function deliver(command) {
   const tabs = await chrome.tabs.query({ url: CONSOLE })
-  const tab = tabs.find((item) => item.id != null)
+  const tab = tabs.find((item) => item.url && item.url.includes("/dashboard/live/control")) || tabs.find((item) => item.id != null)
   if (!tab) return { id: command.id, ok: false, reason: "no-tab" }
   const payload = {
     action: command.action,

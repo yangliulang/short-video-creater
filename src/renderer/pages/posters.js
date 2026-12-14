@@ -34,7 +34,6 @@ const confirmLayer = document.querySelector("#poster-confirm")
 const confirmCopy = document.querySelector("#poster-confirm-copy")
 const qualityBox = document.querySelector("#poster-quality")
 const qualityChoices = document.querySelector("#poster-quality-choices")
-const unitsChoices = document.querySelector("#poster-units-choices")
 const dropLayer = document.querySelector("#poster-drop")
 const rewriteLayer = document.querySelector("#poster-rewrite")
 const rewriteTitle = document.querySelector("#poster-rewrite-title")
@@ -52,7 +51,24 @@ let firstPaint = true
 let known = new Set()
 let busy = false
 let confirmQuality = "2K"
-let confirmUnits = 2
+let confirmTrade = "plant"
+let confirmLook = "lush"
+
+const STYLE_FALLBACK = [
+  {
+    id: "plant",
+    label: "绿植花卉",
+    noun: "盆",
+    styles: [
+      { id: "lush", label: "枝繁叶茂", line: "叶子更密更蓬松，长势饱满，盆面干净，光线提亮。" },
+      { id: "fresh", label: "清新窗边", line: "窗边自然光，叶子健康舒展，不刻意堆密，盆面干净。" },
+      { id: "wood", label: "森系原木", line: "原木桌面，一点苔藓或枯枝，光线柔，叶子健康但不刻意堆密。" },
+      { id: "white", label: "极简白棚", line: "纯白或浅灰棚拍，植株完整，阴影很轻，不改品种。" },
+      { id: "yard", label: "庭院日光", line: "庭院或阳台的白天光，砖石或木地板，植株仍是主角。" },
+      { id: "lamp", label: "暖灯夜色", line: "室内暖灯，背景略暗，叶子清楚，像晚上摆在家里。" },
+    ],
+  },
+]
 
 function posterQuality(value) {
   return value === "1K" || value === "1.5K" || value === "2K" ? value : "2K"
@@ -60,7 +76,8 @@ function posterQuality(value) {
 
 function posterUnits(value) {
   const n = Math.round(Number(value) || 0)
-  return n >= 1 && n <= 4 ? n : 2
+  if (n < 1) return 1
+  return Math.min(n, 12)
 }
 
 function selectedQuality() {
@@ -68,7 +85,10 @@ function selectedQuality() {
 }
 
 function selectedUnits() {
-  return posterUnits(Number.isFinite(confirmUnits) ? confirmUnits : ((board && board.units) || 2))
+  const field = document.querySelector("#poster-units")
+  const raw = field ? String(field.value || "").trim() : ""
+  if (!raw) return 1
+  return posterUnits(raw)
 }
 
 function paintQualityChoices() {
@@ -79,13 +99,103 @@ function paintQualityChoices() {
   }
 }
 
-function paintUnitsChoices() {
-  if (!unitsChoices) return
-  const chosen = String(selectedUnits())
-  for (const button of unitsChoices.querySelectorAll("button[data-units]")) {
-    button.classList.toggle("is-chosen", button.dataset.units === chosen)
+function styleCatalog() {
+  const catalog = board && Array.isArray(board.styleCatalog) && board.styleCatalog.length
+    ? board.styleCatalog
+    : STYLE_FALLBACK
+  return catalog
+}
+
+function noteValue(id, limit) {
+  const field = document.querySelector(id)
+  return field ? String(field.value || "").trim().slice(0, limit) : ""
+}
+
+function styleSelection() {
+  const catalog = styleCatalog()
+  const manualTrade = confirmTrade === "custom"
+  const manualLook = confirmLook === "custom"
+  const trade = manualTrade ? null : (catalog.find((item) => item.id === confirmTrade) || null)
+  const styles = (trade && trade.styles) || []
+  const look = manualLook ? null : (styles.find((item) => item.id === confirmLook) || null)
+  const tradeNote = manualTrade ? noteValue("#poster-trade-note", 40) : ""
+  const lookNote = manualLook ? noteValue("#poster-look-note", 80) : ""
+  let tradeLabel = trade ? trade.label : tradeNote
+  let lookLabel = look ? look.label : lookNote
+  if (manualTrade && !tradeLabel) tradeLabel = "还没写类型"
+  if (manualLook && !lookLabel) lookLabel = "还没写风格"
+  if (!manualTrade && !manualLook && !tradeLabel && !lookLabel) {
+    tradeLabel = "绿植花卉"
+    lookLabel = "枝繁叶茂"
+  } else if (!manualLook && trade && !lookLabel) {
+    lookLabel = styles[0] ? styles[0].label : "枝繁叶茂"
+  } else if (!manualTrade && !manualLook) {
+    if (!tradeLabel) tradeLabel = "绿植花卉"
+    if (!lookLabel) lookLabel = "枝繁叶茂"
+  }
+  const plant = manualTrade ? false : (trade ? trade.id === "plant" : !manualLook)
+  const plantLush = Boolean(plant && !manualLook && ((look && look.id === "lush") || (!look && !lookNote && !tradeNote) || (trade && !look && !lookNote && styles[0] && styles[0].id === "lush")))
+  return {
+    trade,
+    look,
+    tradeNote,
+    lookNote,
+    name: `${tradeLabel} · ${lookLabel}`,
+    plant,
+    plantLush,
+    manualTrade,
+    manualLook,
   }
 }
+
+function styleChoice(key, id, label, current) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.dataset[key] = id
+  button.textContent = label
+  button.classList.toggle("is-chosen", id === current)
+  return button
+}
+
+function paintStyleChoices() {
+  const trades = document.querySelector("#poster-trade-choices")
+  const looks = document.querySelector("#poster-look-choices")
+  const line = document.querySelector("#poster-style-line")
+  const tradeNote = document.querySelector("#poster-trade-note")
+  const lookNote = document.querySelector("#poster-look-note")
+  if (!trades || !looks) return
+  const catalog = styleCatalog()
+  const manualTrade = confirmTrade === "custom"
+  const manualLook = confirmLook === "custom"
+  if (confirmTrade && !manualTrade && !catalog.some((item) => item.id === confirmTrade)) confirmTrade = ""
+  const trade = manualTrade ? null : (catalog.find((item) => item.id === confirmTrade) || null)
+  const styles = (trade && trade.styles) || []
+  if (manualTrade) confirmLook = "custom"
+  else if (confirmLook && !manualLook && !styles.some((item) => item.id === confirmLook)) confirmLook = ""
+  trades.replaceChildren(
+    ...catalog.map((item) => styleChoice("trade", item.id, item.label, confirmTrade)),
+    styleChoice("trade", "custom", "手动输入", confirmTrade),
+  )
+  looks.hidden = !trade && !manualTrade
+  if (trade) {
+    looks.replaceChildren(
+      ...styles.map((item) => styleChoice("look", item.id, item.label, confirmLook)),
+      styleChoice("look", "custom", "手动输入", confirmLook),
+    )
+  } else if (manualTrade) {
+    looks.replaceChildren(styleChoice("look", "custom", "手动输入", "custom"))
+  } else looks.replaceChildren()
+  if (tradeNote) tradeNote.hidden = !manualTrade
+  if (lookNote) lookNote.hidden = confirmLook !== "custom"
+  const pickedLook = styles.find((item) => item.id === confirmLook)
+  if (line) {
+    if (manualTrade || confirmLook === "custom") line.textContent = "手填的类型和风格会写进提示词，交给模型按你写的来生成。"
+    else if (pickedLook) line.textContent = pickedLook.line || ""
+    else if (!trade) line.textContent = "不选的话按绿植花卉 · 枝繁叶茂。要自己写，点「手动输入」。"
+    else line.textContent = ""
+  }
+}
+
 let saveTimer = 0
 let videoTimer = 0
 let dropPath = ""
@@ -1022,7 +1132,6 @@ function paintLocks() {
     return
   }
   paintLockThumbs(productNode, "product", (board.lock && board.lock.product) || [])
-  paintUnitsChoices()
   box.hidden = false
   const cropButton = document.querySelector("#poster-lock-product-crop")
   if (cropButton) cropButton.disabled = !sources.length || lockPaths("product").length >= 2
@@ -1236,8 +1345,8 @@ function chosenBatch() {
   const details = readPosterCount("#poster-detail-count", 12)
   if (mains == null && details == null) return { mains: 5, details: 12, custom: false }
   return {
-    mains: mains == null ? 0 : mains,
-    details: details == null ? 0 : details,
+    mains: mains == null ? 5 : mains,
+    details: details == null ? 12 : details,
     custom: true,
   }
 }
@@ -1253,28 +1362,37 @@ function paintConfirm() {
   const go = document.querySelector("#poster-confirm-go")
   if (title) title.textContent = replacing ? "继续生成店铺图" : "生成店铺图"
   if (go) go.textContent = replacing ? "确认继续" : "确认生成"
-  const label = box.parentElement && box.parentElement.querySelector("span")
+  const label = box.parentElement && box.parentElement.querySelector(".poster-choice-text")
   if (label) label.textContent = ready ? "只生成口播视频" : "同时生成口播视频"
   if (qualityBox) qualityBox.hidden = videoOnly
   const counts = document.querySelector("#poster-counts")
   if (counts) counts.hidden = videoOnly
   paintSealOption(videoOnly)
   paintQualityChoices()
+  paintStyleChoices()
   paintLocks()
   paintVideoRefs()
+  const picked = styleSelection()
+  const styleName = picked.name
+  const plant = picked.plant
+  const plantLush = picked.plantLush
   if (videoOnly) {
-    confirmCopy.textContent = "主图和详情图留着，这次只生成口播视频。下面勾几张主图当参考，不会用产品原图。确认后才会调用。"
+    confirmCopy.textContent = `主图和详情图留着，这次只生成口播视频。口播和画面按「${styleName}」。下面勾几张主图当参考，不会用产品原图。确认后才会调用。`
     return
   }
   const quality = selectedQuality()
   const units = selectedUnits()
   const withSeal = Boolean(document.querySelector("#poster-with-seal")?.checked)
   const sealName = sealNameValue()
-  const photo = (board.sources || []).length
-    ? (replacing
-      ? "缺的图仍按已上传的产品原图来做：先提亮、修干净脏黄叶子，再排版和花体字。"
-      : "按已上传的产品图来做：原片偏暗或有脏点时会先提亮修好，再交代角度、场景和花体字。")
-    : "现在没有产品图，会先按产品名称画一张，再往下做。"
+  const photo = plantLush
+    ? ((board.sources || []).length
+      ? (replacing
+        ? "缺的图仍按已上传的产品原图来做：先提亮、修干净脏黄叶子，再排版和花体字。"
+        : "按已上传的产品图来做：原片偏暗或有脏点时会先提亮修好，再交代角度、场景和花体字。")
+      : "现在没有产品图，会先按产品名称画一张，再往下做。")
+    : ((board.sources || []).length
+      ? "缺的图按已上传的产品原图来做，场景和标题字跟着上面的设计风格。"
+      : "现在没有产品图，会先按产品名称和这个风格画一张，再往下做。")
   const notes = []
   if (String(board.brief || "").trim()) notes.push("手写的补充")
   if ((board.files || []).length) notes.push(`上传的 ${board.files.length} 份资料`)
@@ -1289,17 +1407,19 @@ function paintConfirm() {
     : ""
   const seal = withSeal
     ? (sealName
-      ? `会先生成「${sealName}」防盗卡，再随机摆进主图和详情图的桌面或植物旁。`
+      ? `会先生成「${sealName}」防盗卡，再随机摆进主图和详情图的${plant ? "桌面或植物旁" : "台面或产品旁"}。`
       : "勾了防盗卡后，先写上卡片名称。")
     : ""
   const batch = chosenBatch()
+  const letter = plant ? "花体字" : "标题字"
+  const personHint = plant ? "比如观赏或浇水" : "用来展示怎么用"
   const details = batch.details
-    ? `详情图做 ${batch.details} 张。详情图都会带花体字，产品名只随机写在一两张上；人物也只随机配在几张里，比如观赏或浇水。${batch.details >= 12 ? "最后一张是多场景摆放合集。" : ""}`
+    ? `详情图做 ${batch.details} 张。详情图都会带${letter}，产品名只随机写在一两张上；人物也只随机配在几张里，${personHint}。${batch.details >= 12 ? "最后一张是多场景摆放合集。" : ""}`
     : "这次不生成详情图。"
   const lead = !batch.custom && replacing
     ? "已有的图不重做，只补缺的主图和详情图。"
     : (batch.mains ? `生成 ${batch.mains} 张主图。` : "这次不生成主图。")
-  confirmCopy.textContent = `${lead}${details}按 ${quality} 出图。单张图按 ${units} 盆排版。${photo}${read}${seal}${video}${replace}确认后才会调用。`
+  confirmCopy.textContent = `设计风格是「${styleName}」。${lead}${details}按 ${quality} 出图。单张图里是 ${units} 个商品。${photo}${read}${seal}${video}${replace}确认后才会调用。`
 }
 
 function openConfirm() {
@@ -1309,11 +1429,30 @@ function openConfirm() {
   if (sealBox) sealBox.checked = false
   if (sealField) sealField.value = (board && board.seal && board.seal.name) || ""
   confirmQuality = posterQuality((board && board.quality) || "2K")
-  confirmUnits = posterUnits((board && board.units) || 2)
+  const catalog = styleCatalog()
+  const savedTrade = board && typeof board.trade === "string" ? board.trade : ""
+  const savedLook = board && typeof board.look === "string" ? board.look : ""
+  const savedTradeNote = board && board.tradeNote ? String(board.tradeNote).trim() : ""
+  const savedLookNote = board && board.lookNote ? String(board.lookNote).trim() : ""
+  if (catalog.some((item) => item.id === savedTrade)) confirmTrade = savedTrade
+  else if (savedTradeNote) confirmTrade = "custom"
+  else confirmTrade = "plant"
+  const openedTrade = catalog.find((item) => item.id === confirmTrade) || null
+  const openedStyles = (openedTrade && openedTrade.styles) || []
+  if (confirmTrade === "custom") confirmLook = "custom"
+  else if (openedStyles.some((item) => item.id === savedLook)) confirmLook = savedLook
+  else if (savedLookNote) confirmLook = "custom"
+  else confirmLook = openedStyles[0] ? openedStyles[0].id : "lush"
+  const tradeNote = document.querySelector("#poster-trade-note")
+  const lookNote = document.querySelector("#poster-look-note")
+  if (tradeNote) tradeNote.value = (board && board.tradeNote) || ""
+  if (lookNote) lookNote.value = (board && board.lookNote) || ""
   const mainCount = document.querySelector("#poster-main-count")
   const detailCount = document.querySelector("#poster-detail-count")
   if (mainCount) mainCount.value = ""
   if (detailCount) detailCount.value = ""
+  const unitsField = document.querySelector("#poster-units")
+  if (unitsField) unitsField.value = ""
   paintConfirm()
   confirmLayer.hidden = false
   if (typeof mountIcons === "function") mountIcons(confirmLayer)
@@ -1868,13 +2007,68 @@ qualityChoices?.addEventListener("click", (event) => {
   confirmQuality = posterQuality(button.dataset.quality)
   paintConfirm()
 })
-unitsChoices?.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-units]")
-  if (!button || !unitsChoices.contains(button)) return
-  confirmUnits = posterUnits(button.dataset.units)
+document.querySelector("#poster-trade-choices")?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-trade]")
+  if (!button) return
+  if (button.dataset.trade === "custom") {
+    const turningOn = confirmTrade !== "custom"
+    if (turningOn) {
+      confirmTrade = "custom"
+      confirmLook = "custom"
+    } else {
+      confirmTrade = "plant"
+      const trade = styleCatalog().find((item) => item.id === "plant")
+      const styles = (trade && trade.styles) || []
+      confirmLook = styles[0] ? styles[0].id : "lush"
+    }
+    paintConfirm()
+    if (turningOn) document.querySelector("#poster-trade-note")?.focus()
+    return
+  }
+  if (confirmTrade === button.dataset.trade) {
+    confirmTrade = ""
+    confirmLook = ""
+  } else {
+    confirmTrade = button.dataset.trade
+    const trade = styleCatalog().find((item) => item.id === confirmTrade)
+    const styles = (trade && trade.styles) || []
+    if (confirmLook !== "custom" && !styles.some((item) => item.id === confirmLook)) {
+      confirmLook = styles[0] ? styles[0].id : ""
+    }
+  }
   paintConfirm()
 })
-for (const field of [document.querySelector("#poster-main-count"), document.querySelector("#poster-detail-count")]) {
+document.querySelector("#poster-look-choices")?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-look]")
+  if (!button) return
+  if (button.dataset.look === "custom") {
+    if (confirmTrade === "custom") {
+      confirmLook = "custom"
+      paintConfirm()
+      document.querySelector("#poster-look-note")?.focus()
+      return
+    }
+    const turningOn = confirmLook !== "custom"
+    if (turningOn) confirmLook = "custom"
+    else {
+      const trade = styleCatalog().find((item) => item.id === confirmTrade)
+      const styles = (trade && trade.styles) || []
+      confirmLook = styles[0] ? styles[0].id : ""
+    }
+    paintConfirm()
+    if (turningOn) document.querySelector("#poster-look-note")?.focus()
+    return
+  }
+  confirmLook = confirmLook === button.dataset.look ? "" : button.dataset.look
+  paintConfirm()
+})
+for (const field of [
+  document.querySelector("#poster-main-count"),
+  document.querySelector("#poster-detail-count"),
+  document.querySelector("#poster-units"),
+  document.querySelector("#poster-trade-note"),
+  document.querySelector("#poster-look-note"),
+]) {
   if (!field) continue
   field.addEventListener("keydown", (event) => {
     if (event.key === "Enter") event.preventDefault()
@@ -1929,8 +2123,100 @@ function shouldResume(next) {
   return Boolean(next && next.run && next.run.active)
 }
 
-document.querySelector("#poster-confirm-go").addEventListener("click", async () => {
-  if (busy) return
+const spendLayer = document.querySelector("#poster-spend")
+const spendCopy = document.querySelector("#poster-spend-copy")
+const spendList = document.querySelector("#poster-spend-list")
+const spendGo = document.querySelector("#poster-spend-go")
+let pendingGenerate = null
+
+function readySlotCount(group) {
+  return ((board && board[group]) || []).filter((item) => item && item.path).length
+}
+
+function spendPlan(payload, batch, videoOnly) {
+  const picked = styleSelection()
+  const styleName = picked.name
+  const rows = []
+  if (board && board.name) rows.push({ icon: "package", label: "产品", value: board.name })
+  rows.push({ icon: "spark", label: "设计风格", value: styleName })
+  if (videoOnly) {
+    rows.push({ icon: "film", label: "这次生成", value: "只做口播视频" })
+    rows.push({ icon: "image", label: "参考主图", value: `${(payload.videoRefs || []).length} 张` })
+    return {
+      rows,
+      total: 0,
+      copy: "主图和详情图留着，确认后只提交口播视频。",
+      button: "生成这条口播",
+    }
+  }
+  const plannedMains = batch.mains
+  const plannedDetails = batch.details
+  const haveMains = readySlotCount("mains")
+  const haveDetails = readySlotCount("details")
+  const keptMains = Math.min(haveMains, plannedMains)
+  const keptDetails = Math.min(haveDetails, plannedDetails)
+  const newMains = Math.max(0, plannedMains - keptMains)
+  const newDetails = Math.max(0, plannedDetails - keptDetails)
+  const seed = !((board && board.sources) || []).length
+  const sealOn = Boolean(payload.seal && payload.seal.on)
+  const sealReady = Boolean(board && board.seal && board.seal.path)
+  const newSeal = sealOn && !sealReady
+  const countLine = (planned, kept, fresh) => (
+    kept
+      ? `计划 ${planned} 张，已有 ${kept} 张，新做 ${fresh} 张`
+      : `${planned} 张`
+  )
+  rows.push({ icon: "image", label: "主图", value: countLine(plannedMains, keptMains, newMains) })
+  rows.push({ icon: "file", label: "详情图", value: countLine(plannedDetails, keptDetails, newDetails) })
+  if (seed) rows.push({ icon: "image", label: "产品原图", value: "还没有，会先画 1 张" })
+  rows.push({ icon: "image", label: "图片质量", value: payload.quality || selectedQuality() })
+  rows.push({ icon: "package", label: "每张商品数", value: `${payload.units || 1} 个` })
+  rows.push({ icon: "film", label: "口播视频", value: payload.video ? "同时生成" : "不生成" })
+  rows.push({
+    icon: "lock",
+    label: "防盗卡",
+    value: sealOn
+      ? (newSeal ? `新做「${payload.seal.name}」` : `用已有的「${payload.seal.name}」`)
+      : "不生成",
+  })
+  const total = newMains + newDetails + (seed ? 1 : 0) + (newSeal ? 1 : 0)
+  rows.push({ icon: "spark", label: "这次新图", value: `${total} 张`, total: true })
+  let button = total ? `生成这 ${total} 张` : "开始生成"
+  if (payload.video && total) button = `生成这 ${total} 张和口播`
+  if (payload.video && !total) button = "生成这条口播"
+  const copy = total
+    ? "看清楚再生成。点下去就会按这个张数调用，已经有的图会跳过。"
+    : "这些图都有了。确认后不会再画新的主图和详情图。"
+  return { rows, total, copy, button }
+}
+
+function closeSpend() {
+  pendingGenerate = null
+  if (spendLayer) spendLayer.hidden = true
+}
+
+function openSpend(payload, batch, videoOnly) {
+  if (!spendLayer || !spendList || !spendCopy || !spendGo) return
+  const plan = spendPlan(payload, batch, videoOnly)
+  spendCopy.textContent = plan.copy
+  spendList.replaceChildren(...plan.rows.map((row) => {
+    const line = document.createElement("div")
+    if (row.total) line.className = "is-total"
+    const label = document.createElement("dt")
+    if (row.icon) label.dataset.icon = row.icon
+    label.textContent = row.label
+    const value = document.createElement("dd")
+    value.textContent = row.value
+    line.append(label, value)
+    return line
+  }))
+  spendGo.textContent = plan.button
+  pendingGenerate = payload
+  spendLayer.hidden = false
+  if (typeof mountIcons === "function") mountIcons(spendList)
+}
+
+function readGenerateRequest() {
   const withVideo = document.querySelector("#poster-with-video").checked
   const videoOnly = withVideo && board && (board.mains || []).length > 0 && (board.details || []).length > 0
   const withSeal = !videoOnly && Boolean(document.querySelector("#poster-with-seal")?.checked)
@@ -1941,33 +2227,35 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
     pot: [],
   }
   if (withSeal && !sealName) {
-    showToast("先写上防盗卡名称。")
-    document.querySelector("#poster-seal-name")?.focus()
-    return
+    return { error: "先写上防盗卡名称。", focus: document.querySelector("#poster-seal-name") }
   }
   if (withVideo && (board.mains || []).length) {
-    if (videoRefs.length < 2) {
-      showToast("至少选 2 张主图当视频参考。")
-      return
-    }
-    if (videoRefs.length > 4) {
-      showToast("最多选 4 张主图。")
-      return
-    }
+    if (videoRefs.length < 2) return { error: "至少选 2 张主图当视频参考。" }
+    if (videoRefs.length > 4) return { error: "最多选 4 张主图。" }
   }
   const batch = chosenBatch()
   if (!videoOnly && batch.custom && batch.mains + batch.details < 1) {
-    showToast("至少填一张主图或详情图。两边都不填，就按原来的 5 张主图和 12 张详情图。")
-    document.querySelector("#poster-main-count")?.focus()
-    return
+    return {
+      error: "两边都写成 0 的话，这次没有图可生成。不填就是全部。",
+      focus: document.querySelector("#poster-main-count"),
+    }
   }
-  confirmLayer.hidden = true
   const hasReady = Boolean((board.mains || []).length || (board.details || []).length)
+  const picked = styleSelection()
+  if (picked.manualTrade && !picked.tradeNote) {
+    return { error: "先写上产品类型。", focus: document.querySelector("#poster-trade-note") }
+  }
+  if (picked.manualLook && !picked.lookNote) {
+    return { error: "先写上设计风格。", focus: document.querySelector("#poster-look-note") }
+  }
   const payload = {
     video: withVideo,
     quality: videoOnly ? undefined : selectedQuality(),
     units: videoOnly ? undefined : selectedUnits(),
-    // 已有的主图/详情图跳过，不再整轮重发给模型。
+    trade: picked.trade ? picked.trade.id : "",
+    look: picked.look ? picked.look.id : "",
+    tradeNote: picked.tradeNote,
+    lookNote: picked.lookNote,
     fresh: false,
     resume: hasReady || Boolean(board && board.run && board.run.active),
     videoRefs,
@@ -1978,6 +2266,34 @@ document.querySelector("#poster-confirm-go").addEventListener("click", async () 
     payload.mainCount = batch.mains
     payload.detailCount = batch.details
   }
+  return { payload, batch, videoOnly }
+}
+
+document.querySelector("#poster-confirm-go").addEventListener("click", () => {
+  if (busy) return
+  const request = readGenerateRequest()
+  if (request.error) {
+    showToast(request.error)
+    if (request.focus) request.focus.focus()
+    return
+  }
+  openSpend(request.payload, request.batch, request.videoOnly)
+})
+
+document.querySelector("#poster-spend-form")?.addEventListener("submit", (event) => {
+  event.preventDefault()
+})
+document.querySelector("#poster-spend-back")?.addEventListener("click", () => {
+  closeSpend()
+})
+spendLayer?.addEventListener("click", (event) => {
+  if (event.target === spendLayer) closeSpend()
+})
+spendGo?.addEventListener("click", async () => {
+  if (busy || !pendingGenerate) return
+  const payload = pendingGenerate
+  closeSpend()
+  confirmLayer.hidden = true
   await runGenerate(payload)
 })
 
@@ -2726,6 +3042,10 @@ document.addEventListener("keydown", (event) => {
     return
   }
   if (event.key !== "Escape") return
+  if (spendLayer && !spendLayer.hidden) {
+    closeSpend()
+    return
+  }
   if (!confirmLayer.hidden) confirmLayer.hidden = true
   if (!dropLayer.hidden) {
     dropPath = ""

@@ -320,12 +320,103 @@ body.bills #bill-board {
 }
 
 .bill-row {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 16px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 12px;
   align-items: center;
   padding: 12px 16px;
   contain: layout style;
+}
+
+.bill-row.is-leaving {
+  animation: bill-out 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+@keyframes bill-out {
+  to { opacity: 0; transform: translateY(-6px); }
+}
+
+.record-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.record-range input {
+  color-scheme: dark;
+  background: var(--deep);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.record-tools .ghost {
+  height: 32px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.record-tools button.ghost:hover:not(:disabled),
+.record-tools button.ghost:hover:not(:disabled) .icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.record-check {
+  display: grid;
+  place-items: center;
+}
+
+.record-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.record-drop {
+  width: 0;
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.bill-row:hover .record-drop,
+.bill-row:focus-within .record-drop {
+  width: auto;
+  padding: 0 8px;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+button.record-drop:hover:not(:disabled),
+button.record-drop:hover:not(:disabled) .icon {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .bill-more {
@@ -354,6 +445,10 @@ body.bills #bill-board {
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bill-row.is-leaving { animation: none; }
 }
 
 @media (max-width: 720px) {

@@ -125,14 +125,25 @@
                   <div class="cue-kicker">直播中控台</div>
                 </div>
                 <div class="cue-title"></div>
-                <div class="cue-actions">
+                <!-- 先藏着：开始讲解、复述、暂停。这三处会远程把文字合成声音。要恢复时去掉 hidden。 -->
+                <div class="cue-actions" hidden>
                   <button id="live-read" class="cue-read" type="button" data-icon="play" aria-pressed="false">开始讲解</button>
                   <button id="live-replay" class="cue-read" type="button" data-icon="refresh" aria-pressed="false">复述一遍</button>
                   <button id="live-pause" class="cue-read" type="button" data-icon="pause">暂停</button>
                 </div>
               </header>
               <div class="cue-scroll">
-                <p class="cue-script-name">口播稿 / 口播声音</p>
+              <div class="cue-face">
+              <div class="cue-board-head">
+                <p class="cue-script-name">口播声音</p>
+                <div class="cue-pitch-head">
+                  <p class="cue-script-name">按名称写</p>
+                  <button id="cue-pitch" class="cue-read" type="button" data-icon="spark">写一段</button>
+                </div>
+              </div>
+              <div class="cue-board">
+              <div class="cue-board-main">
+                <div class="cue-board-body">
                 <section id="cue-audio" class="cue-audio" aria-label="音频">
                   <div class="cue-audio-card">
                     <div class="cue-audio-folder">
@@ -145,7 +156,7 @@
                       <input id="cue-audio-seek" class="cue-audio-slider" type="range" min="0" max="1000" step="1" value="0" aria-label="播放进度" />
                       <span id="cue-audio-time" class="cue-audio-time">00:00</span>
                     </div>
-                    <div class="cue-audio-tools">
+                    <div class="cue-audio-tools cue-audio-gap-row">
                       <label class="cue-audio-check">
                         <input id="cue-audio-gap-on" type="checkbox" checked />
                         间隔
@@ -156,7 +167,7 @@
                       </label>
                       <label class="cue-audio-check">
                         <input id="cue-audio-random" type="checkbox" checked />
-                        随机 2–5 次
+                        随机 2–5 秒
                       </label>
                       <p id="cue-audio-count" class="cue-audio-count">倒计时</p>
                     </div>
@@ -178,6 +189,13 @@
                   <div class="list-empty-mark" data-icon="file"></div>
                   <p>还没有讲解。</p>
                 </div>
+                </div>
+              </div>
+              <aside class="cue-board-side" aria-label="按名称写稿">
+                <div id="cue-pitch-list" class="cue-pitch-list"></div>
+              </aside>
+              </div>
+              </div>
               </div>
               <p class="cue-foot">
                 <span class="cue-foot-kicker">直播中控台</span>
@@ -186,7 +204,7 @@
               </div>
               <div class="cue-reply-dock">
                 <form id="live-grab-box" class="cue-reply-box" hidden>
-                  <p class="cue-preset-note">别人刚说的。按眼前这棵树答一句，接在正在读的后面。</p>
+                  <p class="cue-preset-note">别人刚说的。按眼前这款商品答一句，接在正在读的后面。</p>
                   <p id="live-grab-answer" class="cue-grab-answer" hidden></p>
                   <div id="live-grab-list" class="cue-grab-list"></div>
                   <div class="cue-reply-actions">
@@ -218,6 +236,7 @@
                   <button id="live-stage-pop" class="cue-read" type="button" data-icon="expand" aria-pressed="false">弹出画面</button>
                   <button id="live-interact" class="cue-read" type="button" data-icon="chat" aria-pressed="false">互动</button>
                   <button id="live-steer" class="cue-read" type="button" data-icon="settings" aria-pressed="false">调控</button>
+                  <button id="live-showcase-open" class="cue-read" type="button" data-icon="spark">展示图</button>
                   <div class="cue-stage-toggles">
                     <button id="live-clock-toggle" class="cue-read" type="button" data-icon="clock" aria-pressed="true">时钟</button>
                     <button id="live-banner-toggle" class="cue-read" type="button" data-icon="image" aria-pressed="true">横幅</button>
@@ -279,10 +298,10 @@
         <p>先写名称和类目。下面的横幅和讲解都按这两项来，写好之后还能改。</p>
         <div class="live-title-row">
           <label class="live-title-field">商品名称
-            <input id="live-name-input" type="text" maxlength="24" placeholder="比如 富贵子" />
+            <input id="live-name-input" type="text" maxlength="24" placeholder="比如 这款商品" />
           </label>
           <label class="live-title-field">所属类目
-            <input id="live-category-input" type="text" maxlength="16" placeholder="比如 绿植花卉" />
+            <input id="live-category-input" type="text" maxlength="16" placeholder="比如 家居日用" />
           </label>
         </div>
         <label class="live-title-field live-console-field">中控台名称或 ID
@@ -331,16 +350,16 @@
           <h3 class="field-title">直播话术/直播讲解<button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">外观、尺寸、整体高度和发货自己写。生成时按你写的这些讲，不会另编。其余要讲的内容在右下角勾，可以只勾一项，也可以全选。写出来的是一套完整讲解。</span></button></h3>
           <div class="live-spec-grid">
             <label class="live-title-field">外观
-              <input id="live-spec-look" type="text" maxlength="160" placeholder="叶子、株型，按你看到的写" />
+              <input id="live-spec-look" type="text" maxlength="160" placeholder="颜色、质地，按你看到的写" />
             </label>
             <label class="live-title-field">尺寸
-              <input id="live-spec-size" type="text" maxlength="80" placeholder="冠幅、盆有多大" />
+              <input id="live-spec-size" type="text" maxlength="80" placeholder="长宽，实际有多大" />
             </label>
             <label class="live-title-field">整体高度
               <input id="live-spec-height" type="text" maxlength="40" placeholder="比如 60 到 70 厘米" />
             </label>
             <label class="live-title-field live-spec-ship">发货
-              <input id="live-spec-ship" type="text" maxlength="200" placeholder="怎么发、带不带盆、多久发" />
+              <input id="live-spec-ship" type="text" maxlength="200" placeholder="怎么发、带什么、多久发" />
             </label>
           </div>
           <div class="live-ai-field">
@@ -409,10 +428,91 @@
       </form>
     </div>
 
+    <div id="live-showcase" class="name-dialog" hidden>
+      <form class="name-dialog-card live-showcase-card">
+        <header class="live-showcase-head">
+          <strong>产品展示</strong>
+        </header>
+        <div class="live-showcase-body">
+          <p id="live-showcase-copy">用中控台拉过来的这张产品图当参考。生成的竖版图会留在下面，勾上后再放进直播画面。</p>
+          <div id="live-showcase-refs" class="live-showcase-results" hidden>
+            <p>勾上要当参考的图。选一张可以生成宣传视频，多张就一起当参考。</p>
+            <div id="live-showcase-ref-grid"></div>
+          </div>
+          <img id="live-showcase-ref" alt="当前产品图" />
+          <div class="live-showcase-panel">
+            <div class="live-showcase-line">
+              <span>风格</span>
+              <div id="live-showcase-styles" class="live-showcase-choices" role="group" aria-label="风格">
+                <button type="button" data-style="show" class="is-chosen">产品展示</button>
+                <button type="button" data-style="design">设计感</button>
+                <button type="button" data-style="home">家居场景</button>
+              </div>
+            </div>
+            <div class="live-showcase-line">
+              <span>图片</span>
+              <div class="live-showcase-line-main">
+                <div id="live-showcase-image-quality" class="live-showcase-choices" role="group" aria-label="图片质量">
+                  <button type="button" data-quality="1K">1K</button>
+                  <button type="button" data-quality="1.5K">1.5K</button>
+                  <button type="button" data-quality="2K" class="is-chosen">2K</button>
+                </div>
+                <label class="live-showcase-count">生成
+                  <input id="live-showcase-count" type="number" min="0" max="12" step="1" value="5" inputmode="numeric" aria-label="生成张数" />
+                  张
+                </label>
+              </div>
+            </div>
+            <div class="live-showcase-line">
+              <span>视频</span>
+              <div class="live-showcase-line-main live-showcase-video-line">
+                <label class="live-showcase-check">
+                  <input id="live-showcase-video" type="checkbox" />
+                  生成视频
+                </label>
+                <div id="live-showcase-video-options" class="live-showcase-video-options is-off">
+                  <div id="live-showcase-video-quality" class="live-showcase-choices" role="group" aria-label="视频质量">
+                    <button type="button" data-quality="720p" class="is-chosen">720p</button>
+                    <button type="button" data-quality="1080p">1080p</button>
+                    <button type="button" data-quality="4k">4K</button>
+                  </div>
+                  <select id="live-showcase-video-length" aria-label="视频时长">
+                    <option value="5" selected>5秒</option>
+                    <option value="10">10秒</option>
+                    <option value="15">15秒</option>
+                    <option value="20">20秒</option>
+                    <option value="25">25秒</option>
+                    <option value="30">30秒</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <label id="live-showcase-video-note" class="live-showcase-note" hidden>
+              <textarea id="live-showcase-video-wish" rows="3" maxlength="400" placeholder="比如居家场景、有人拿着展示，或写上尺寸。这些会交给模型参考。"></textarea>
+            </label>
+          </div>
+          <p id="live-showcase-cost"></p>
+          <p id="live-showcase-status" hidden></p>
+          <div id="live-showcase-results" class="live-showcase-results" hidden>
+            <label class="live-showcase-check">
+              <input id="live-showcase-all" type="checkbox" />
+              全选
+            </label>
+            <div id="live-showcase-grid"></div>
+          </div>
+        </div>
+        <div class="name-dialog-actions live-showcase-foot">
+          <button id="live-showcase-add" type="button" hidden>加到直播画面</button>
+          <button class="ghost" type="button" data-cancel>先留着</button>
+          <button type="submit" id="live-showcase-go">开始生成</button>
+        </div>
+      </form>
+    </div>
+
     <div id="live-script-dialog" class="name-dialog" hidden>
       <form class="name-dialog-card live-editor-card">
         <strong>直播话术/直播讲解</strong>
-        <p>这些话出现在右边，直播时照着讲。这场结束后，点开讲就按这盆盆栽自由讲，不再照旧稿。分享画面时不要把这一边框进去。</p>
+        <p>这些话出现在右边，直播时照着讲。这场结束后，点开讲就按这款商品自由讲，不再照旧稿。分享画面时不要把这一边框进去。</p>
         <div id="live-script-rows"></div>
         <div class="name-dialog-actions">
           <button id="live-script-add" class="ghost" type="button" data-icon="plus">加一段</button>

@@ -10,7 +10,7 @@ const touchGo = document.querySelector("#gate-touch-go")
 const touchLabel = document.querySelector("#gate-touch-label")
 const touchError = document.querySelector("#gate-touch-error")
 
-let mode = "touch"
+let mode = document.documentElement.dataset.gateTouch === "on" ? "touch" : "account"
 let touchBusy = false
 let swapping = false
 

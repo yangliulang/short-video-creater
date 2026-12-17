@@ -1,5 +1,10 @@
 const listNode = document.querySelector("#log-list")
 const emptyNode = document.querySelector("#log-empty")
+const toolsNode = document.querySelector("#log-tools")
+const fromNode = document.querySelector("#log-from")
+const toNode = document.querySelector("#log-to")
+const anyButton = document.querySelector("#log-any")
+const dropButton = document.querySelector("#log-drop")
 const clearButton = document.querySelector("#log-clear")
 const detail = document.querySelector("#log-detail")
 const detailCard = document.querySelector("#log-detail-card")
@@ -7,10 +12,22 @@ const detailClose = document.querySelector("#log-detail-close")
 const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const LOG_PAGE = 24
 let opened = false
+let allRows = []
 let rows = []
+let rangeFrom = ""
+let rangeTo = ""
+const picked = new Set()
+let detailId = ""
 let painted = 0
 let moreNode = null
 let moreWatch = null
+
+function dayKey(iso) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  const pad = (value) => String(value).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
 
 function clock(iso) {
   const date = new Date(iso)
@@ -38,14 +55,45 @@ function field(label, value) {
   return row
 }
 
+function inRange(iso) {
+  const day = dayKey(iso)
+  if (!day) return !rangeFrom && !rangeTo
+  if (rangeFrom && day < rangeFrom) return false
+  if (rangeTo && day > rangeTo) return false
+  return true
+}
+
+function syncPick() {
+  const visible = new Set(rows.map((item) => item.id))
+  for (const id of picked) if (!visible.has(id)) picked.delete(id)
+  dropButton.hidden = picked.size === 0
+  dropButton.textContent = picked.size ? `删除所选 ${picked.size}` : "删除所选"
+  clearButton.hidden = rows.length === 0
+  anyButton.hidden = !rangeFrom && !rangeTo
+}
+
 function logCard(item, index) {
   const card = document.createElement("article")
   card.className = item.ok ? "log-card" : "log-card is-fail"
   card.dataset.index = String(index)
+  card.dataset.id = item.id || ""
   card.tabIndex = 0
   card.setAttribute("role", "button")
   card.setAttribute("aria-label", `查看${item.name || "这条记录"}发给接口的内容`)
   const head = document.createElement("header")
+  const check = document.createElement("label")
+  check.className = "record-check"
+  const input = document.createElement("input")
+  input.type = "checkbox"
+  input.checked = picked.has(item.id)
+  input.setAttribute("aria-label", `选中${item.name || "这条记录"}`)
+  input.addEventListener("click", (event) => event.stopPropagation())
+  input.addEventListener("change", () => {
+    if (input.checked) picked.add(item.id)
+    else picked.delete(item.id)
+    syncPick()
+  })
+  check.append(input)
   const name = document.createElement("strong")
   name.textContent = item.name || "远程调用"
   const badge = document.createElement("span")
@@ -54,10 +102,20 @@ function logCard(item, index) {
   const time = document.createElement("time")
   time.dateTime = item.at || ""
   time.textContent = clock(item.at)
+  const drop = document.createElement("button")
+  drop.type = "button"
+  drop.className = "record-drop"
+  drop.dataset.icon = "trash"
+  drop.textContent = "删除"
+  drop.addEventListener("click", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    askRemove([item], drop, `删掉这条日志？「${item.name || "这条记录"}」就看不到了。`, "删掉这条")
+  })
   const opener = document.createElement("span")
   opener.className = "log-open"
   opener.textContent = "详情"
-  head.append(name, badge, time, opener)
+  head.append(check, name, badge, time, drop, opener)
   const summary = document.createElement("p")
   summary.className = "log-detail"
   summary.textContent = item.detail || (item.ok ? "完成了" : "没有完成")
@@ -72,6 +130,7 @@ function logCard(item, index) {
     if (row) facts.append(row)
   }
   card.append(head, summary, facts)
+  mountIcons(card)
   return card
 }
 
@@ -118,26 +177,50 @@ function appendLogs() {
   appendLogs.busy = false
 }
 
-function render(items) {
+function paintFiltered() {
   const arrive = opened
   opened = true
-  rows = Array.isArray(items) ? items : []
+  rows = allRows.filter((item) => inRange(item.at))
+  syncPick()
   painted = 0
   if (moreWatch && moreNode) moreWatch.unobserve(moreNode)
-  listNode.classList.remove("is-leaving")
+  listNode.classList.remove("is-leaving", "is-filtered-empty")
   listNode.replaceChildren()
-  emptyNode.hidden = rows.length > 0
-  listNode.hidden = rows.length === 0
-  clearButton.hidden = rows.length === 0
-  if (!rows.length) {
+  if (!allRows.length) {
+    toolsNode.hidden = true
+    emptyNode.hidden = false
+    listNode.hidden = true
     emptyNode.classList.toggle("is-entering", arrive && !reduced)
     closeDetail(true)
     return
   }
+  toolsNode.hidden = false
+  emptyNode.hidden = true
   emptyNode.classList.remove("is-entering")
+  listNode.hidden = false
+  if (detailId && !rows.some((item) => item.id === detailId)) closeDetail(true)
+  if (!rows.length) {
+    listNode.classList.add("is-filtered-empty")
+    const empty = document.createElement("div")
+    empty.className = "list-empty"
+    const mark = document.createElement("div")
+    mark.className = "list-empty-mark"
+    mark.dataset.icon = "log"
+    const text = document.createElement("p")
+    text.textContent = "这段时间没有日志。"
+    empty.append(mark, text)
+    listNode.append(empty)
+    if (typeof mountIcons === "function") mountIcons(empty)
+    return
+  }
   if (typeof syncPageHead === "function") syncPageHead()
   listNode.scrollTop = 0
   appendLogs()
+}
+
+function render(items) {
+  allRows = Array.isArray(items) ? items : []
+  paintFiltered()
 }
 
 async function load() {
@@ -151,22 +234,24 @@ async function load() {
   }
 }
 
-clearButton.addEventListener("click", () => askClear())
-
 let confirmPop = null
+let confirmAnchor = null
 
 function closeConfirm() {
   if (confirmPop) confirmPop.remove()
   confirmPop = null
+  confirmAnchor = null
 }
 
-function askClear() {
+function askRemove(items, anchor, message, confirmLabel) {
+  const batch = (items || []).filter((item) => item && item.id)
+  if (!batch.length || !anchor) return
   closeConfirm()
   const pop = document.createElement("div")
   pop.className = "cast-confirm"
   pop.dataset.popWidth = "280"
   const text = document.createElement("p")
-  text.textContent = "清空这些日志？删掉之后就看不到这些调用记录了。"
+  text.textContent = message
   const choice = document.createElement("div")
   choice.className = "cast-confirm-actions"
   const cancel = document.createElement("button")
@@ -177,16 +262,17 @@ function askClear() {
   const go = document.createElement("button")
   go.type = "button"
   go.className = "danger"
-  go.textContent = "清空"
+  go.textContent = confirmLabel
   go.addEventListener("click", () => {
     closeConfirm()
-    clearLogs()
+    removeLogs(batch)
   })
   choice.append(cancel, go)
   pop.append(text, choice)
   document.body.append(pop)
   confirmPop = pop
-  const rect = clearButton.getBoundingClientRect()
+  confirmAnchor = anchor
+  const rect = anchor.getBoundingClientRect()
   const width = Math.min(280, window.innerWidth - 16)
   pop.style.width = `${width}px`
   const height = pop.offsetHeight
@@ -201,18 +287,65 @@ function askClear() {
   pop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
 }
 
-async function clearLogs() {
-  if (!reduced && !listNode.hidden) {
-    listNode.classList.add("is-leaving")
+async function removeLogs(items) {
+  const ids = items.map((item) => item.id).filter(Boolean)
+  if (!ids.length) return
+  const cards = [...listNode.querySelectorAll(".log-card")].filter((card) => ids.includes(card.dataset.id))
+  clearButton.disabled = true
+  dropButton.disabled = true
+  if (!reduced && cards.length) {
+    for (const card of cards) card.classList.add("is-leaving")
     await new Promise((resolve) => setTimeout(resolve, 280))
   }
-  await window.pianxi.clearRemoteLogs()
-  render([])
+  if (ids.includes(detailId)) closeDetail(true)
+  let next = null
+  try {
+    next = await window.pianxi.dropRemoteLogs(ids)
+  } catch (error) {
+    if (typeof showToast === "function") showToast(error && error.message ? error.message : "删除失败")
+  }
+  clearButton.disabled = false
+  dropButton.disabled = false
+  if (Array.isArray(next)) {
+    for (const id of ids) picked.delete(id)
+    render(next)
+    return
+  }
+  for (const card of cards) card.classList.remove("is-leaving")
 }
+
+function applyRange(from, to) {
+  if (from && to && from > to) [from, to] = [to, from]
+  rangeFrom = from || ""
+  rangeTo = to || ""
+  fromNode.value = rangeFrom
+  toNode.value = rangeTo
+  paintFiltered()
+}
+
+clearButton.addEventListener("click", () => {
+  const ranged = Boolean(rangeFrom || rangeTo)
+  askRemove(
+    rows,
+    clearButton,
+    ranged
+      ? `清空这段时间的 ${rows.length} 条日志？删掉之后就看不到这些调用记录了。`
+      : `清空全部 ${rows.length} 条日志？删掉之后就看不到这些调用记录了。`,
+    ranged ? "清空这段日志" : "清空全部日志"
+  )
+})
+dropButton.addEventListener("click", () => {
+  const items = rows.filter((item) => picked.has(item.id))
+  askRemove(items, dropButton, `删掉选中的 ${items.length} 条日志？删掉之后就看不到这些调用记录了。`, `删掉这 ${items.length} 条`)
+})
+anyButton.addEventListener("click", () => applyRange("", ""))
+fromNode.addEventListener("change", () => applyRange(fromNode.value, toNode.value))
+toNode.addEventListener("change", () => applyRange(fromNode.value, toNode.value))
 
 document.addEventListener("click", (event) => {
   if (!confirmPop) return
-  if (confirmPop.contains(event.target) || clearButton.contains(event.target)) return
+  if (confirmPop.contains(event.target)) return
+  if (confirmAnchor && confirmAnchor.contains(event.target)) return
   closeConfirm()
 })
 
@@ -306,6 +439,7 @@ function fillDetail(item) {
 
 function openDetail(item) {
   if (!item) return
+  detailId = item.id || ""
   fillDetail(item)
   detail.hidden = false
   detail.classList.remove("is-leaving")
@@ -319,6 +453,7 @@ function openDetail(item) {
 }
 
 async function closeDetail(immediate) {
+  detailId = ""
   if (detail.hidden) return
   if (!immediate && !reduced) {
     detail.classList.remove("is-open")
@@ -331,12 +466,13 @@ async function closeDetail(immediate) {
 
 listNode.addEventListener("click", (event) => {
   const card = event.target.closest(".log-card")
-  if (!card) return
+  if (!card || event.target.closest(".record-drop, .record-check")) return
   openDetail(rows[Number(card.dataset.index)])
 })
 
 listNode.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" && event.key !== " ") return
+  if (event.target.closest(".record-drop, .record-check")) return
   const card = event.target.closest(".log-card")
   if (!card) return
   event.preventDefault()

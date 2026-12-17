@@ -8,11 +8,20 @@ const plotNode = document.querySelector("#bill-plot")
 const axisNode = document.querySelector("#bill-axis")
 const focusNode = document.querySelector("#bill-focus")
 const allNode = document.querySelector("#bill-all")
+const fromNode = document.querySelector("#bill-from")
+const toNode = document.querySelector("#bill-to")
+const anyButton = document.querySelector("#bill-any")
+const dropButton = document.querySelector("#bill-drop")
+const clearButton = document.querySelector("#bill-clear")
 
 const WINDOW = 14
+const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 let entries = []
 let days = []
 let selected = ""
+let rangeFrom = ""
+let rangeTo = ""
+const picked = new Set()
 
 function money(yuan) {
   const value = Number(yuan) || 0
@@ -160,22 +169,33 @@ function paintChart() {
   }
 }
 
+function inRange(iso) {
+  const day = dayFrom(iso)
+  if (!day) return !rangeFrom && !rangeTo
+  if (rangeFrom && day < rangeFrom) return false
+  if (rangeTo && day > rangeTo) return false
+  return true
+}
+
+function updateFocus() {
+  const ranged = Boolean(rangeFrom || rangeTo)
+  allNode.hidden = !ranged
+  anyButton.hidden = !ranged
+  if (rangeFrom && rangeTo && rangeFrom === rangeTo) {
+    const day = days.find((item) => item.key === rangeFrom)
+    focusNode.textContent = day
+      ? `正在看 ${dayLabel(day.date)} · ${yuanText(day.yuan)} · ${day.count} 次`
+      : `正在看 ${rangeFrom}`
+    return
+  }
+  focusNode.textContent = ranged
+    ? `正在看 ${rangeFrom || "最早"} 到 ${rangeTo || "今天"}`
+    : "近 14 天。点某一天，或用日期筛选下面的账单。"
+}
+
 function chooseDay(key) {
-  selected = selected === key ? "" : key
-  for (const col of plotNode.querySelectorAll(".bill-col")) {
-    const on = col.dataset.day === selected
-    col.classList.toggle("is-on", on)
-    col.setAttribute("aria-pressed", on ? "true" : "false")
-  }
-  for (const label of axisNode.children) {
-    label.classList.toggle("is-on", label.dataset.day === selected)
-  }
-  const day = days.find((item) => item.key === selected)
-  focusNode.textContent = day
-    ? `正在看 ${dayLabel(day.date)} · ${yuanText(day.yuan)} · ${day.count} 次`
-    : "近 14 天。点某一天，下面只看这一天。"
-  allNode.hidden = !selected
-  paintList()
+  if (rangeFrom === key && rangeTo === key) applyRange("", "")
+  else applyRange(key, key)
 }
 
 function paintKinds(kinds, total) {
@@ -209,13 +229,38 @@ const dayStat = new Map()
 function billRow(item) {
   const row = document.createElement("article")
   row.className = "bill-row"
+  row.dataset.id = item.id || ""
+  const check = document.createElement("label")
+  check.className = "record-check"
+  const input = document.createElement("input")
+  input.type = "checkbox"
+  input.checked = picked.has(item.id)
+  input.setAttribute("aria-label", `选中${item.name || "这条账单"}`)
+  input.addEventListener("click", (event) => event.stopPropagation())
+  input.addEventListener("change", () => {
+    if (input.checked) picked.add(item.id)
+    else picked.delete(item.id)
+    syncPick()
+  })
+  check.append(input)
   const copy = document.createElement("div")
   const rowHead = document.createElement("header")
   const name = document.createElement("strong")
   name.textContent = item.name || "模型调用"
   const time = document.createElement("small")
   time.textContent = clock(item.at)
-  rowHead.append(name, time)
+  const drop = document.createElement("button")
+  drop.type = "button"
+  drop.className = "record-drop"
+  drop.dataset.icon = "trash"
+  drop.textContent = "删除"
+  drop.addEventListener("click", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const label = item.name || "这条账单"
+    askRemove([item], drop, `删掉这条账单？「${label}」就不再出现在这里。`, "删掉这条")
+  })
+  rowHead.append(name, time, drop)
   copy.append(rowHead)
   const detail = [item.basis, item.note].filter(Boolean).join(" · ")
   if (detail) {
@@ -226,7 +271,8 @@ function billRow(item) {
   const price = document.createElement("span")
   price.className = item.yuan > 0 ? "bill-money" : "bill-money is-free"
   price.textContent = money(item.yuan)
-  row.append(copy, price)
+  row.append(check, copy, price)
+  if (typeof mountIcons === "function") mountIcons(row)
   return row
 }
 
@@ -303,8 +349,17 @@ function appendBills() {
   appendBills.busy = false
 }
 
+function syncPick() {
+  const visible = new Set(shownItems.map((item) => item.id))
+  for (const id of picked) if (!visible.has(id)) picked.delete(id)
+  dropButton.hidden = picked.size === 0
+  dropButton.textContent = picked.size ? `删除所选 ${picked.size}` : "删除所选"
+  clearButton.hidden = shownItems.length === 0
+}
+
 function paintList() {
-  shownItems = selected ? entries.filter((item) => dayFrom(item.at) === selected) : entries.slice()
+  shownItems = entries.filter((item) => inRange(item.at))
+  syncPick()
   painted = 0
   sheetNode = null
   dayStat.clear()
@@ -319,7 +374,7 @@ function paintList() {
     mark.className = "list-empty-mark"
     mark.dataset.icon = "bill"
     const text = document.createElement("p")
-    text.textContent = "这一天没有记下消费。"
+    text.textContent = rangeFrom && rangeFrom === rangeTo ? "这一天没有记下消费。" : "这段时间没有记下消费。"
     empty.append(mark, text)
     sheet.append(empty)
     listNode.append(sheet)
@@ -347,7 +402,9 @@ function render(bill) {
   boardNode.hidden = !has
   if (!has) return
   days = recentDays(entries)
-  if (selected && !days.some((day) => day.key === selected)) selected = ""
+  selected = rangeFrom && rangeFrom === rangeTo ? rangeFrom : ""
+  fromNode.value = rangeFrom
+  toNode.value = rangeTo
   sumNode.textContent = yuanText(bill.total)
   const peak = days.reduce((best, day) => day.yuan > best.yuan ? day : best, days[0])
   const free = entries.length - (bill.charged || 0)
@@ -357,18 +414,129 @@ function render(bill) {
   countNode.textContent = peak && peak.yuan > 0
     ? `近 14 天，最高一天是 ${dayLabel(peak.date)} ${yuanText(peak.yuan)}。${billed}`
     : `近 14 天还没有计费。${billed}`
-  focusNode.textContent = selected
-    ? focusNode.textContent
-    : "近 14 天。点某一天，下面只看这一天。"
-  allNode.hidden = !selected
   paintChart()
   paintKinds(bill.kinds || [], Number(bill.total) || 0)
   paintList()
+  updateFocus()
 }
 
-allNode.addEventListener("click", () => {
-  if (!selected) return
-  chooseDay(selected)
+function applyRange(from, to) {
+  if (from && to && from > to) [from, to] = [to, from]
+  rangeFrom = from || ""
+  rangeTo = to || ""
+  selected = rangeFrom && rangeFrom === rangeTo ? rangeFrom : ""
+  fromNode.value = rangeFrom
+  toNode.value = rangeTo
+  paintChart()
+  paintList()
+  updateFocus()
+}
+
+allNode.addEventListener("click", () => applyRange("", ""))
+anyButton.addEventListener("click", () => applyRange("", ""))
+fromNode.addEventListener("change", () => applyRange(fromNode.value, toNode.value))
+toNode.addEventListener("change", () => applyRange(fromNode.value, toNode.value))
+clearButton.addEventListener("click", () => {
+  const ranged = Boolean(rangeFrom || rangeTo)
+  askRemove(
+    shownItems,
+    clearButton,
+    ranged
+      ? `清空这段时间的 ${shownItems.length} 条账单？删掉之后这些消费记录就看不到了。`
+      : `清空全部 ${shownItems.length} 条账单？删掉之后这些消费记录就看不到了。`,
+    ranged ? "清空这段账单" : "清空全部账单"
+  )
+})
+dropButton.addEventListener("click", () => {
+  const items = shownItems.filter((item) => picked.has(item.id))
+  askRemove(items, dropButton, `删掉选中的 ${items.length} 条账单？删掉之后这些消费记录就看不到了。`, `删掉这 ${items.length} 条`)
+})
+
+let confirmPop = null
+let confirmAnchor = null
+
+function closeConfirm() {
+  if (confirmPop) confirmPop.remove()
+  confirmPop = null
+  confirmAnchor = null
+}
+
+function askRemove(items, anchor, message, confirmLabel) {
+  const batch = (items || []).filter((item) => item && item.id)
+  if (!batch.length || !anchor) return
+  closeConfirm()
+  const pop = document.createElement("div")
+  pop.className = "cast-confirm"
+  pop.dataset.popWidth = "280"
+  const text = document.createElement("p")
+  text.textContent = message
+  const choice = document.createElement("div")
+  choice.className = "cast-confirm-actions"
+  const cancel = document.createElement("button")
+  cancel.type = "button"
+  cancel.className = "ghost"
+  cancel.textContent = "先留着"
+  cancel.addEventListener("click", closeConfirm)
+  const go = document.createElement("button")
+  go.type = "button"
+  go.className = "danger"
+  go.textContent = confirmLabel
+  go.addEventListener("click", () => {
+    closeConfirm()
+    removeBills(batch)
+  })
+  choice.append(cancel, go)
+  pop.append(text, choice)
+  document.body.append(pop)
+  confirmPop = pop
+  confirmAnchor = anchor
+  const rect = anchor.getBoundingClientRect()
+  const width = Math.min(280, window.innerWidth - 16)
+  pop.style.width = `${width}px`
+  const height = pop.offsetHeight
+  let left = rect.left + rect.width / 2 - width / 2
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
+  let top = rect.bottom + 8
+  const below = top + height <= window.innerHeight - 8
+  if (!below) top = Math.max(8, rect.top - height - 8)
+  pop.style.left = `${left}px`
+  pop.style.top = `${top}px`
+  pop.classList.toggle("is-below", below)
+  pop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
+}
+
+async function removeBills(items) {
+  const ids = items.map((item) => item.id).filter(Boolean)
+  if (!ids.length) return
+  const cards = [...listNode.querySelectorAll(".bill-row")].filter((card) => ids.includes(card.dataset.id))
+  clearButton.disabled = true
+  dropButton.disabled = true
+  if (!reduced && cards.length) {
+    for (const card of cards) card.classList.add("is-leaving")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+  }
+  const wipeAll = !rangeFrom && !rangeTo && ids.length >= entries.length
+  let next = null
+  try {
+    next = wipeAll ? await window.pianxi.clearBills() : await window.pianxi.dropBills(ids)
+  } catch (error) {
+    if (typeof showToast === "function") showToast(error && error.message ? error.message : "删除失败")
+  }
+  clearButton.disabled = false
+  dropButton.disabled = false
+  if (next) {
+    for (const id of ids) picked.delete(id)
+    render(next)
+    return
+  }
+  for (const card of cards) card.classList.remove("is-leaving")
+}
+
+document.addEventListener("click", (event) => {
+  if (!confirmPop) return
+  if (confirmPop.contains(event.target)) return
+  if (confirmAnchor && confirmAnchor.contains(event.target)) return
+  closeConfirm()
 })
 
 document.querySelector("#bill-recharge")?.addEventListener("click", async () => {

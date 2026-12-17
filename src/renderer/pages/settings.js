@@ -40,7 +40,10 @@ function showPanel(name) {
     panel.hidden = !open
     panel.classList.toggle("is-entering", open && !motionReduced)
   }
-  if (name === "key") keyInput.focus()
+  if (name === "key") {
+    keyInput.focus()
+    loadArkModels()
+  }
   if (name === "library") {
     libraryDraft = settings.libraryRoot || settings.defaultLibraryPath || ""
     libraryInput.value = libraryDraft
@@ -53,6 +56,7 @@ function showPanel(name) {
     accountPass.value = ""
     accountAgain.value = ""
     document.querySelector("#account-saved").textContent = ""
+    paintTouch(false)
     accountUser.focus()
   }
 }
@@ -168,7 +172,8 @@ function paintSummary() {
   libraryState.textContent = custom ? shortPath(place) || "已设置" : "默认位置"
   const count = roles.filter((role) => role.id).length
   castState.textContent = count ? `${count} 个角色` : "还没有角色"
-  accountState.textContent = window.liulangAccount.read().username
+  const account = window.liulangAccount.read()
+  accountState.textContent = account.touch ? `${account.username} · 已录入指纹` : account.username
 }
 
 function validAssetId(id) {
@@ -825,6 +830,84 @@ for (const button of document.querySelectorAll(".settings-back")) {
   button.addEventListener("click", showHome)
 }
 
+const touchBox = document.querySelector("#account-touch")
+const touchTitle = document.querySelector("#account-touch-title")
+const touchNote = document.querySelector("#account-touch-note")
+const touchGo = document.querySelector("#account-touch-go")
+const touchClear = document.querySelector("#account-touch-clear")
+
+let touchPaint = 0
+
+function paintTouch(fresh) {
+  const ticket = ++touchPaint
+  const account = window.liulangAccount.read()
+  touchGo.hidden = true
+  touchClear.hidden = true
+  touchBox.classList.remove("is-on", "is-off", "is-fresh")
+  const show = (title, note, state) => {
+    if (ticket !== touchPaint) return
+    touchTitle.textContent = title
+    touchNote.textContent = note
+    if (state) touchBox.classList.add(state)
+    if (fresh && !motionReduced) {
+      void touchBox.offsetWidth
+      touchBox.classList.add("is-fresh")
+    }
+  }
+  if (!window.pianxi || typeof window.pianxi.touchStatus !== "function" || typeof window.pianxi.touchLogin !== "function") {
+    show("指纹还没接上", "重新打开一次 X-Agent，再来录入。", "is-off")
+    return
+  }
+  window.pianxi.touchStatus().then((status) => {
+    if (ticket !== touchPaint) return
+    if (document.querySelector("#settings-account").hidden) return
+    if (!(status && status.darwin)) {
+      show("这台电脑用不了指纹", "没有触控 ID。登录时用账号和密码。", "is-off")
+      return
+    }
+    if (account.touch) {
+      touchClear.hidden = false
+      show("指纹已经录入", "下次登录可以直接摸一下触控 ID。", "is-on")
+      return
+    }
+    touchGo.hidden = false
+    show("录入指纹", "直接摸一下触控 ID。通过之后，登录页才会出现指纹登录。用的是这台 Mac 上已经录好的指纹。", "")
+  }).catch(() => {
+    touchGo.hidden = false
+    show("录入指纹", "直接摸一下触控 ID。通过之后，登录页才会出现指纹登录。", "")
+  })
+}
+
+touchGo.addEventListener("click", async () => {
+  touchGo.disabled = true
+  let result = { ok: false, reason: "failed" }
+  try {
+    result = await window.pianxi.touchLogin("录入指纹，用来登录 X-Agent")
+  } catch { /* 系统没给出结果 */ }
+  touchGo.disabled = false
+  if (result && result.ok) {
+    const account = window.liulangAccount.read()
+    window.liulangAccount.write({ username: account.username, password: account.password, touch: true })
+    paintSummary()
+    paintTouch(true)
+    return
+  }
+  const reason = result && result.reason
+  if (reason === "canceled") showToast("这次没摸上。")
+  else if (reason === "unavailable") showToast("系统这次没有弹出触控 ID。再试一次。")
+  else showToast("指纹没通过。")
+})
+
+touchClear.addEventListener("click", () => {
+  askBox(touchClear, "去掉指纹登录？下次进来就只能用账号和密码。", "去掉指纹", (close) => {
+    close()
+    const account = window.liulangAccount.read()
+    window.liulangAccount.write({ username: account.username, password: account.password, touch: false })
+    paintSummary()
+    paintTouch(true)
+  })
+})
+
 document.querySelector("#save-account").addEventListener("click", () => {
   const username = accountUser.value.trim()
   const next = accountPass.value
@@ -855,6 +938,223 @@ document.querySelector("#save-account").addEventListener("click", () => {
     saved.textContent = ""
     showToast(error.message || "没有保存。")
   }
+})
+
+const ARK_FIELDS = {
+  language: "arkLanguageModel",
+  image: "arkImageModel",
+  video: "arkVideoModel",
+}
+let arkSeenKey = ""
+let arkPainting = false
+
+function arkState(opened) {
+  if (opened === true) return { text: "已开通", className: "is-on" }
+  if (opened === false) return { text: "未开通", className: "is-off" }
+  return { text: "没确认到", className: "is-unknown" }
+}
+
+function foundationName(item) {
+  const name = String(item && item.name || "").trim()
+  if (name) return name
+  return String(item && item.id || "").replace(/-\d{6}$/, "")
+}
+
+function arkOpenUrl(item) {
+  const name = foundationName(item)
+  if (!name) return "https://console.volcengine.com/ark/region:cn-beijing/openManagement?advancedActiveKey=model"
+  return `https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=${encodeURIComponent(name)}`
+}
+
+function paintArkState(node, opened) {
+  const state = arkState(opened)
+  node.className = `ark-pick-state ${state.className}`
+  node.replaceChildren()
+  if (opened !== false) {
+    node.textContent = state.text
+    return
+  }
+  const idle = document.createElement("span")
+  idle.className = "ark-state-idle"
+  idle.textContent = "未开通"
+  const go = document.createElement("span")
+  go.className = "ark-state-go"
+  go.textContent = "去开通"
+  node.append(idle, go)
+}
+
+function closeArkPicks() {
+  for (const pick of document.querySelectorAll(".ark-pick.is-open")) {
+    pick.classList.remove("is-open")
+    const list = pick.querySelector(".ark-pick-list")
+    const current = pick.querySelector(".ark-pick-current")
+    if (list) list.hidden = true
+    if (current) current.setAttribute("aria-expanded", "false")
+  }
+}
+
+function paintArkModels(catalog) {
+  arkPainting = true
+  closeArkPicks()
+  for (const kind of Object.keys(ARK_FIELDS)) {
+    const pick = document.querySelector(`.ark-pick[data-kind="${kind}"]`)
+    const current = pick.querySelector(".ark-pick-current")
+    const currentId = current.querySelector(".ark-pick-id")
+    const currentState = current.querySelector(".ark-pick-state")
+    const list = pick.querySelector(".ark-pick-list")
+    const empty = pick.querySelector(".ark-model-empty")
+    const items = Array.isArray(catalog[kind]) ? catalog[kind] : []
+    const picked = catalog.picked && catalog.picked[kind] || ""
+    const chosen = items.find((item) => item.id === picked && item.opened === true) || null
+    list.replaceChildren()
+    const has = items.length > 0
+    current.hidden = !has
+    empty.hidden = has
+    currentId.textContent = chosen ? chosen.id : "还没有已开通的"
+    if (chosen) paintArkState(currentState, true)
+    else currentState.textContent = ""
+    currentState.hidden = !chosen
+    for (const item of items) {
+      const option = document.createElement("button")
+      option.type = "button"
+      option.className = "ark-pick-option"
+      option.dataset.id = item.id
+      option.dataset.model = foundationName(item)
+      option.dataset.opened = item.opened === true ? "1" : item.opened === false ? "0" : ""
+      if (item.opened === false) {
+        option.classList.add("is-closed")
+        option.dataset.open = arkOpenUrl(item)
+      } else if (item.opened !== true) {
+        option.disabled = true
+      }
+      if (chosen && item.id === chosen.id) option.classList.add("is-current")
+      const id = document.createElement("span")
+      id.className = "ark-pick-id"
+      const retiring = item.status === "Retiring" ? "（即将下线）" : ""
+      id.textContent = `${item.id}${retiring}`
+      const state = document.createElement("span")
+      paintArkState(state, item.opened)
+      option.append(id, state)
+      list.append(option)
+    }
+  }
+  arkPainting = false
+}
+
+async function loadArkModels(force) {
+  const host = document.querySelector("#ark-models")
+  const status = document.querySelector("#ark-models-status")
+  const button = document.querySelector("#ark-models-refresh")
+  const key = String(settings.arkKey || "").trim()
+  if (!key) {
+    host.hidden = true
+    document.querySelector("#ark-model-fields").hidden = true
+    arkSeenKey = ""
+    return
+  }
+  const remembered = !force && settings.arkCatalog
+  if (remembered) {
+    host.hidden = false
+    status.hidden = true
+    paintArkModels({
+      language: settings.arkCatalog.language,
+      image: settings.arkCatalog.image,
+      video: settings.arkCatalog.video,
+      picked: {
+        language: settings.arkLanguageModel || "",
+        image: settings.arkImageModel || "",
+        video: settings.arkVideoModel || "",
+      },
+    })
+    document.querySelector("#ark-model-fields").hidden = false
+    arkSeenKey = key
+    return
+  }
+  host.hidden = false
+  status.hidden = false
+  status.textContent = "正在确认哪些模型可以直接调用。"
+  button.disabled = true
+  try {
+    const catalog = await window.pianxi.listArkModels()
+    settings = await window.pianxi.getSettings()
+    arkSeenKey = key
+    paintArkModels(catalog)
+    document.querySelector("#ark-model-fields").hidden = false
+    status.hidden = true
+  } catch (error) {
+    status.hidden = false
+    status.textContent = spokenError(error)
+  } finally {
+    button.disabled = false
+  }
+}
+
+document.querySelector("#ark-models-refresh").addEventListener("click", () => {
+  loadArkModels(true)
+})
+
+document.querySelector("#ark-model-fields").addEventListener("click", async (event) => {
+  const current = event.target.closest(".ark-pick-current")
+  if (current) {
+    const pick = current.closest(".ark-pick")
+    const list = pick.querySelector(".ark-pick-list")
+    const opening = list.hidden
+    closeArkPicks()
+    if (!opening) return
+    list.hidden = false
+    current.setAttribute("aria-expanded", "true")
+    if (!motionReduced) {
+      pick.classList.remove("is-open")
+      void pick.offsetWidth
+    }
+    pick.classList.add("is-open")
+    return
+  }
+  const option = event.target.closest(".ark-pick-option")
+  if (!option || arkPainting || option.disabled || option.dataset.opened !== "1") {
+    if (option && option.dataset.opened === "0") closeArkPicks()
+    return
+  }
+  const pick = option.closest(".ark-pick")
+  const kind = pick.dataset.kind
+  const field = ARK_FIELDS[kind]
+  if (!field || option.dataset.id === settings[field]) {
+    closeArkPicks()
+    return
+  }
+  try {
+    settings = await window.pianxi.saveSettings({ [field]: option.dataset.id })
+    const catalog = { language: [], image: [], video: [], picked: {} }
+    for (const name of Object.keys(ARK_FIELDS)) {
+      const box = document.querySelector(`.ark-pick[data-kind="${name}"] .ark-pick-list`)
+      catalog[name] = [...box.querySelectorAll(".ark-pick-option")].map((item) => ({
+        id: item.dataset.id,
+        name: item.dataset.model || "",
+        status: item.querySelector(".ark-pick-id").textContent.includes("即将下线") ? "Retiring" : "",
+        opened: item.dataset.opened === "1" ? true : item.dataset.opened === "0" ? false : null,
+      }))
+    }
+    catalog.picked[kind] = option.dataset.id
+    for (const name of Object.keys(ARK_FIELDS)) {
+      if (name !== kind) {
+        const marked = document.querySelector(`.ark-pick[data-kind="${name}"] .ark-pick-option.is-current`)
+        catalog.picked[name] = marked ? marked.dataset.id : settings[ARK_FIELDS[name]] || ""
+      }
+    }
+    paintArkModels(catalog)
+    showToast("已经换上这个模型。")
+  } catch (error) {
+    showToast(spokenError(error))
+  }
+})
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest(".ark-pick")) return
+  closeArkPicks()
+})
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeArkPicks()
 })
 
 const keySaves = {
@@ -894,6 +1194,7 @@ document.querySelector("#settings-key").addEventListener("click", async (event) 
     settings = await window.pianxi.saveSettings(spec.patch(value))
     paintSummary()
     showToast("已保存在本机。")
+    if (button.dataset.save === "ark") await loadArkModels(true)
   } catch (error) {
     showToast(spokenError(error))
     input.focus()
@@ -1071,8 +1372,32 @@ async function load() {
   speechCloneKeyInput.value = settings.speechCloneKey || ""
   speechSpeakerInput.value = settings.speechSpeaker || ""
   paintSummary()
+  paintChatThinking()
   if (typeof mountIcons === "function") mountIcons(document)
 }
+
+function paintChatThinking() {
+  const button = document.querySelector("#ark-chat-thinking")
+  if (!button) return
+  button.setAttribute("aria-checked", settings.arkChatThinking === true ? "true" : "false")
+}
+
+document.querySelector("#ark-chat-thinking").addEventListener("click", async () => {
+  const button = document.querySelector("#ark-chat-thinking")
+  const next = button.getAttribute("aria-checked") !== "true"
+  button.disabled = true
+  button.setAttribute("aria-checked", next ? "true" : "false")
+  try {
+    settings = await window.pianxi.saveSettings({ arkChatThinking: next })
+    paintChatThinking()
+    showToast(next ? "自由创作会先写出思考过程。" : "自由创作改回直接回复。")
+  } catch (error) {
+    paintChatThinking()
+    showToast(spokenError(error))
+  } finally {
+    button.disabled = false
+  }
+})
 
 load().catch((error) => showToast(spokenError(error)))
 

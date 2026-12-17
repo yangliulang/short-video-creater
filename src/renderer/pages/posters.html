@@ -22,11 +22,11 @@
         <header>
           <h2 data-icon="pencil"><span>产品名称</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">生成和保存项目都用这个名字。</span></button></h2>
         </header>
-        <input id="poster-name" name="name" maxlength="40" placeholder="比如蜡封朱顶红" autocomplete="off" aria-label="产品名称" />
+        <input id="poster-name" name="name" maxlength="40" placeholder="比如 这款商品" autocomplete="off" aria-label="产品名称" />
       </section>
       <section class="poster-zone">
         <header>
-          <h2 data-icon="file"><span>补充资料</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">手写卖点、尺寸、养护，或上传规格表和截图。</span></button></h2>
+          <h2 data-icon="file"><span>补充资料</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">手写卖点、尺寸、用法，或上传规格表和截图。</span></button></h2>
         </header>
         <textarea id="poster-brief" name="brief" maxlength="800" rows="4" placeholder="写在这里的内容，生成时会先看一遍，再写进图片。"></textarea>
         <div id="poster-files" class="poster-files"></div>
@@ -80,7 +80,7 @@
 
     <section class="poster-block">
       <header>
-        <h2 data-icon="list"><span>详情图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">12 张竖图：首屏卖点、多角度、细节、尺寸、使用场景、养护、包装配件、参数，再加上细节截取、根系、上盆过程，以及最后一张多场景摆放合集。产品名只随机写在一两张上。</span></button></h2>
+        <h2 data-icon="list"><span>详情图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">12 张竖图：首屏卖点、多角度、细节、尺寸、使用场景、用法、包装配件、参数，再加上细节、结构和怎么摆，以及最后一张多场景摆放合集。产品名只随机写在一两张上。</span></button></h2>
       </header>
       <div id="poster-details" class="poster-grid poster-grid-detail"></div>
     </section>
@@ -125,14 +125,14 @@
                     <input id="poster-with-seal" type="checkbox" />
                     <span data-icon="lock">生成防盗卡</span>
                     <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                      <span class="page-tip-text">勾选后先生成一张品牌卡，再随机摆进主图和详情图的桌面或植物旁，用来防盗图。</span>
+                      <span class="page-tip-text">勾选后先生成一张品牌卡，再随机摆进主图和详情图的桌面或产品旁，用来防盗图。</span>
                     </button>
                   </label>
                   <div id="poster-seal-name-wrap" class="poster-confirm-field poster-seal-name" hidden>
                     <div class="poster-confirm-field-label">
                       <strong data-icon="pencil">卡片名称</strong>
                     </div>
-                    <input id="poster-seal-name" type="text" maxlength="20" placeholder="例如：森氧绿植" autocomplete="off" />
+                    <input id="poster-seal-name" type="text" maxlength="20" placeholder="例如：品牌名" autocomplete="off" />
                   </div>
                 </div>
               </div>
@@ -153,7 +153,7 @@
                 <div class="poster-confirm-field-label">
                   <strong data-icon="image">图片质量</strong>
                   <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-                    <span class="page-tip-text">Seedream 5.5 支持 1K / 1.5K / 2K。</span>
+                    <span class="page-tip-text">按 1K / 1.5K / 2K 来出图。</span>
                   </button>
                 </div>
                 <div id="poster-quality-choices" class="poster-quality-choices" role="group" aria-label="图片质量">
@@ -335,7 +335,7 @@
             <button id="poster-rewrite-crop-clear" class="ghost" type="button">清掉框选</button>
             <p id="poster-rewrite-crop-tip" class="poster-rewrite-crop-tip">可框一处后用提示词改它；也可再框正确参考做对照。不框则改整张。</p>
           </div>
-          <textarea id="poster-rewrite-note" rows="4" maxlength="400" aria-label="修改要求" placeholder="例如：把框里的盆换成圆一点"></textarea>
+          <textarea id="poster-rewrite-note" rows="4" maxlength="400" aria-label="修改要求" placeholder="例如：把框里的外形改圆一点"></textarea>
         </div>
         <div class="poster-confirm-actions">
           <button id="poster-rewrite-cancel" class="ghost" type="button">取消</button>
@@ -369,7 +369,7 @@
           <div id="poster-add-detail-refs" class="poster-add-detail-refs"></div>
           <label class="poster-add-detail-note">
             <span>这一页要画什么</span>
-            <textarea id="poster-add-detail-text" rows="4" maxlength="400" placeholder="例如：展示花盆底部排水孔，特写清楚"></textarea>
+            <textarea id="poster-add-detail-text" rows="4" maxlength="400" placeholder="例如：把接口或底部结构拍清楚"></textarea>
           </label>
         </div>
         <div class="poster-confirm-actions">

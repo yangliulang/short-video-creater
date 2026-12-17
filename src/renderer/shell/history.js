@@ -8,7 +8,7 @@ function atHome() {
   return location.pathname.endsWith(pageHref("home"))
 }
 
-const NAV_ROOTS = ["home", "tasks", "archive", "logs", "bills", "settings", "help", "about", "live"]
+const NAV_ROOTS = ["home", "tasks", "archive", "logs", "bills", "settings", "help", "about", "shop", "live"]
 const CHILD_ROOTS = {
   watch: ["home"],
   posters: ["home"],
@@ -16,6 +16,7 @@ const CHILD_ROOTS = {
   long: ["home", "archive"],
   free: ["home", "archive"],
   analysis: ["home", "archive"],
+  capture: ["home"],
 }
 
 function pageName() {
@@ -79,6 +80,8 @@ function placeLabel() {
   if (path.endsWith(pageHref("long"))) return "长视频流"
   if (path.endsWith(pageHref("free"))) return "自由创作"
   if (path.endsWith(pageHref("live"))) return "直播助手"
+  if (path.endsWith(pageHref("shop"))) return "商品管理"
+  if (path.endsWith(pageHref("capture"))) return "直播录制"
   if (path.endsWith(pageHref("analysis"))) {
     return new URLSearchParams(location.search).get("job") ? "查看分析" : "新建复刻项目"
   }
@@ -122,6 +125,7 @@ function mountChrome() {
             <button type="button" data-go="${pageHref("settings")}" data-page="settings" data-icon="settings">设置</button>
           </nav>
           <nav class="app-nav app-nav-foot" aria-label="说明">
+            <button type="button" data-go="${pageHref("shop")}" data-page="shop" data-icon="shop">商品管理</button>
             <button type="button" data-go="${pageHref("live")}" data-page="live" data-icon="mic">直播助手</button>
             <button type="button" data-go="${pageHref("help")}" data-page="help" data-icon="help">帮助</button>
             <button type="button" data-go="${pageHref("about")}" data-page="about" data-icon="info">简介</button>
@@ -155,11 +159,23 @@ function mountChrome() {
   syncTaskBadge()
 }
 
+function ensureDragPad(host, className) {
+  if (!host || host.querySelector(`:scope > .${className}`)) return
+  const pad = document.createElement("div")
+  pad.className = className
+  pad.setAttribute("aria-hidden", "true")
+  host.prepend(pad)
+}
+
 function syncPageHead() {
   const head = document.querySelector(".page-head")
-  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters, .watch, .listing, .long-page, .free-page")
+  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters, .watch, .listing, .long-page, .free-page, .analysis")
   if (!head || !stacked) return
   document.documentElement.style.setProperty("--page-head-h", "56px")
+  if (document.body.classList.contains("free-page")) {
+    ensureDragPad(head, "page-head-drag")
+    ensureDragPad(document.querySelector(".history-bar"), "history-drag")
+  }
   if (syncPageHead.watching) return
   syncPageHead.watching = true
   new ResizeObserver(syncPageHead).observe(head)
@@ -474,10 +490,19 @@ function showToast(message, options) {
     toast = document.createElement("div")
     toast.id = "app-toast"
     toast.setAttribute("role", "status")
+    const mark = document.createElement("span")
+    mark.className = "toast-mark"
+    mark.dataset.icon = "bell"
+    const text = document.createElement("span")
+    text.className = "toast-text"
+    toast.append(mark, text)
     document.body.append(toast)
+    if (typeof mountIcons === "function") mountIcons(toast)
   }
   const hold = options && Number(options.hold)
-  toast.textContent = message
+  const text = toast.querySelector(".toast-text")
+  if (text) text.textContent = message
+  else toast.textContent = message
   toast.classList.toggle("is-qa", Boolean(options && options.qa))
   toast.classList.remove("is-on")
   void toast.offsetWidth

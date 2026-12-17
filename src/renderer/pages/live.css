@@ -52,7 +52,6 @@ html:has(.name-dialog:not([hidden])) #live-window-drag {
   display: flex;
   align-items: center;
   gap: 8px;
-  -webkit-app-region: no-drag;
 }
 
 .live-head-actions button {
@@ -831,7 +830,7 @@ body.live-page.is-studio #cue:has(.live-lineup:not([hidden])):not(:has(#cue-stag
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 0;
   background: #000;
 }
 

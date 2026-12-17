@@ -1,11 +1,14 @@
 const { spawn } = require("child_process")
 const fs = require("fs")
+const net = require("net")
 const os = require("os")
 const path = require("path")
 const { downloadFromPage } = require("./browser-download")
 const { writeReport, spokenLines, withFrames } = require("./report")
-const { writeStories, estimateStoryCost, writeReview } = require("./story")
+const { writeStories, estimateStoryCost, writeReview, groupShots, bindStories } = require("./story")
 const { seedAnalysisScript } = require("../main/script-store")
+const { cleanCastPictures, mosaicCharacterFaces } = require("../main/ark-images")
+const { imageCharge } = require("../main/bill")
 
 function uvCacheDir() {
   const current = process.env.UV_CACHE_DIR || ""
@@ -128,8 +131,9 @@ function toChinese(message) {
   if (/fresh cookies|403|forbidden/i.test(text)) return "抖音拒绝了下载。它要一份浏览器里的新 cookies，不一定要登录。链接本身已经能用。"
   if (/unsupported url/i.test(text)) return "这条链接不支持直接下载。把已经下好的视频拖进来。"
   if (/address already in use|EADDRINUSE/i.test(text)) return "本地转写的端口被占用了。等一会儿再试。"
+  if (/ECONNREFUSED|127\.0\.0\.1:8766|本地转写没有打开/.test(text)) return "本地转写没有打开。"
   if (/timed out|timeout/i.test(text)) return "这一步等太久了。再试一次。"
-  if (/ENOTFOUND|ECONN|EAI_AGAIN|network|fetch failed/i.test(text)) return "网络没有连上。检查后再试。"
+  if (/ENOTFOUND|EAI_AGAIN|fetch failed|getaddrinfo/i.test(text)) return "网络没有连上。检查后再试。"
   if (/找不到分析组件|找不到 Hypit|没有返回可解析|退出码/.test(text)) return text
   if (/[\u4e00-\u9fff]/.test(text)) return text.replace(/\s*[（(][^）)]*[A-Za-z]{3,}[^）)]*[）)]/g, "")
   return "分析没有完成。可以换一条链接，或把已经下好的视频拖进来。"
@@ -223,6 +227,38 @@ function ensurePunkt(onStatus) {
   })
 }
 
+function whisperListening() {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port: 8766 })
+    let settled = false
+    const done = (ok) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(ok)
+    }
+    socket.setTimeout(800)
+    socket.on("connect", () => done(true))
+    socket.on("timeout", () => done(false))
+    socket.on("error", () => done(false))
+  })
+}
+
+async function ensureWhisper(engineRoot, say) {
+  if (await whisperListening()) return
+  say({ id: "transcript", label: "转写口播", ratio: null, detail: "正在打开本地转写" })
+  await run(["programs", "up", "--endpoint", "whisperx.local", "--project", engineRoot], {
+    cwd: engineRoot,
+    onStatus: say,
+  })
+  const started = Date.now()
+  while (Date.now() - started < 20000) {
+    if (await whisperListening()) return
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
+  throw new Error("本地转写没有打开。")
+}
+
 async function ensureEngine(engineRoot, onStatus) {
   fs.mkdirSync(engineRoot, { recursive: true })
   const pkg = path.join(engineRoot, "package.json")
@@ -271,8 +307,11 @@ function pageDownloadUrl(url) {
 }
 
 function everyFor(duration) {
-  const slices = 8
-  return Math.max(1, Math.round(duration / slices))
+  const seconds = Math.max(1, Number(duration) || 1)
+  const gap = seconds <= 12 ? 1 : seconds <= 90 ? 2 : seconds <= 240 ? 3 : seconds <= 600 ? 5 : 8
+  const rough = Math.floor(seconds / gap) + 1
+  if (rough <= 40) return gap
+  return Math.max(1, Math.round(seconds / 40))
 }
 
 function watchFrameCount(dir, onCount) {
@@ -353,7 +392,27 @@ function linesFromTranscript(data) {
   return linesFromWords(words)
 }
 
-async function analyze({ engineRoot, jobsRoot, url, filePath, name, arkKey, onStatus, confirmSpend }) {
+function existingJob(jobsRoot, jobId) {
+  const root = path.resolve(jobsRoot)
+  const id = path.basename(String(jobId || "").trim())
+  if (!id || id === "." || id === "..") return null
+  const dir = path.resolve(root, id)
+  if (dir !== root && !dir.startsWith(root + path.sep)) return null
+  const resultFile = path.join(dir, "result.json")
+  if (!fs.existsSync(resultFile)) return null
+  let previous = {}
+  try { previous = JSON.parse(fs.readFileSync(resultFile, "utf8")) } catch { previous = {} }
+  return { id, dir, previous }
+}
+
+function clearFreshAnalysis(jobDir) {
+  fs.rmSync(path.join(jobDir, "frames"), { recursive: true, force: true })
+  for (const name of ["transcript.json", "ANALYSIS.md", "TIMELINE.md"]) {
+    fs.rmSync(path.join(jobDir, name), { force: true })
+  }
+}
+
+async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKey, onStatus, confirmSpend }) {
   const emit = onStatus || (() => {})
   const say = (event) => {
     if (typeof event !== "string") {
@@ -365,9 +424,12 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, arkKey, onSt
   resolveHypitLaunch()
   await ensureEngine(engineRoot, say)
 
-  const id = new Date().toISOString().replace(/[:.]/g, "-")
-  const jobDir = path.join(jobsRoot, id)
+  const kept = existingJob(jobsRoot, jobId)
+  const id = kept ? kept.id : new Date().toISOString().replace(/[:.]/g, "-")
+  const jobDir = kept ? kept.dir : path.join(jobsRoot, id)
+  const previous = kept ? kept.previous : {}
   fs.mkdirSync(jobDir, { recursive: true })
+  if (kept) clearFreshAnalysis(jobDir)
 
   let source = filePath
   if (url) {
@@ -438,62 +500,127 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, arkKey, onSt
   let review = { strengths: [], weaknesses: [] }
   say({ id: "transcript", label: "转写口播", ratio: null })
   const transcriptPath = path.join(jobDir, "transcript.json")
-  try {
-    await run([
-      "transcribe", source,
-      "--to", transcriptPath,
-      "--language", "zh",
-      "--project", engineRoot,
-    ], { cwd: engineRoot, onStatus: say })
+  const transcribe = () => run([
+    "transcribe", source,
+    "--to", transcriptPath,
+    "--language", "zh",
+    "--project", engineRoot,
+  ], { cwd: engineRoot, onStatus: say })
+  const readTranscript = () => {
     transcript = JSON.parse(fs.readFileSync(transcriptPath, "utf8"))
     lines = spokenLines(transcript, boundaries.candidates || [], probe.duration)
     if (!lines.length) lines = linesFromTranscript(transcript)
     lines = withFrames(lines, frames.frames || [])
-  } catch (error) {
-    transcriptError = error.message
   }
-  if (!transcriptError && lines.length) {
+  try {
+    await ensureWhisper(engineRoot, say)
+    await transcribe()
+    readTranscript()
+  } catch (error) {
+    const message = String(error.message || "")
+    if (/ECONNREFUSED|127\.0\.0\.1:8766|本地转写没有打开/.test(message)) {
+      try {
+        await ensureWhisper(engineRoot, say)
+        await transcribe()
+        readTranscript()
+      } catch (again) {
+        transcriptError = toChinese(again.message) || "本地转写没有打开。"
+      }
+    } else {
+      transcriptError = toChinese(message) || message
+    }
+  }
+  if (transcriptError) {
+    say({
+      id: "transcript",
+      label: "转写口播",
+      ratio: 1,
+      keep: true,
+      detail: transcriptError,
+    })
+  }
+  const frameLines = (frames.frames || []).filter((frame) => frame && frame.path).map((frame, index, list) => {
+    const start = Number(frame.at) || 0
+    const next = list[index + 1]
+    const end = next && Number(next.at) > start ? Number(next.at) : start
+    return { start, end, text: "", framePath: frame.path }
+  })
+  const modelLines = lines.length ? lines : frameLines
+  if (modelLines.length) {
     if (!String(arkKey || "").trim()) {
       say({
         id: "story",
-        label: "看人物、场景和故事",
+        label: "写故事和优缺点",
         ratio: 1,
         keep: true,
         detail: "设置里还没有方舟 API Key，这一步不调用模型。",
       })
     } else {
-      const estimate = estimateStoryCost(lines)
+      const estimate = estimateStoryCost(modelLines)
+      if (!lines.length) {
+        estimate.detail = `口播没有转写出来。继续的话，会调用模型，按 ${modelLines.length} 张画面写故事和优缺点。口播的字补不出来。预计约 ${estimate.money}。`
+      }
+      const pictureYuan = imageCharge(true).yuan
+      const pictureMoney = pictureYuan < 0.01 ? "不到 0.01 元" : `${pictureYuan.toFixed(2)} 元`
+      estimate.detail = `${estimate.detail} 看完之后会先把同一个场景、同一件素材并成一组，每组只出一张去掉人物的图，按最低画质，一张约 ${pictureMoney}。人物仍用原来的抽帧。`
+      estimate.breakdown = `${estimate.breakdown} 去人出图按张计，带参考图一张 ${pictureMoney}。`
       const accepted = typeof confirmSpend === "function" ? await confirmSpend(estimate) : false
       if (!accepted) {
         say({
           id: "story",
-          label: "看人物、场景和故事",
+          label: "写故事和优缺点",
           ratio: 1,
           keep: true,
-          detail: "已跳过。这一步没有调用模型，画面故事先空着。",
+          detail: "已跳过。这一步没有调用模型，故事和优缺点先空着。",
         })
       } else {
-        const reading = await writeStories(lines, arkKey, say)
+        const reading = await writeStories(modelLines, arkKey, say)
         lines = reading.lines
         analysisCast = reading.cast || analysisCast
         storyError = reading.error || ""
         say({
           id: "story",
-          label: "看人物、场景和故事",
+          label: "写故事和优缺点",
           model: true,
-          ratio: 0.92,
+          ratio: 0.9,
+          detail: "正在归并同一个场景。",
+        })
+        const grouped = await groupShots(reading.shots, analysisCast, arkKey)
+        analysisCast = grouped.cast || analysisCast
+        lines = bindStories(lines, grouped.links)
+        const faces = await mosaicCharacterFaces(jobDir, analysisCast, say)
+        const cleaned = await cleanCastPictures(jobDir, analysisCast, say)
+        say({
+          id: "story",
+          label: "写故事和优缺点",
+          model: true,
+          ratio: 0.99,
           detail: "正在调用模型，汇总优缺点。",
         })
         review = await writeReview(lines, arkKey)
+        if (faces.missed || cleaned.missed) {
+          const parts = []
+          if (faces.missed) parts.push(`${faces.missed} 张人脸没挡住`)
+          if (cleaned.missed) parts.push(`${cleaned.missed} 张去人图没出来`)
+          say({
+            id: "story",
+            label: "写故事和优缺点",
+            model: true,
+            ratio: 1,
+            keep: true,
+            detail: `${parts.join("，")}，这些先用原来的抽帧。`,
+          })
+        }
       }
     }
   }
 
   say({ id: "write", label: "写入分析稿", ratio: null })
+  const savedUrl = String(url || previous.url || "").trim()
   const documents = writeReport({
     jobDir,
     source,
-    url: url || "",
+    url: savedUrl,
     probe,
     boundaries: boundaries.candidates || [],
     frames: frames.frames || [],
@@ -503,10 +630,12 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, arkKey, onSt
     review,
   })
   const record = {
+    ...previous,
     id,
-    name: String(name || "").trim().slice(0, 80),
+    name: String(name || previous.name || "").trim().slice(0, 80),
     source,
-    url: url || "",
+    url: savedUrl,
+    transcript: undefined,
     probe,
     boundaries: boundaries.candidates || [],
     frames: frames.frames || [],

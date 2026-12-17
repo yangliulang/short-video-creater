@@ -3,9 +3,73 @@ body.free-page {
   overflow: hidden;
 }
 
+body.free-page .app-chrome,
 body.free-page .page-head,
 body.free-page .history-bar {
-  background: transparent;
+  align-self: stretch;
+  width: 100%;
+}
+
+body.free-page .page-head,
+body.free-page .history-bar {
+  position: relative;
+  background: rgba(255, 255, 255, 0.01);
+  -webkit-app-region: drag;
+}
+
+body.free-page .title-drag {
+  height: calc(var(--page-head-h, 56px) + 40px);
+  background: rgba(255, 255, 255, 0.01);
+  -webkit-app-region: drag;
+}
+
+body.free-page .page-head-drag,
+body.free-page .history-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgba(255, 255, 255, 0.01);
+  -webkit-app-region: drag;
+}
+
+body.free-page .page-head::before,
+body.free-page .history-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: rgba(255, 255, 255, 0.01);
+  -webkit-app-region: drag;
+}
+
+body.free-page .page-title-row {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: auto;
+  max-width: 100%;
+  -webkit-app-region: drag;
+}
+
+body.free-page .history-bar > :not(.history-drag) {
+  position: relative;
+  z-index: 1;
+}
+
+body.free-page .page-head :is(button, a, input, textarea, select, label, .page-tip),
+body.free-page .history-bar :is(button, a, input, textarea, select, label, .page-tip) {
+  position: relative;
+  z-index: 3;
+  -webkit-app-region: no-drag;
+}
+
+body.free-page .page-tip .page-tip-text:not(.is-floating) {
+  -webkit-app-region: drag;
+}
+
+body.free-page .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
+body.free-page .history-bar :is(button, a, input, textarea, select, label, .page-tip) * {
+  -webkit-app-region: no-drag;
 }
 
 body.free-page .page-title-row h1 {
@@ -298,9 +362,41 @@ button.free-prompt-drop {
 }
 
 .free-prompt-card {
-  width: min(520px, 100%);
+  width: min(560px, 100%);
   max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.free-prompt-dialog-head,
+.free-prompt-card .name-dialog-actions {
+  flex: none;
+  background: var(--panel);
+}
+
+.free-prompt-dialog-head {
+  display: grid;
+  gap: 12px;
+  padding: 22px 22px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.free-prompt-dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 22px 16px;
   overflow: auto;
+}
+
+.free-prompt-card .name-dialog-actions {
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
 }
 
 .free-prompt-size {
@@ -325,12 +421,13 @@ button.free-prompt-drop {
 
 #free-prompt-source {
   width: 100%;
-  min-height: 140px;
-  max-height: 280px;
+  min-height: 120px;
+  max-height: min(220px, 32vh);
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  resize: vertical;
+  resize: none;
+  overflow: auto;
   background: var(--deep);
   color: var(--text);
   line-height: 1.6;
@@ -487,7 +584,10 @@ input.free-chat-name {
   flex-direction: column;
   width: auto;
   margin: 0;
-  overflow: auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
 }
 
 #free-empty {
@@ -495,10 +595,13 @@ input.free-chat-name {
 }
 
 #free-log {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding-bottom: 8px;
+  padding: 16px;
+  overflow: auto;
 }
 
 .free-turn {
@@ -666,8 +769,95 @@ button.free-open:hover:not(:disabled):not(.ghost) {
   user-select: text;
 }
 
-.free-reply.is-arriving {
+.free-chat-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.free-chat-tools time {
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.free-chat-tools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.free-chat-tools button .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.free-chat-tools button:hover:not(:disabled),
+.free-chat-tools button:hover:not(:disabled) .icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.free-chat-tools button[data-icon="trash"]:hover:not(:disabled),
+.free-chat-tools button[data-icon="trash"]:hover:not(:disabled) .icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.free-reply.is-arriving,
+.free-thought.is-arriving {
   animation: free-arrive 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.free-thought {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  max-height: 168px;
+  overflow: auto;
+  border-radius: 16px 16px 16px 4px;
+  background: color-mix(in srgb, var(--gold) 14%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--gold) 48%, var(--line));
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  user-select: text;
+}
+
+.free-thought strong {
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.free-thought p {
+  margin: 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.free-thought.is-live strong::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  vertical-align: 1px;
+  animation: free-flash 1.05s ease-in-out infinite;
 }
 
 .free-chat-bones {
@@ -777,7 +967,40 @@ button.free-open:hover:not(:disabled):not(.ghost) {
   border: 1px solid rgba(243, 236, 223, 0.35);
 }
 
+body.free-page .free-drag-cap {
+  position: fixed;
+  z-index: 18;
+  top: 0;
+  left: var(--side-w);
+  right: 0;
+  height: calc(var(--page-head-h, 56px) + 41px);
+  background: rgba(255, 255, 255, 0.01);
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
+body.free-page .free-drag-holes {
+  position: fixed;
+  z-index: 19;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+body.free-page .free-drag-holes span {
+  position: fixed;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
 html:has(#free-view:not([hidden])) body.free-page .page-head,
+html:has(#free-view:not([hidden])) body.free-page .page-head::before,
+html:has(#free-view:not([hidden])) body.free-page .page-head-drag,
+html:has(#free-view:not([hidden])) body.free-page .history-drag,
+html:has(#free-view:not([hidden])) body.free-page .free-drag-cap,
 html:has(#free-view:not([hidden])) .title-drag,
 html:has(#free-view:not([hidden])) .side-title-drag {
   -webkit-app-region: no-drag;
@@ -1391,6 +1614,8 @@ button.free-shot-remove:hover:not(:disabled):not(.ghost) .icon {
   .free-skeleton::after,
   .free-skeleton-line,
   .free-chat-bones span,
+  .free-thought.is-arriving,
+  .free-thought.is-live strong::after,
   .free-reply.is-arriving,
   .free-back video.is-arriving,
   .free-back img.free-result.is-arriving,

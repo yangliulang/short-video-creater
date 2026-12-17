@@ -2,6 +2,7 @@ const fs = require("fs")
 const path = require("path")
 const { execFileSync } = require("child_process")
 const { readSettings } = require("./settings-store")
+const { arkModel } = require("./ark-models")
 const { resolveJob, fileInside, presentImage } = require("./files")
 const { allowSource } = require("./protocol")
 const { createBlankJob } = require("./script-store")
@@ -12,7 +13,6 @@ const { filmTask } = require("./film-tasks")
 const { generateFilm } = require("./ark-video")
 
 const PROMPT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
-const PROMPT_MODEL = "doubao-seed-2-0-pro-260215"
 const INPUT_YUAN_PER_MILLION = 3.2
 const OUTPUT_YUAN_PER_MILLION = 16
 const PIECES = [5, 15, 20, 25, 30]
@@ -294,7 +294,7 @@ async function askText(key, messages, tokens, images) {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: PROMPT_MODEL,
+        model: arkModel("language", "doubao-seed-2-0-pro-260215"),
         thinking: { type: "disabled" },
         max_tokens: tokens,
         messages,
@@ -349,7 +349,7 @@ async function writeLongStory(id) {
   const built = storyMessages(plan, dir)
   return trackRemote({
     name: "长视频故事",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     note: `大约 ${plan.total} 秒，${built.shots.length} 张图`,
     sent: { prompt: plan.action },
@@ -437,7 +437,7 @@ async function judgeLong(id) {
   ].join("\n")
   return trackRemote({
     name: "长视频衔接",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     note: `看 ${last.seconds} 秒这一段讲到哪，下一段按 ${plan.piece} 秒接`,
     sent: { prompt: user },

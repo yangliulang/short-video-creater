@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>直播录制</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="capture.css" />
+  </head>
+  <body class="capture-page">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="mic"></span>
+        <h1>
+          <span>直播录制</span>
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">点新建一条，把正在播的抖音直播间贴进框里，再点开始录制。不会打开画面，也不会把声音放出来。可以同时录 6 路。点时间可以暂停或完成。切到别的页面时，正在录的会继续。录好的文件在保存地址里的「直播录音」。右边按说话中间的停顿，把有人说话的一整句切出来。没人说话的地方不会留。</span>
+          </button>
+        </h1>
+      </div>
+    </div>
+    <div id="capture-stage">
+    <div id="capture-board" class="page-scroll">
+      <section id="capture-compose">
+        <header class="capture-panel-head">
+          <h2 data-icon="mic">正在录</h2>
+          <div class="capture-actions">
+            <button id="capture-new" data-icon="plus" type="button">新建一条</button>
+            <button id="capture-stop-all" class="ghost" type="button" hidden>全部停止</button>
+          </div>
+        </header>
+        <p id="capture-status" class="capture-note" aria-live="polite"></p>
+        <div id="capture-rows"></div>
+      </section>
+      <section id="capture-library">
+        <header class="capture-panel-head">
+          <h2 id="capture-library-title" data-icon="check">录下来的</h2>
+          <div id="capture-library-bar" hidden>
+            <label class="capture-select-all">
+              <input id="capture-select-all" class="capture-pick" type="checkbox">
+              <span>全选</span>
+            </label>
+            <span id="capture-select-count"></span>
+            <button id="capture-select-delete" class="ghost" type="button" disabled>删掉所选</button>
+            <button id="capture-select-split" class="ghost" type="button" disabled>交给切分</button>
+          </div>
+        </header>
+        <div id="capture-empty" class="list-empty">
+          <span class="list-empty-mark" data-icon="mic"></span>
+          <p>还没有录音。
+贴上直播间链接，点开始录制。</p>
+        </div>
+        <div id="capture-list" hidden></div>
+      </section>
+    </div>
+    <aside id="capture-rail" aria-label="处理录音">
+      <div class="capture-panel-head">
+        <h2 data-icon="scissors">处理</h2>
+      </div>
+      <button id="capture-split" class="capture-tool" type="button" data-icon="scissors">切出说话</button>
+      <p id="capture-split-status" class="capture-rail-status" aria-live="polite"></p>
+      <button id="capture-split-open" class="ghost" type="button" hidden>在访达里面打开</button>
+    </aside>
+    </div>
+    <div id="capture-pause" class="name-dialog" hidden>
+      <div class="name-dialog-card" role="dialog" aria-modal="true" aria-labelledby="capture-pause-title">
+        <strong id="capture-pause-title">这段录制</strong>
+        <p id="capture-pause-copy">可以暂停，也可以完成并留下已经录到的。</p>
+        <div class="capture-confirm-actions">
+          <button id="capture-pause-cancel" class="ghost" type="button">先留着</button>
+          <button id="capture-pause-go" class="ghost" type="button">暂停</button>
+          <button id="capture-pause-done" type="button">完成录制</button>
+        </div>
+      </div>
+    </div>
+    <div id="capture-delete" class="name-dialog" hidden>
+      <div class="name-dialog-card" role="dialog" aria-modal="true" aria-labelledby="capture-delete-title">
+        <strong id="capture-delete-title">删掉这段录音</strong>
+        <p id="capture-delete-copy"></p>
+        <div class="capture-confirm-actions">
+          <button id="capture-delete-cancel" class="ghost" type="button">先留着</button>
+          <button id="capture-delete-go" class="danger" type="button">删掉这段录音</button>
+        </div>
+      </div>
+    </div>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="capture.js"></script>
+  </body>
+</html>

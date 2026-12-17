@@ -1737,7 +1737,7 @@ function openBriefIdea(anchor, segment) {
   wish.className = "idea-wish"
   wish.rows = 4
   wish.maxLength = 800
-  wish.placeholder = "输入 @ 可点名；例如：周末在花店，老板拿起一盆多肉，说它好养、适合放在桌上"
+  wish.placeholder = "输入 @ 可点名；例如：直播间里拿起这款商品，说它好用、适合放在桌上"
   bindMentionField(wish)
   const choice = document.createElement("div")
   choice.className = "cast-confirm-actions"
@@ -1843,7 +1843,7 @@ function openMaterialIdea(anchor, shots) {
   wish.className = "idea-wish"
   wish.rows = 4
   wish.maxLength = 800
-  wish.placeholder = "可不写。输入 @ 点名素材或场景；也可口述：先讲好养、再讲好看"
+  wish.placeholder = "可不写。输入 @ 点名素材或场景；也可口述：先讲好用、再讲好看"
   wish.setAttribute("aria-label", "给 AI 的建议")
   bindMentionField(wish)
   const pickLabel = filmPickLabel("image", "素材与场景")
@@ -2541,36 +2541,33 @@ function openRestore() {
   overlay.className = "restore-panel"
   const card = document.createElement("div")
   card.className = "restore-card"
-  const title = document.createElement("strong")
-  title.textContent = "还原"
-  const lead = document.createElement("p")
-  lead.textContent = "删除人物、场景、素材或口播后，要点保存才会写下来。没保存就离开，下次进来还会回到原来的位置。"
-  card.append(title, lead)
+  const head = document.createElement("div")
+  head.className = "restore-head"
+  head.append(fieldTitle("还原", "删除人物、场景、素材或口播后，要点保存才会写下来。没保存就离开，下次进来还会回到原来的位置。"))
+  card.append(head)
 
   if (draft.hasAnalysis) {
+    const row = document.createElement("div")
+    row.className = "restore-action"
     const analysis = document.createElement("button")
     analysis.type = "button"
     analysis.className = "restore-choice"
     analysis.textContent = "从分析界面还原"
-    const note = document.createElement("span")
-    note.textContent = "分析还在的话，用当时的人物、场景、素材和口播整份换回来。"
-    analysis.append(note)
     analysis.addEventListener("click", () => {
       askBefore(analysis, "用分析时的内容整份换回来？现在没保存的改动会丢掉。", "还原", () => applyRestore("analysis"))
     })
-    card.append(analysis)
+    const tip = fieldTitle("", "分析还在的话，用当时的人物、场景、素材和口播整份换回来。")
+    row.append(analysis, tip.querySelector(".page-tip"))
+    card.append(row)
   } else {
     const empty = document.createElement("p")
     empty.textContent = draft.blank ? "这次是从零搭建的，没有分析可以还原。" : "这次没有可还原的分析。"
     card.append(empty)
   }
 
-  const heading = document.createElement("span")
-  heading.className = "field-title"
-  heading.textContent = "保存记录"
-  card.append(heading)
+  card.append(fieldTitle("保存记录", "点保存之后，这里会按时间留下每一次改动。"))
   if (!saves.length) {
-    card.append(listEmpty("save", "还没有保存记录。点保存之后，这里会按时间留下每一次改动。"))
+    card.append(listEmpty("save", "还没有保存记录。"))
   } else {
     const list = document.createElement("div")
     list.className = "restore-list"
@@ -3309,7 +3306,7 @@ let filmMeterPhase = ""
 function startFilmMeter(length, quality) {
   filmMeterExpect = filmExpectSeconds(length, quality)
   filmMeterPhase = "queued"
-  WaitFrame.start(wholeFilmGo, { floor: 0.06, cap: 0.18, expect: 240, linear: true })
+  WaitFrame.start(wholeFilmGo, { floor: 0.06, cap: 0.18, expect: 240, linear: true, digits: false })
 }
 
 function filmMeterRunning() {

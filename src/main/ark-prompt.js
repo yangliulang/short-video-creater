@@ -1,4 +1,5 @@
 const { readSettings } = require("./settings-store")
+const { arkModel } = require("./ark-models")
 const { resolveJob, fileInside, frameUrl } = require("./files")
 const { allowSource } = require("./protocol")
 const { dataUrlFromFile } = require("./ark-images")
@@ -6,7 +7,6 @@ const { trackRemote } = require("./remote-log")
 const { textCharge } = require("./bill")
 
 const PROMPT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
-const PROMPT_MODEL = "doubao-seed-2-0-pro-260215"
 const INPUT_YUAN_PER_MILLION = 3.2
 const OUTPUT_YUAN_PER_MILLION = 16
 
@@ -81,7 +81,7 @@ function instruction(kind, seconds, others, must) {
     "开头里关于台词、花括号、不要写字幕、不要用【】、画面里不要出现字，这些保持原样。只把整段时长改成下面要求的秒数。",
     "删掉「不要用音乐或环境声盖住」。人声要清楚，同时按当前情节配上相应的背景音乐，烘托说话的氛围。音乐跟着这一段的场面走，不要盖过人声，也不要再写禁止音乐或环境声。",
     "台词要能念出来。",
-    "第一段台词如果是「来，大伙往这看」，或是「今天给你们带的这盆是」再加产品名，改成上一款、切换到这一款的说法，嘴里带上产品名。不要留「今天」。可以说「大伙往这看」。后面的段不要再重新请一次产品。",
+    "第一段台词如果是「来，大伙往这看」，或是「今天给你们带的这款是」再加产品名，改成上一款、切换到这一款的说法，嘴里带上产品名。不要留「今天」。可以说「大伙往这看」。后面的段不要再重新请一次产品。",
     `这一次整段要在 ${budget.seconds} 秒里念完。`,
     `把所有花括号里要念的字连起来数，标点、空格不算。总字数要落在 ${budget.low} 到 ${budget.high} 之间。按每秒大约 4 个字的口播语速，念完大约 ${budget.seconds} 秒，上下不要差过 ${budget.slack} 秒。`,
     "字少了会提前念完，字多了会念超时。各段可以有长有短，加起来必须落在这个范围。",
@@ -157,7 +157,7 @@ async function optimizePrompt(text, kindInput) {
   const kindNote = kind ? `${kind.label}：${kind.brief} · ${seconds} 秒` : `${seconds} 秒`
   return trackRemote({
     name: "优化提示词",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     sent: { prompt: source, kind: must ? `${kindNote} · 强制：${must}` : kindNote },
   }, async (patch) => {
@@ -170,7 +170,7 @@ async function optimizePrompt(text, kindInput) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: PROMPT_MODEL,
+        model: arkModel("language", "doubao-seed-2-0-pro-260215"),
         thinking: { type: "disabled" },
         max_tokens: 4000,
         messages: [
@@ -217,7 +217,7 @@ function ideaInstruction(input) {
     "JSON 形状：{\"segments\":[{\"script\":\"\",\"story\":\"\"}]}",
     "segments 的数量必须和给出的段落数量完全一样。",
     "script 是这一段要念出来的一句口语。像人对着镜头说，不要书面腔，不要花括号，不要字幕，不要写 @，也不要写素材名标记。",
-    "第一段台词要把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。说法换一换，不要每条片子都用同一句。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这盆是」再加产品名。后面的段接着讲，不要再用来请上来。",
+    "第一段台词要把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。说法换一换，不要每条片子都用同一句。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这款是」再加产品名。后面的段接着讲，不要再用来请上来。",
     "story 是这一段的画面和故事：谁在哪、在做什么、这段在片子里干什么。不要写画面上的字。",
     "@ 名称只能写在 story 里。script 是给人念的，里面不能出现 @。",
   ]
@@ -452,7 +452,7 @@ async function writeIdea(id, input) {
   const ideaText = content[0].text
   return trackRemote({
     name: "AI 创意",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     note: `${mode ? `${mode.label}，` : ""}${ideaSeconds(input) ? `${ideaSeconds(input)} 秒，` : ""}${expected} 段口播，${shots.length} 张图`,
     sent: {
@@ -484,7 +484,7 @@ async function writeIdea(id, input) {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: PROMPT_MODEL,
+            model: arkModel("language", "doubao-seed-2-0-pro-260215"),
             thinking: { type: "disabled" },
             max_tokens: tokenCap,
             messages,

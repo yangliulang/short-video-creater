@@ -1,13 +1,14 @@
+const { spawn } = require("child_process")
 const fs = require("fs")
 const path = require("path")
 const { readSettings } = require("./settings-store")
+const { arkModel } = require("./ark-models")
 const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
 const { allowSource } = require("./protocol")
 const { trackRemote } = require("./remote-log")
 const { imageCharge } = require("./bill")
 
 const SEEDREAM_URL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
-const SEEDREAM_MODEL = "doubao-seedream-5-5-261028"
 const CAST_PIXELS = {
   "1K": { "9:16": "864x1536", "16:9": "1536x864", "1:1": "1152x1152" },
   "1.5K": { "9:16": "1152x2048", "16:9": "2048x1152", "1:1": "1536x1536" },
@@ -101,7 +102,7 @@ function arkFailure(status, body) {
   if (status === 401 || status === 403) return "这把 Key 没有通过。到设置里核对一下。"
   if (status === 429) return "生成太频繁了。过一会儿再试。"
   if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
-    return "生图模型还没开通。到方舟控制台打开 Seedream 5.5，再来生成。"
+    return "这个生图模型还没开通。到方舟控制台开通后再生成。"
   }
   if (/size|resolution|pixel|dimension|aspect|width|height/i.test(`${code} ${message}`)) {
     return "这张图的尺寸模型不认。可以再试一次。"
@@ -119,7 +120,7 @@ async function generateOneImage(dir, key, input, index) {
   const image = input && input.image ? referenceImage(dir, input.image) : ""
   const prompt = castPrompt(kind, input && input.name, input && input.note, gender, Boolean(image), ratio, tier)
   const request = {
-    model: SEEDREAM_MODEL,
+    model: arkModel("image"),
     prompt,
     size,
     output_format: "png",
@@ -131,7 +132,7 @@ async function generateOneImage(dir, key, input, index) {
   const reference = input && input.image ? presentImage(dir, input.image) : null
   return trackRemote({
     name: kindName,
-    model: SEEDREAM_MODEL,
+    model: arkModel("image"),
     url: SEEDREAM_URL,
     note: image ? `带了一张参考图 · ${tier} · ${size}` : `${tier} · ${size}`,
     sent: {
@@ -257,7 +258,7 @@ async function generateStill({ prompt, referenceFile, referenceFiles, dest, size
   if (!text) throw new Error(emptyError || "先写上这个角色的样子。")
   const refs = stillReferenceFiles({ referenceFile, referenceFiles })
   const request = {
-    model: SEEDREAM_MODEL,
+    model: arkModel("image"),
     prompt: text,
     size: size || "1440x1440",
     output_format: "png",
@@ -269,7 +270,7 @@ async function generateStill({ prompt, referenceFile, referenceFiles, dest, size
   refs.forEach((file) => allowSource(file))
   return trackRemote({
     name: name || "生成角色照片",
-    model: SEEDREAM_MODEL,
+    model: arkModel("image"),
     url: SEEDREAM_URL,
     note: refs.length > 1 ? `按 ${refs.length} 张参考图来画` : (refs.length ? "按已有的照片来画" : "没有参考图"),
     sent: {
@@ -324,9 +325,186 @@ async function generateStill({ prompt, referenceFile, referenceFiles, dest, size
   })
 }
 
+function readPixels(file) {
+  try {
+    const buf = fs.readFileSync(file)
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf.length >= 24) {
+      return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
+    }
+    let index = 2
+    while (index < buf.length - 8) {
+      if (buf[index] !== 0xff) break
+      const marker = buf[index + 1]
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        return { height: buf.readUInt16BE(index + 5), width: buf.readUInt16BE(index + 7) }
+      }
+      index += 2 + buf.readUInt16BE(index + 2)
+    }
+  } catch { /* 尺寸读不到时按竖版出图 */ }
+  return null
+}
+
+function frameOutputSize(file) {
+  const box = readPixels(file)
+  if (!box || !box.width || !box.height) return CAST_PIXELS["1K"]["9:16"]
+  const ratio = box.width / box.height
+  if (ratio > 1.15) return CAST_PIXELS["1K"]["16:9"]
+  if (ratio < 0.87) return CAST_PIXELS["1K"]["9:16"]
+  return CAST_PIXELS["1K"]["1:1"]
+}
+
+function cleanPicturePrompt(kind, item) {
+  const name = String(item && item.name || "").trim()
+  const note = String(item && item.note || "").trim()
+  const look = note ? (note.endsWith("。") ? note : `${note}。`) : ""
+  if (kind === "place") {
+    return [
+      "按参考图改一张场景图。把画面里所有人物去掉，包括人脸、身体和手。",
+      "保留原来的地点、陈设和光线，不要换成别的地方，不要新加人物。",
+      name ? `场景：${name}。` : "",
+      look,
+      "不要文字，不要水印。",
+    ].filter(Boolean).join("")
+  }
+  return [
+    "按参考图改一张素材图。只留下这件物件，把人物、手和其他无关东西去掉。",
+    "背景干净，物件要能认出是同一件，不要换成别的东西。",
+    name ? `物件：${name}。` : "",
+    look,
+    "不要文字，不要水印。",
+  ].filter(Boolean).join("")
+}
+
+function ffmpegBin() {
+  return [
+    "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
+    "/opt/homebrew/bin/ffmpeg",
+    "/usr/local/bin/ffmpeg",
+  ].find((file) => fs.existsSync(file)) || ""
+}
+
+function runFfmpeg(args) {
+  const bin = ffmpegBin()
+  if (!bin) return Promise.reject(new Error("no-ffmpeg"))
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] })
+    let err = ""
+    child.stderr.on("data", (chunk) => { err += chunk })
+    child.on("error", reject)
+    child.on("close", (code) => {
+      if (code === 0) resolve()
+      else reject(new Error(String(err || "").slice(-180) || "马赛克没有打上。"))
+    })
+  })
+}
+
+async function mosaicFile(src, dest, box) {
+  const pixels = readPixels(src)
+  if (!pixels || !box) throw new Error("没有脸的位置")
+  const padX = box[2] * 0.35
+  const padY = box[3] * 0.4
+  let x = Math.round((box[0] - padX) * pixels.width)
+  let y = Math.round((box[1] - padY) * pixels.height)
+  let w = Math.round((box[2] + padX * 2) * pixels.width)
+  let h = Math.round((box[3] + padY * 2) * pixels.height)
+  x = Math.max(0, Math.min(pixels.width - 8, x))
+  y = Math.max(0, Math.min(pixels.height - 8, y))
+  w = Math.max(8, Math.min(pixels.width - x, w))
+  h = Math.max(8, Math.min(pixels.height - y, h))
+  const smallW = Math.max(2, Math.round(w / 22))
+  const smallH = Math.max(2, Math.round(h / 22))
+  const filter = `[0:v]split[base][tmp];[tmp]crop=${w}:${h}:${x}:${y},scale=${smallW}:${smallH},scale=${w}:${h}:flags=neighbor[pix];[base][pix]overlay=${x}:${y}`
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  await runFfmpeg(["-y", "-i", src, "-filter_complex", filter, "-frames:v", "1", "-q:v", "3", dest])
+  if (!fs.existsSync(dest) || !fs.statSync(dest).size) throw new Error("马赛克没有打上。")
+}
+
+async function mosaicCharacterFaces(dir, cast, onStatus) {
+  const say = onStatus || (() => {})
+  const people = ((cast && cast.characters) || []).filter((item) => item && item.frame && fs.existsSync(item.frame))
+  let missed = 0
+  for (const [index, person] of people.entries()) {
+    say({
+      id: "story",
+      label: "写故事和优缺点",
+      model: true,
+      ratio: 0.88,
+      current: index + 1,
+      total: people.length,
+      detail: `正在把人脸打上马赛克。${index + 1}/${people.length}`,
+    })
+    const dest = path.join(dir, "refs", `person-${Date.now().toString(36)}-${index}.jpg`)
+    try {
+      await mosaicFile(person.frame, dest, person.box)
+      person.frame = dest
+    } catch {
+      const drawn = dest.replace(/\.jpg$/, ".png")
+      try {
+        await generateStill({
+          prompt: "按参考图保留这个人的身体、衣服和姿势。不要画出五官，整张脸用粗马赛克挡住，不要出现能认出的人脸。不要文字，不要水印。",
+          referenceFile: person.frame,
+          dest: drawn,
+          size: frameOutputSize(person.frame),
+          name: "人物马赛克",
+          kind: "人物",
+          detail: "人脸已挡住",
+          emptyError: "没有要处理的人物。",
+        })
+        person.frame = drawn
+      } catch {
+        missed += 1
+      }
+    }
+  }
+  return { missed }
+}
+
+async function cleanCastPictures(dir, cast, onStatus) {
+  const say = onStatus || (() => {})
+  const jobs = []
+  for (const item of (cast && cast.scenes) || []) {
+    if (item && item.frame && fs.existsSync(item.frame)) jobs.push({ kind: "place", item })
+  }
+  for (const item of (cast && cast.products) || []) {
+    if (item && item.frame && fs.existsSync(item.frame)) jobs.push({ kind: "product", item })
+  }
+  let missed = 0
+  for (const [index, job] of jobs.entries()) {
+    const label = job.kind === "place" ? "场景" : "素材"
+    say({
+      id: "story",
+      label: "写故事和优缺点",
+      model: true,
+      ratio: 0.92 + (0.06 * index / Math.max(jobs.length, 1)),
+      current: index + 1,
+      total: jobs.length,
+      detail: `正在去掉人物，生成${label}图。${index + 1}/${jobs.length}`,
+    })
+    const dest = path.join(dir, "refs", `${job.kind}-${Date.now().toString(36)}-${index}.png`)
+    try {
+      await generateStill({
+        prompt: cleanPicturePrompt(job.kind, job.item),
+        referenceFile: job.item.frame,
+        dest,
+        size: frameOutputSize(job.item.frame),
+        name: job.kind === "place" ? "生成场景" : "生成素材",
+        kind: job.kind === "place" ? "场景" : "产品素材",
+        detail: "去掉人物的图已保存",
+        emptyError: "没有要生成的画面。",
+      })
+      job.item.frame = dest
+    } catch {
+      missed += 1
+    }
+  }
+  return { made: jobs.length - missed, missed }
+}
+
 module.exports = {
   generateCharacterImage,
   generateStill,
+  cleanCastPictures,
+  mosaicCharacterFaces,
   dataUrlFromFile,
   castTier,
   castPixels,

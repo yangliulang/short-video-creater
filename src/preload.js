@@ -1,11 +1,13 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron")
 
 contextBridge.exposeInMainWorld("pianxi", {
-  touchLogin: () => ipcRenderer.invoke("auth:touch"),
+  touchStatus: () => ipcRenderer.invoke("auth:touch-status"),
+  touchLogin: (reason) => ipcRenderer.invoke("auth:touch", typeof reason === "string" ? reason : ""),
   setAppTheme: (theme) => ipcRenderer.invoke("theme:set", theme),
   setStudioSizeLocked: (locked) => ipcRenderer.invoke("window:studio-size", !!locked),
   getSettings: () => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings) => ipcRenderer.invoke("settings:set", settings),
+  listArkModels: () => ipcRenderer.invoke("settings:ark-models"),
   pickLibraryPath: () => ipcRenderer.invoke("settings:pick-library"),
   listCast: () => ipcRenderer.invoke("cast:list"),
   saveCastRole: (role) => ipcRenderer.invoke("cast:save-role", role),
@@ -15,6 +17,7 @@ contextBridge.exposeInMainWorld("pianxi", {
   addCastPreviews: (roleId, paths) => ipcRenderer.invoke("cast:add-previews", roleId, paths),
   pickVideo: () => ipcRenderer.invoke("dialog:video"),
   analyze: (input) => ipcRenderer.invoke("analyze", input),
+  openFile: (file) => ipcRenderer.invoke("file:open", String(file || "")),
   confirmAnalysis: (requestId, ok) => ipcRenderer.send("analyze:confirm", requestId, !!ok),
   onProgress: (listener) => {
     const wrapped = (_event, text) => listener(text)
@@ -31,6 +34,7 @@ contextBridge.exposeInMainWorld("pianxi", {
   openFreeChat: (id) => ipcRenderer.invoke("free:open", String(id || "")),
   renameFreeChat: (id, title) => ipcRenderer.invoke("free:rename", String(id || ""), String(title || "")),
   dropFreeChat: (id) => ipcRenderer.invoke("free:drop", String(id || "")),
+  dropFreeTurn: (id) => ipcRenderer.invoke("free:drop-turn", String(id || "")),
   pickFreeImages: (options) => ipcRenderer.invoke("free:pick-images", options && typeof options === "object" ? options : {}),
   importFreeImages: (paths) => ipcRenderer.invoke("free:import-images", Array.isArray(paths) ? paths : []),
   generateFree: (input) => ipcRenderer.invoke("free:generate", input || {}),
@@ -42,6 +46,8 @@ contextBridge.exposeInMainWorld("pianxi", {
   writeLiveBrief: (input) => ipcRenderer.invoke("live:write-brief", input || {}),
   estimateLiveScript: (input) => ipcRenderer.invoke("live:estimate-script", input || {}),
   writeLiveScript: (input) => ipcRenderer.invoke("live:write-script", input || {}),
+  estimateLivePitch: (input) => ipcRenderer.invoke("live:estimate-pitch", input || {}),
+  writeLivePitch: (input) => ipcRenderer.invoke("live:write-pitch", input || {}),
   estimateLiveContinue: (input) => ipcRenderer.invoke("live:estimate-continue", input || {}),
   writeLiveContinue: (input) => ipcRenderer.invoke("live:write-continue", input || {}),
   estimateLiveReply: (input) => ipcRenderer.invoke("live:estimate-reply", input || {}),
@@ -55,6 +61,13 @@ contextBridge.exposeInMainWorld("pianxi", {
   speakLiveReply: (text) => ipcRenderer.invoke("live:speak-reply", String(text || "")),
   estimateLiveBanner: () => ipcRenderer.invoke("live:estimate-banner"),
   designLiveBanner: (input) => ipcRenderer.invoke("live:design-banner", input || {}),
+  estimateLiveShowcase: (input) => ipcRenderer.invoke("live:estimate-showcase", input || {}),
+  writeLiveShowcase: (input) => ipcRenderer.invoke("live:showcase", input || {}),
+  onLiveShowcase: (listener) => {
+    const wrapped = (_event, part) => listener(part)
+    ipcRenderer.on("live:showcase-part", wrapped)
+    return () => ipcRenderer.removeListener("live:showcase-part", wrapped)
+  },
   savedLiveSpeech: (productId) => ipcRenderer.invoke("live:saved-speech", productId || ""),
   dropPlayedSpeech: (keep) => ipcRenderer.invoke("live:drop-played-speech", Array.isArray(keep) ? keep : []),
   readLiveScript: (input) => ipcRenderer.invoke("live:read-script", input || {}),
@@ -89,6 +102,27 @@ contextBridge.exposeInMainWorld("pianxi", {
   liveShelf: (input) => ipcRenderer.invoke("live:shelf", input || {}),
   browserPackStatus: (id) => ipcRenderer.invoke("browser-pack:status", String(id || "")),
   browserPackInstall: (id) => ipcRenderer.invoke("browser-pack:install", String(id || "")),
+  shopState: () => ipcRenderer.invoke("shop:state"),
+  saveShopUrl: (url) => ipcRenderer.invoke("shop:url", String(url || "")),
+  pickShopFolder: () => ipcRenderer.invoke("shop:pick"),
+  fillShop: (url, again, mode) => ipcRenderer.invoke("shop:fill", String(url || ""), !!again, String(mode || "")),
+  captureState: () => ipcRenderer.invoke("capture:state"),
+  startCapture: (url) => ipcRenderer.invoke("capture:start", String(url || "")),
+  bindCapture: (id, contentsId) => ipcRenderer.invoke("capture:bind", String(id || ""), Number(contentsId) || 0),
+  pauseCapture: (id) => ipcRenderer.invoke("capture:pause", String(id || "")),
+  resumeCapture: (id) => ipcRenderer.invoke("capture:resume", String(id || "")),
+  stopCapture: (id) => ipcRenderer.invoke("capture:stop", String(id || "")),
+  removeCapture: (id) => ipcRenderer.invoke("capture:remove", String(id || "")),
+  revealCapture: (id) => ipcRenderer.invoke("capture:reveal", String(id || "")),
+  splitCaptures: () => ipcRenderer.invoke("capture:split"),
+  splitPicked: (ids) => ipcRenderer.invoke("capture:split-picked", Array.isArray(ids) ? ids : []),
+  openSplitFolder: () => ipcRenderer.invoke("capture:split-open"),
+  onSplitProgress: (fn) => {
+    if (typeof fn !== "function") return () => {}
+    const wrap = (_event, payload) => fn(payload || {})
+    ipcRenderer.on("capture:split-progress", wrap)
+    return () => ipcRenderer.removeListener("capture:split-progress", wrap)
+  },
   reorderLive: (ids) => ipcRenderer.invoke("live:reorder", Array.isArray(ids) ? ids : []),
   removeLive: (id) => ipcRenderer.invoke("live:remove", String(id || "")),
   pickLiveVideo: (id) => ipcRenderer.invoke("live:pick-video", String(id || "")),
@@ -153,7 +187,10 @@ contextBridge.exposeInMainWorld("pianxi", {
   unlinkTaskPair: (input) => ipcRenderer.invoke("task-links:unlink", input || {}),
   mergeTaskPair: (input) => ipcRenderer.invoke("task-links:merge", input || {}),
   listRemoteLogs: () => ipcRenderer.invoke("log:list"),
+  dropRemoteLogs: (ids) => ipcRenderer.invoke("log:drop", Array.isArray(ids) ? ids : []),
   listBills: () => ipcRenderer.invoke("bill:list"),
+  dropBills: (ids) => ipcRenderer.invoke("bill:drop", Array.isArray(ids) ? ids : []),
+  clearBills: () => ipcRenderer.invoke("bill:clear"),
   openBillRecharge: () => ipcRenderer.invoke("bill:recharge"),
   clearRemoteLogs: () => ipcRenderer.invoke("log:clear"),
   listWatchAccounts: () => ipcRenderer.invoke("watch:list"),

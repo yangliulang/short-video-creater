@@ -4,6 +4,7 @@ const { execFile } = require("child_process")
 const { app, BrowserWindow, ipcMain, dialog, shell, systemPreferences } = require("electron")
 const { analyze } = require("../analysis/hypit")
 const { readSettings, writeSettings, presentSettings } = require("./settings-store")
+const { listArkModels } = require("./ark-models")
 const { jobsRoot, resolveJob, presentImage, frameUrl, fileInside } = require("./files")
 const { allowSource, readAllowedImage } = require("./protocol")
 const { presentRecord, latestRecord, listJobs, recordFromDir, renameJob, deleteJob } = require("./job-store")
@@ -11,7 +12,7 @@ const { loadScript, createBlankJob, saveScript, restoreScript } = require("./scr
 const { generateCharacterImage } = require("./ark-images")
 const { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles } = require("./ark-video")
 const { createLongJob, loadLong, saveLong, addLongImages, dropLongImage, estimateLongStory, writeLongStory, estimateLongJudge, judgeLong, generateLongPiece } = require("./long-flow")
-const { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, addFreeImages, generateFree, openFreeImageInScript } = require("./free-video")
+const { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, dropFreeTurn, addFreeImages, generateFree, openFreeImageInScript } = require("./free-video")
 const { subtitleCatalog } = require("./burn-subs")
 const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
 const { listTaskLinks, linkTaskPair, unlinkTaskPair } = require("./task-links")
@@ -19,17 +20,19 @@ const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
 const { readPromptVersions, rememberPromptVersion, usePromptVersion, keepPromptVersion, forgetPromptVersion } = require("./prompt-versions")
 const { presentCast, saveRole, deleteRole, removePreview, addPreviews } = require("./cast-store")
-const { listRemoteLogs, clearRemoteLogs } = require("./remote-log")
-const { listBills } = require("./bill")
+const { listRemoteLogs, dropRemoteLogs, clearRemoteLogs } = require("./remote-log")
+const { listBills, dropBills, clearBills } = require("./bill")
 const { listWatchAccounts, addWatchAccount, noteWatchAccount, removeWatchAccount } = require("./watch-store")
 const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips")
 const { applyWindowTheme } = require("./window-theme")
 const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
-const { liveBoard, liveOpen, liveCreate, liveImportShelf, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner } = require("./live-stage")
+const { liveBoard, liveOpen, liveCreate, liveImportShelf, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLivePitch, writeLivePitch, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner, estimateLiveShowcase, writeLiveShowcase } = require("./live-stage")
 const { readLiveScript, readLiveMore, speakAside, stopAside, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking, readVoiceBank, saveVoiceBank, stopVoiceBank, voiceBankDir, listAudioFolder, rememberAudioFolder, audioFolderPath } = require("./live-speech")
 const { presentGlobalBanner, keepGlobalBanner } = require("./live-global-banner")
 const { startShelfBridge, askShelf } = require("./live-shelf")
+const { startShopBridge, presentShop, saveShopUrl, saveShopFolder, fillShop } = require("./shop-bridge")
+const { startLiveCapture, presentCapture, startCapture, bindCapture, pauseCapture, resumeCapture, stopCapture, removeCapture, revealCapture, splitCaptures, splitCaptureIds, openSplitFolder } = require("./live-capture")
 const { packStatus, revealPack } = require("./browser-pack")
 
 function quitWebcastMate() {
@@ -116,20 +119,26 @@ function touchFailure(error) {
   return "failed"
 }
 
+function touchReady() {
+  return process.platform === "darwin" && typeof systemPreferences.promptTouchID === "function"
+}
+
 function registerIpc() {
   startShelfBridge()
-  ipcMain.handle("auth:touch", async (event) => {
-    if (process.platform !== "darwin" || typeof systemPreferences.canPromptTouchID !== "function" || !systemPreferences.canPromptTouchID()) {
-      return { ok: false, reason: "unavailable" }
-    }
+  startShopBridge()
+  startLiveCapture()
+  ipcMain.handle("auth:touch-status", () => ({ darwin: touchReady() }))
+  ipcMain.handle("auth:touch", async (event, reason) => {
+    if (!touchReady()) return { ok: false, reason: "unavailable" }
     const win = BrowserWindow.fromWebContents(event.sender)
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore()
       win.show()
       win.focus()
     }
+    const text = String(reason || "").trim().slice(0, 80) || "用指纹登录 X-Agent"
     try {
-      await systemPreferences.promptTouchID("用指纹登录 X-Agent")
+      await systemPreferences.promptTouchID(text)
       return { ok: true }
     } catch (error) {
       return { ok: false, reason: touchFailure(error) }
@@ -142,6 +151,7 @@ function registerIpc() {
   })
   ipcMain.handle("settings:get", () => presentSettings())
   ipcMain.handle("settings:set", (_event, next) => writeSettings(next || {}))
+  ipcMain.handle("settings:ark-models", () => listArkModels())
   ipcMain.handle("settings:pick-library", async (event) => {
     const parent = BrowserWindow.fromWebContents(event.sender)
     const current = presentSettings()
@@ -235,6 +245,7 @@ function registerIpc() {
   ipcMain.handle("free:open", (_event, id) => openFreeChat(id))
   ipcMain.handle("free:rename", (_event, id, title) => renameFreeChat(id, title))
   ipcMain.handle("free:drop", (_event, id) => dropFreeChat(id))
+  ipcMain.handle("free:drop-turn", (_event, id) => dropFreeTurn(id))
   ipcMain.handle("free:pick-images", async (event, options) => {
     const single = Boolean(options && options.single)
     const parent = BrowserWindow.fromWebContents(event.sender)
@@ -264,7 +275,15 @@ function registerIpc() {
   ipcMain.handle("live:open", (_event, id) => liveOpen(id))
   ipcMain.handle("live:create", (_event, input) => liveCreate(input || {}))
   ipcMain.handle("live:import-shelf", async () => {
-    const result = await askShelf({ action: "import" })
+    const known = []
+    const seen = new Set()
+    for (const product of liveBoard().products || []) {
+      const id = String(product.consoleName || "").replace(/\D/g, "")
+      if (id.length < 8 || seen.has(id)) continue
+      seen.add(id)
+      known.push(id)
+    }
+    const result = await askShelf({ action: "import", known })
     if (!result || result.ok === false) {
       if (result && result.reason === "no-tab") throw new Error("先在 Chrome 里打开直播中控台。")
       if (result && result.reason === "missing") throw new Error("中控台里还没有待直播的商品。")
@@ -279,6 +298,9 @@ function registerIpc() {
   ipcMain.handle("live:write-brief", (_event, input) => writeLiveBrief(input || {}))
   ipcMain.handle("live:estimate-script", (_event, input) => estimateLiveScript(input || {}))
   ipcMain.handle("live:write-script", (_event, input) => writeLiveScript(input || {}))
+  // 按商品名称写几句口播，和左边正在讲解的稿分开。
+  ipcMain.handle("live:estimate-pitch", (_event, input) => estimateLivePitch(input || {}))
+  ipcMain.handle("live:write-pitch", (_event, input) => writeLivePitch(input || {}))
   ipcMain.handle("live:estimate-continue", (_event, input) => estimateLiveContinue(input || {}))
   ipcMain.handle("live:write-continue", (_event, input) => writeLiveContinue(input || {}))
   ipcMain.handle("live:estimate-reply", (_event, input) => estimateLiveReply(input || {}))
@@ -292,6 +314,10 @@ function registerIpc() {
   ipcMain.handle("live:speak-reply", (_event, text) => speakReply(text))
   ipcMain.handle("live:estimate-banner", () => estimateLiveBanner())
   ipcMain.handle("live:design-banner", (_event, input) => designLiveBanner(input || {}))
+  ipcMain.handle("live:estimate-showcase", (_event, input) => estimateLiveShowcase(input || {}))
+  ipcMain.handle("live:showcase", (event, input) => writeLiveShowcase(input || {}, (part) => {
+    if (!event.sender.isDestroyed()) event.sender.send("live:showcase-part", part)
+  }))
   ipcMain.handle("live:saved-speech", (_event, productId) => savedSpeech(productId))
   ipcMain.handle("live:drop-played-speech", (_event, keep) => dropPlayedSpeech(keep))
   ipcMain.handle("live:read-script", (event, input) => readLiveScript(input || {}, (part) => {
@@ -379,6 +405,29 @@ function registerIpc() {
   ipcMain.handle("live:shelf", (_event, input) => askShelf(input || {}))
   ipcMain.handle("browser-pack:status", (_event, id) => packStatus(id))
   ipcMain.handle("browser-pack:install", (_event, id) => revealPack(id))
+  ipcMain.handle("shop:state", () => presentShop())
+  ipcMain.handle("shop:url", (_event, url) => saveShopUrl(url))
+  ipcMain.handle("shop:pick", async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender)
+    const picked = await dialog.showOpenDialog(parent, {
+      title: "选择产品文件夹",
+      properties: ["openDirectory"],
+    })
+    if (picked.canceled || !picked.filePaths[0]) return presentShop()
+    return saveShopFolder(picked.filePaths[0])
+  })
+  ipcMain.handle("shop:fill", (_event, url, _again, mode) => fillShop(url, mode))
+  ipcMain.handle("capture:state", () => presentCapture())
+  ipcMain.handle("capture:start", (_event, url) => startCapture(url))
+  ipcMain.handle("capture:bind", (_event, id, contentsId) => bindCapture(contentsId, id))
+  ipcMain.handle("capture:pause", (_event, id) => pauseCapture(id))
+  ipcMain.handle("capture:resume", (_event, id) => resumeCapture(id))
+  ipcMain.handle("capture:stop", (_event, id) => stopCapture(id))
+  ipcMain.handle("capture:remove", (_event, id) => removeCapture(id))
+  ipcMain.handle("capture:reveal", (_event, id) => revealCapture(id))
+  ipcMain.handle("capture:split", (event) => splitCaptures(event.sender))
+  ipcMain.handle("capture:split-picked", (event, ids) => splitCaptureIds(event.sender, ids))
+  ipcMain.handle("capture:split-open", () => openSplitFolder())
   ipcMain.handle("live:reorder", (_event, ids) => liveReorder(Array.isArray(ids) ? ids : []))
   ipcMain.handle("live:remove", (_event, id) => liveRemove(id))
   ipcMain.handle("live:drop-banner", (_event, id, file) => liveDropBanner(id, file))
@@ -459,7 +508,10 @@ function registerIpc() {
     return result
   })
   ipcMain.handle("log:list", () => listRemoteLogs())
+  ipcMain.handle("log:drop", (_event, ids) => dropRemoteLogs(ids))
   ipcMain.handle("bill:list", () => listBills())
+  ipcMain.handle("bill:drop", (_event, ids) => dropBills(ids))
+  ipcMain.handle("bill:clear", () => clearBills())
   ipcMain.handle("bill:recharge", async () => {
     await shell.openExternal("https://console.volcengine.com/finance/fund/recharge")
     return true
@@ -489,7 +541,7 @@ function registerIpc() {
     const parent = BrowserWindow.fromWebContents(event.sender)
     const pot = String(kind || "") === "pot"
     const picked = await dialog.showOpenDialog(parent, {
-      title: pot ? "选择花盆或规格图" : "选择产品锁定图",
+      title: pot ? "选择包装或规格图" : "选择产品锁定图",
       properties: ["openFile", "multiSelections"],
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
     })
@@ -676,6 +728,7 @@ function registerIpc() {
         url: (input && input.url || "").trim(),
         filePath: input && input.filePath,
         name: input && input.name,
+        jobId: resolveJob(input && input.jobId) ? path.basename(String(input.jobId)) : "",
         arkKey: settings.arkKey,
         onStatus: (text) => event.sender.send("progress", text),
         confirmSpend: (estimate) => new Promise((resolve) => {
@@ -683,7 +736,7 @@ function registerIpc() {
           pending = { requestId, resolve }
           event.sender.send("progress", {
             id: "story",
-            label: "看人物、场景和故事",
+            label: "写故事和优缺点",
             model: true,
             ratio: 0,
             pause: true,

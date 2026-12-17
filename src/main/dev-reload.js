@@ -97,8 +97,16 @@ function watchDevReload() {
   } catch { /* 预加载脚本监听不到 */ }
 
   setTimeout(() => {
-    for (const file of [...filesIn(renderer), ...filesIn(mainDir), preload]) adopt(file)
+    let relaunch = false
+    let reload = false
+    for (const file of [...filesIn(renderer), ...filesIn(mainDir), preload]) {
+      if (!changed(file)) continue
+      if (file.startsWith(mainDir + path.sep)) relaunch = true
+      else reload = true
+    }
     armed = true
+    if (relaunch) schedule("relaunch")
+    else if (reload) schedule("reload")
   }, 1500)
 }
 

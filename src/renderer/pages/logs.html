@@ -13,8 +13,18 @@
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="log"></span>
         <h1>日志</h1>
-        <button id="log-clear" class="ghost" type="button" hidden>清空</button>
       </div>
+    </div>
+    <div id="log-tools" class="record-tools" hidden>
+      <label class="record-range">从
+        <input id="log-from" type="date" aria-label="从这一天">
+      </label>
+      <label class="record-range">到
+        <input id="log-to" type="date" aria-label="到这一天">
+      </label>
+      <button id="log-any" class="ghost" type="button" hidden>不限时间</button>
+      <button id="log-drop" class="ghost" type="button" hidden>删除所选</button>
+      <button id="log-clear" class="ghost" type="button">清空</button>
     </div>
     <div id="log-empty" class="list-empty">
       <span class="list-empty-mark" data-icon="log"></span>

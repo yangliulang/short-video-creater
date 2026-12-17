@@ -2,17 +2,18 @@ const fs = require("fs")
 const path = require("path")
 const { execFileSync } = require("child_process")
 const { readSettings } = require("./settings-store")
-const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
+const { arkModel } = require("./ark-models")
+const { resolveJob, presentImage, fileInside, frameUrl, keepLibraryFile } = require("./files")
 const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm, probeFilm, copyFilmRefs } = require("./film-tasks")
 const { burnSubtitles, speechLines, makePlayable, resolveLook } = require("./burn-subs")
 const { allowSource } = require("./protocol")
+const { dataUrlFromFile } = require("./ark-images")
 const { trackRemote } = require("./remote-log")
 
 const FFMPEG = "/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
 const FFPROBE = "/opt/homebrew/bin/ffprobe"
 
 const TASK_URL = "https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks"
-const FILM_MODEL = "doubao-seedance-2-5-260628"
 const FILM_LENGTHS = [5, 10, 15, 20, 25, 30]
 const FILM_RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
 const FILM_FPS = 24
@@ -71,7 +72,7 @@ function quoteFilm(ratio, seconds, resolution) {
   const tokens = width * height * FILM_FPS * seconds / 1024
   const yuan = tokens * YUAN_PER_MILLION[resolution] / 1000000
   return {
-    model: FILM_MODEL,
+    model: arkModel("video"),
     seconds,
     resolution,
     ratio,
@@ -191,9 +192,9 @@ function filmFailure(status, body) {
   if (status === 401 || status === 403) lead = "这把 Key 没有通过。到设置里核对一下。"
   else if (status === 429) lead = "生成太频繁了。过一会儿再试。"
   else if (code === "ModelNotOpen" || /has not activated the model/i.test(message)) {
-    lead = "视频模型还没开通。到方舟控制台打开 Seedance 2.5，再来生成。"
+    lead = "这个视频模型还没开通。到方舟控制台开通后再生成。"
   } else if (/face|portrait|real.?person|真人|人脸|肖像/i.test(`${code} ${message}`)) {
-    lead = "参考图里有真人脸，Seedance 2.5 不接受。去掉人物图，只留场景和素材再试。"
+    lead = "参考图里有真人脸，当前视频模型不接受。去掉人物图，只留场景和素材再试。"
   }
   if (lead && detail && !lead.includes(message)) return `${lead}\n${detail}`
   if (lead) return lead
@@ -370,6 +371,9 @@ async function storeFinishedFilm(task, videoUrl) {
     if (!dir) throw new Error("找不到这次分析")
     let plain = fresh.plain && fs.existsSync(fresh.plain) ? fresh.plain : ""
     if (!plain) plain = await downloadPlain(dir, fresh.id, videoUrl)
+    let record = {}
+    try { record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")) } catch { record = {} }
+    if (record.free) keepLibraryFile(plain, ["自由创作", "视频"], path.basename(plain))
     return updateFilmTask(fresh.id, {
       plain,
       status: "review",
@@ -551,7 +555,7 @@ async function generateFilm(id, input, onStatus) {
     const sentImages = imageRefs.map((ref, index) => sentFilmImage(dir, ref, index))
     return await trackRemote({
       name: "生成视频",
-      model: FILM_MODEL,
+      model: arkModel("video"),
       url: TASK_URL,
       note: `${seconds} 秒 · ${resolution} · ${ratio} · ${images.length} 张参考图${audios.length ? ` · ${audios.length} 段声音` : ""}`,
       sent: {
@@ -574,7 +578,7 @@ async function generateFilm(id, input, onStatus) {
       content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" })
     })
     const request = {
-      model: FILM_MODEL,
+      model: arkModel("video"),
       content,
       resolution,
       ratio,
@@ -642,4 +646,92 @@ async function generateFilm(id, input, onStatus) {
   }
 }
 
-module.exports = { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles }
+async function downloadBoundFilm(dest, videoUrl) {
+  if (!videoUrl || !/^https:\/\//.test(videoUrl)) throw new Error("视频生成了，但没有拿到地址。")
+  let response
+  try {
+    response = await fetch(videoUrl, { signal: AbortSignal.timeout(180000) })
+  } catch {
+    throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  }
+  if (!response.ok) throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  const bytes = Buffer.from(await response.arrayBuffer())
+  if (!bytes.length || bytes.length > 200 * 1024 * 1024) throw new Error("视频生成了，但没有存下来。可以再试一次。")
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.writeFileSync(dest, bytes)
+  return makePlayable(dest)
+}
+
+async function generateBoundFilm({ prompt, referenceFile, referenceFiles, dest, seconds, resolution, ratio, name }) {
+  const key = readSettings().arkKey.trim()
+  if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来生成。")
+  const text = String(prompt || "").trim()
+  if (!text) throw new Error("先写上想生成的宣传片。")
+  const files = []
+  const push = (file) => {
+    const abs = path.resolve(String(file || ""))
+    if (!abs || files.includes(abs) || !fs.existsSync(abs)) return
+    files.push(abs)
+  }
+  if (Array.isArray(referenceFiles)) referenceFiles.forEach(push)
+  push(referenceFile)
+  const refs = files.slice(0, 10)
+  if (!refs.length) throw new Error("这张产品图读不到。")
+  refs.forEach((file) => allowSource(file))
+  const images = refs.map((file) => dataUrlFromFile(file))
+  const chosenSeconds = filmSeconds(seconds)
+  const chosenResolution = filmResolution(resolution)
+  const chosenRatio = filmRatio(ratio)
+  return trackRemote({
+    name: name || "产品宣传视频",
+    model: arkModel("video"),
+    url: TASK_URL,
+    note: `${chosenSeconds} 秒 · ${chosenResolution} · ${chosenRatio} · ${refs.length} 张参考图`,
+    sent: {
+      prompt: text,
+      quality: chosenResolution,
+      images: refs.map((file, index) => ({
+        label: refs.length > 1 ? `参考图${index + 1}` : "产品图",
+        detail: "勾上的参考图",
+        url: frameUrl(file),
+      })),
+    },
+  }, async (patch) => {
+    const request = {
+      model: arkModel("video"),
+      content: [
+        { type: "text", text },
+        ...images.map((url) => ({ type: "image_url", image_url: { url }, role: "reference_image" })),
+      ],
+      resolution: chosenResolution,
+      ratio: chosenRatio,
+      duration: chosenSeconds,
+      generate_audio: false,
+      watermark: false,
+      output_format: "mp4",
+      omni_reference_task_type: "reference",
+    }
+    const created = await arkJson(TASK_URL, key, {
+      method: "POST",
+      body: JSON.stringify(request),
+    })
+    const taskId = created && created.id
+    if (!taskId) throw new Error("视频没有生成。可以再试一次。")
+    const done = await waitFilm(taskId, key, (status) => {
+      patch({ detail: status && status.label === "排队中" ? "宣传视频在排队" : "正在生成宣传视频" })
+    })
+    const saved = await downloadBoundFilm(dest, done && done.content && done.content.video_url)
+    const quote = quoteFilm(chosenRatio, chosenSeconds, chosenResolution)
+    patch({
+      status: 200,
+      detail: "宣传视频已保存",
+      yuan: quote.yuan,
+      basis: "按时长",
+      billNote: `${chosenSeconds} 秒 · ${chosenResolution}`,
+      file: saved,
+    })
+    return saved
+  })
+}
+
+module.exports = { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles, quoteFilm, generateBoundFilm }

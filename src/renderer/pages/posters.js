@@ -51,8 +51,8 @@ let firstPaint = true
 let known = new Set()
 let busy = false
 let confirmQuality = "2K"
-let confirmTrade = "plant"
-let confirmLook = "lush"
+let confirmTrade = ""
+let confirmLook = ""
 
 const STYLE_FALLBACK = [
   {
@@ -125,12 +125,12 @@ function styleSelection() {
   if (manualTrade && !tradeLabel) tradeLabel = "还没写类型"
   if (manualLook && !lookLabel) lookLabel = "还没写风格"
   if (!manualTrade && !manualLook && !tradeLabel && !lookLabel) {
-    tradeLabel = "绿植花卉"
-    lookLabel = "枝繁叶茂"
+    tradeLabel = "商品"
+    lookLabel = "按产品本身"
   } else if (!manualLook && trade && !lookLabel) {
-    lookLabel = styles[0] ? styles[0].label : "枝繁叶茂"
+    lookLabel = styles[0] ? styles[0].label : "按产品本身"
   } else if (!manualTrade && !manualLook) {
-    if (!tradeLabel) tradeLabel = "绿植花卉"
+    if (!tradeLabel) tradeLabel = "商品"
     if (!lookLabel) lookLabel = "枝繁叶茂"
   }
   const plant = manualTrade ? false : (trade ? trade.id === "plant" : !manualLook)
@@ -191,7 +191,7 @@ function paintStyleChoices() {
   if (line) {
     if (manualTrade || confirmLook === "custom") line.textContent = "手填的类型和风格会写进提示词，交给模型按你写的来生成。"
     else if (pickedLook) line.textContent = pickedLook.line || ""
-    else if (!trade) line.textContent = "不选的话按绿植花卉 · 枝繁叶茂。要自己写，点「手动输入」。"
+    else if (!trade) line.textContent = "先选一个产品类型。要自己写，点「手动输入」。"
     else line.textContent = ""
   }
 }
@@ -501,7 +501,7 @@ function paintDetails() {
   const add = detailsNode.querySelector('[data-slot="__add__"]')
   if (add) add.remove()
   if (!items.length && !refs.ok) {
-    empty(detailsNode, "image", "还没有详情图。生成之后，这里放 12 张竖版详情，含卖点、角度、细节、尺寸、场景、养护、配件、参数，以及细节截取、根系、上盆过程和多场景摆放合集。")
+    empty(detailsNode, "image", "还没有详情图。生成之后，这里放 12 张竖版详情，含卖点、角度、细节、尺寸、场景、用法、配件、参数，以及细节、结构和多场景摆放合集。")
     return
   }
   if (!items.length) detailsNode.replaceChildren()
@@ -510,7 +510,7 @@ function paintDetails() {
       detailsNode,
       items,
       "image",
-      "还没有详情图。生成之后，这里放 12 张竖版详情，含卖点、角度、细节、尺寸、场景、养护、配件、参数，以及细节截取、根系、上盆过程和多场景摆放合集。",
+      "还没有详情图。生成之后，这里放 12 张竖版详情，含卖点、角度、细节、尺寸、场景、用法、配件、参数，以及细节、结构和多场景摆放合集。",
     )
   }
   paintDetailAdd()
@@ -1436,13 +1436,14 @@ function openConfirm() {
   const savedLookNote = board && board.lookNote ? String(board.lookNote).trim() : ""
   if (catalog.some((item) => item.id === savedTrade)) confirmTrade = savedTrade
   else if (savedTradeNote) confirmTrade = "custom"
-  else confirmTrade = "plant"
+  else confirmTrade = ""
   const openedTrade = catalog.find((item) => item.id === confirmTrade) || null
   const openedStyles = (openedTrade && openedTrade.styles) || []
   if (confirmTrade === "custom") confirmLook = "custom"
   else if (openedStyles.some((item) => item.id === savedLook)) confirmLook = savedLook
   else if (savedLookNote) confirmLook = "custom"
-  else confirmLook = openedStyles[0] ? openedStyles[0].id : "lush"
+  else if (!confirmTrade) confirmLook = ""
+  else confirmLook = openedStyles[0] ? openedStyles[0].id : ""
   const tradeNote = document.querySelector("#poster-trade-note")
   const lookNote = document.querySelector("#poster-look-note")
   if (tradeNote) tradeNote.value = (board && board.tradeNote) || ""
@@ -2016,10 +2017,8 @@ document.querySelector("#poster-trade-choices")?.addEventListener("click", (even
       confirmTrade = "custom"
       confirmLook = "custom"
     } else {
-      confirmTrade = "plant"
-      const trade = styleCatalog().find((item) => item.id === "plant")
-      const styles = (trade && trade.styles) || []
-      confirmLook = styles[0] ? styles[0].id : "lush"
+      confirmTrade = ""
+      confirmLook = ""
     }
     paintConfirm()
     if (turningOn) document.querySelector("#poster-trade-note")?.focus()

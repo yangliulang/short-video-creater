@@ -22,6 +22,7 @@ const WaitFrame = (() => {
   function paint(button, ratio) {
     const percent = Math.max(0, Math.min(100, Math.round(Number(ratio) * 100)))
     button.style.setProperty("--wait", String(percent))
+    if (button.dataset.waitDigits === "off") return
     const base = button.dataset.waitLabel || readLabel(button)
     writeLabel(button, `${base} ${percent}%`)
   }
@@ -57,6 +58,7 @@ const WaitFrame = (() => {
       button.dataset.waitLabel = readLabel(button)
       button.classList.add("is-waiting")
     }
+    if (opts.digits === false) button.dataset.waitDigits = "off"
     arm(button, {
       floor: opts.floor == null ? 0.06 : opts.floor,
       cap: opts.cap == null ? 0.92 : opts.cap,
@@ -85,6 +87,7 @@ const WaitFrame = (() => {
     button.classList.remove("is-waiting")
     button.style.removeProperty("--wait")
     delete button.dataset.waitLabel
+    delete button.dataset.waitDigits
     if (label) writeLabel(button, label)
   }
 

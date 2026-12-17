@@ -1,7 +1,7 @@
 const fs = require("fs")
 const path = require("path")
 const { app } = require("electron")
-const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
+const { resolveJob, presentImage, fileInside, frameUrl, libraryPlace } = require("./files")
 const { allowSource } = require("./protocol")
 const { createBlankJob } = require("./script-store")
 const { filmTask } = require("./film-tasks")
@@ -9,6 +9,7 @@ const { generateFilm } = require("./ark-video")
 const { generateStill, castPixels, dataUrlFromFile } = require("./ark-images")
 const { imageCharge } = require("./bill")
 const { readSettings } = require("./settings-store")
+const { arkModel } = require("./ark-models")
 const { trackRemote } = require("./remote-log")
 
 const LENGTHS = [5, 10, 15, 20, 25, 30]
@@ -16,7 +17,6 @@ const RATIOS = ["9:16", "16:9", "1:1"]
 const RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
 const KINDS = ["video", "image", "chat"]
 const CHAT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
-const CHAT_MODEL = "doubao-seed-2-1-turbo-260628"
 const CHAT_INPUT_YUAN = 3
 const CHAT_OUTPUT_YUAN = 15
 const TIERS = ["1K", "1.5K", "2K"]
@@ -73,6 +73,7 @@ function mapTurns(items, fallback) {
       tier: TIERS.includes(item && item.tier) ? item.tier : "2K",
       count: COUNTS.includes(Number(item && item.count)) ? Number(item.count) : Math.max(1, results.length || 1),
       taskId: String(item && item.taskId || ""),
+      thought: kind === "chat" ? String(item && item.thought || "").slice(0, 8000) : "",
       seconds: LENGTHS.includes(Number(item && item.seconds)) ? Number(item.seconds) : seconds,
       ratio: kind === "image"
         ? (RATIOS.includes(item && item.ratio) ? item.ratio : "")
@@ -235,9 +236,23 @@ function moneyText(yuan) {
   return `${value.toFixed(2)} 元`
 }
 
-function presentEnd(dir, rel) {
+function presentShot(dir, rel) {
   const file = String(rel || "").trim()
-  return file ? presentImage(dir, file) : null
+  if (!file) return null
+  if (path.isAbsolute(file)) {
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null
+    allowSource(file)
+    return { path: file, url: frameUrl(file) }
+  }
+  return dir ? presentImage(dir, file) : null
+}
+
+function presentEnd(dir, rel) {
+  return presentShot(dir, rel)
+}
+
+function chatThinkingOn() {
+  return readSettings().arkChatThinking === true
 }
 
 function presentTurn(dir, turn) {
@@ -247,11 +262,13 @@ function presentTurn(dir, turn) {
   if (turn.kind === "chat") {
     const live = turn.status === "running"
     const reply = String(turn.reply || "")
+    const thought = chatThinkingOn() ? String(turn.thought || "") : ""
     return {
       id: turn.id,
       kind: "chat",
       text: turn.text,
       reply,
+      thought,
       images,
       firstFrame: null,
       lastFrame: null,
@@ -260,7 +277,7 @@ function presentTurn(dir, turn) {
       createdAt: turn.createdAt,
       taskId: "",
       status: live ? "running" : (reply ? "succeeded" : "failed"),
-      label: live ? "正在回复。" : (reply ? "" : (turn.error || "这次没有回上话。")),
+      label: live ? (thought && !reply ? "正在想。" : "正在回复。") : (reply ? "" : (turn.error || "这次没有回上话。")),
       imageUrl: "",
       imageUrls: [],
       results: [],
@@ -269,7 +286,7 @@ function presentTurn(dir, turn) {
   }
   if (turn.kind === "image") {
     const rels = Array.isArray(turn.results) && turn.results.length ? turn.results : (turn.result ? [turn.result] : [])
-    const shots = rels.map((rel) => presentImage(dir, rel)).filter(Boolean)
+    const shots = rels.map((rel) => presentShot(dir, rel)).filter(Boolean)
     const live = turn.status === "running"
     const partial = !live && shots.length && turn.count && shots.length < turn.count
     let label = "图没有留下来。"
@@ -471,6 +488,21 @@ function renameFreeChat(id, title) {
   return present(book)
 }
 
+function dropFreeTurn(id) {
+  const book = readBook()
+  const target = String(id || "")
+  for (const chat of book.chats) {
+    const turn = chat.turns.find((item) => item.id === target)
+    if (!turn) continue
+    if (turn.status === "running" && activeTurns.has(turn.id)) throw new Error("这一条还在回复，回复完再删。")
+    chat.turns = chat.turns.filter((item) => item.id !== target)
+    chat.updatedAt = new Date().toISOString()
+    writeBook(book)
+    break
+  }
+  return present(book)
+}
+
 function dropFreeChat(id) {
   const book = readBook()
   const target = String(id || "")
@@ -539,7 +571,7 @@ async function generateFreeImage(dir, turn, images, ratio, tier, count) {
   const results = []
   let stopped = null
   for (let index = 0; index < count; index += 1) {
-    const dest = path.join(dir, "refs", `free-${Date.now().toString(36)}-${index}.png`)
+    const dest = path.join(libraryPlace("自由创作", "图片"), `图-${Date.now().toString(36)}-${index}.png`)
     try {
       await generateStill({
         prompt,
@@ -551,7 +583,7 @@ async function generateFreeImage(dir, turn, images, ratio, tier, count) {
         detail: count > 1 ? `第 ${index + 1} 张已保存` : "图已保存",
         emptyError: "先写下想生成什么。",
       })
-      results.push(path.relative(dir, dest).split(path.sep).join("/"))
+      results.push(dest)
       patchTurn(turn.id, { result: results[0], results: results.slice() })
     } catch (error) {
       stopped = error
@@ -580,7 +612,7 @@ function chatFailure(status, body) {
   let message = ""
   try { message = JSON.parse(body).error.message || "" } catch { message = "" }
   if (status === 401 || status === 403) return "这把 Key 没有通过。到设置里核对一下。"
-  if (status === 404 || /has not activated/i.test(message)) return "Doubao-Seed-2.1-turbo 还没开通。到方舟控制台开通后再聊。"
+  if (status === 404 || /has not activated/i.test(message)) return "这个语言模型还没开通。到方舟控制台开通后再聊。"
   if (status === 429) return "聊得太频繁了。过一会儿再发。"
   if (/[\u4e00-\u9fff]/.test(message)) return message
   return "这次没有回上话。可以再发一次。"
@@ -593,25 +625,86 @@ function messageText(message) {
   return content.map((part) => (part && part.type === "text" ? part.text : "")).join("").trim()
 }
 
+function thinkingRejected(status, body) {
+  return status === 400 && /thinking|reasoning/i.test(String(body || ""))
+}
+
+function takeChatDelta(payload, state) {
+  const choice = payload && payload.choices && payload.choices[0]
+  const delta = (choice && (choice.delta || choice.message)) || {}
+  const reason = delta.reasoning_content || delta.reasoning || ""
+  if (typeof reason === "string" && reason) state.thought += reason
+  if (typeof delta.content === "string" && delta.content) state.reply += delta.content
+  if (payload && payload.usage) state.usage = payload.usage
+}
+
+async function readChatEvents(response, onUpdate) {
+  const state = { thought: "", reply: "", usage: null }
+  const type = String(response.headers.get("content-type") || "")
+  if (!type.includes("text/event-stream")) {
+    const body = await response.text()
+    let payload
+    try { payload = JSON.parse(body) } catch { throw new Error("这次没有回上话。可以再发一次。") }
+    const message = payload && payload.choices && payload.choices[0] && payload.choices[0].message
+    state.reply = messageText(message)
+    state.thought = String(message && (message.reasoning_content || message.reasoning) || "").trim()
+    state.usage = payload && payload.usage
+    onUpdate(state)
+    return state
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split("\n")
+    buffer = lines.pop() || ""
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith("data:")) continue
+      const data = trimmed.slice(5).trim()
+      if (!data || data === "[DONE]") continue
+      let payload
+      try { payload = JSON.parse(data) } catch { continue }
+      if (payload.error) throw new Error(payload.error.message || "这次没有回上话。可以再发一次。")
+      takeChatDelta(payload, state)
+      onUpdate(state)
+    }
+  }
+  state.thought = state.thought.trim()
+  state.reply = state.reply.trim()
+  return state
+}
+
 async function generateFreeChat(dir, chat, turn, images) {
   const key = readSettings().arkKey.trim()
   if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来聊。")
+  const thinkingOn = chatThinkingOn()
   const files = dir ? images.map((rel) => fileInside(dir, rel)).filter(Boolean) : []
-  const messages = [{
-    role: "system",
-    content: "你在和用户聊天。用中文直接回答。这一次只回复文字。",
-  }]
-  for (const item of chat.turns.filter((item) => item.kind === "chat" && item.reply && item.id !== turn.id).slice(-16)) {
-    messages.push({ role: "user", content: item.text })
-    messages.push({ role: "assistant", content: item.reply })
-  }
+  const model = arkModel("language", "doubao-seed-2-1-turbo-260628")
+  const history = chat.turns.filter((item) => item.kind === "chat" && item.reply && item.id !== turn.id).slice(-16)
   const current = files.length
     ? files.map((file) => ({ type: "image_url", image_url: { url: dataUrlFromFile(file) } })).concat([{ type: "text", text: turn.text }])
     : turn.text
-  messages.push({ role: "user", content: current })
+  function messagesFor(thinking) {
+    const messages = [{
+      role: "system",
+      content: "你在和用户聊天。用中文直接回答。这一次只回复文字。",
+    }]
+    for (const item of history) {
+      messages.push({ role: "user", content: item.text })
+      const assistant = { role: "assistant", content: item.reply }
+      if (thinking && item.thought) assistant.reasoning_content = item.thought
+      messages.push(assistant)
+    }
+    messages.push({ role: "user", content: current })
+    return messages
+  }
   return trackRemote({
     name: "自由聊天",
-    model: CHAT_MODEL,
+    model,
     url: CHAT_URL,
     sent: {
       prompt: turn.text,
@@ -619,39 +712,81 @@ async function generateFreeChat(dir, chat, turn, images) {
       images: files.map((file) => ({ label: "附图", url: frameUrl(file) })),
     },
   }, async (patch) => {
-    let response
-    try {
-      response = await fetch(CHAT_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: CHAT_MODEL,
-          thinking: { type: "disabled" },
-          max_tokens: 4096,
-          messages,
-        }),
-        signal: AbortSignal.timeout(60000),
-      })
-    } catch (error) {
-      if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        throw new Error("这一句等太久了。可以再发一次。")
+    let live = { thought: "", reply: "" }
+    let writeTimer = 0
+    let lastWrite = 0
+    const flush = (force) => {
+      if (writeTimer) {
+        clearTimeout(writeTimer)
+        writeTimer = 0
       }
-      throw new Error("没有连上聊天模型。检查一下网络后再试。")
+      if (!force && Date.now() - lastWrite < 280) {
+        writeTimer = setTimeout(() => flush(true), 280)
+        return
+      }
+      lastWrite = Date.now()
+      patchTurn(turn.id, {
+        thought: thinkingOn ? live.thought.slice(0, 8000) : "",
+        reply: live.reply.slice(0, 8000),
+        status: "running",
+      })
     }
-    patch({ status: response.status })
-    const body = await response.text()
-    if (!response.ok) throw new Error(chatFailure(response.status, body))
-    let payload
-    try { payload = JSON.parse(body) } catch { throw new Error("这次没有回上话。可以再发一次。") }
-    const reply = messageText(payload && payload.choices && payload.choices[0] && payload.choices[0].message).slice(0, 8000)
-    if (!reply) throw new Error("这次没有回上话。可以再发一次。")
-    const spent = chatCharge(payload && payload.usage)
+    const ask = async (thinking) => {
+      let response
+      try {
+        response = await fetch(CHAT_URL, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            thinking: { type: thinking ? "enabled" : "disabled" },
+            max_tokens: 4096,
+            stream: true,
+            stream_options: { include_usage: true },
+            messages: messagesFor(thinking),
+          }),
+          signal: AbortSignal.timeout(thinking ? 180000 : 90000),
+        })
+      } catch (error) {
+        if (error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+          throw new Error("这一句等太久了。可以再发一次。")
+        }
+        throw new Error("没有连上聊天模型。检查一下网络后再试。")
+      }
+      if (!response.ok) {
+        const body = await response.text()
+        if (thinking && thinkingRejected(response.status, body)) return null
+        throw new Error(chatFailure(response.status, body))
+      }
+      patch({ status: response.status })
+      return readChatEvents(response, (state) => {
+        if (state.thought === live.thought && state.reply === live.reply) return
+        live = { thought: state.thought, reply: state.reply }
+        flush(false)
+      })
+    }
+    let result
+    try {
+      result = await ask(thinkingOn)
+      if (thinkingOn && !result) result = await ask(false)
+    } finally {
+      if (writeTimer) clearTimeout(writeTimer)
+      writeTimer = 0
+      if (live.thought || live.reply) flush(true)
+    }
+    const reply = String(result && result.reply || "").trim().slice(0, 8000)
+    const thought = thinkingOn ? String(result && result.thought || "").trim().slice(0, 8000) : ""
+    if (!reply) {
+      if (thought) patchTurn(turn.id, { thought, reply: "", status: "running" })
+      throw new Error("这次没有回上话。可以再发一次。")
+    }
+    const spent = chatCharge(result && result.usage)
     patch(spent || { yuan: 0, basis: "未计费", billNote: "接口没返回用量" })
-    patch({ detail: "已经回上话" })
-    patchTurn(turn.id, { reply, status: "" })
+    patch({ detail: thought ? "想完并回上话" : "已经回上话" })
+    patchTurn(turn.id, { thought, reply, status: "" })
     return present(readBook())
   })
 }
@@ -744,7 +879,8 @@ function openFreeImageInScript(input) {
   const state = activeChat(book)
   const dir = state.jobId ? resolveJob(state.jobId) : ""
   const rel = String(input && input.path || "").trim()
-  const abs = dir && fileInside(dir, rel)
+  const outside = path.isAbsolute(rel) && fs.existsSync(rel) && fs.statSync(rel).isFile()
+  const abs = outside ? path.resolve(rel) : (dir && fileInside(dir, rel))
   if (!abs) throw new Error("这张图已经不在了。")
   const created = createBlankJob("视频创作")
   const nextDir = resolveJob(created.id)
@@ -770,4 +906,4 @@ function openFreeImageInScript(input) {
   return { id: created.id }
 }
 
-module.exports = { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, addFreeImages, generateFree, openFreeImageInScript }
+module.exports = { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, dropFreeTurn, addFreeImages, generateFree, openFreeImageInScript }

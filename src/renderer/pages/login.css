@@ -290,6 +290,15 @@ button.gate-mode:hover:not(:disabled) .icon {
   display: none;
 }
 
+html[data-gate-touch="off"] .gate-modes,
+html[data-gate-touch="off"] #gate-touch {
+  display: none !important;
+}
+
+html[data-gate-touch="off"] #gate-form {
+  display: grid !important;
+}
+
 .gate-touch {
   display: grid;
   justify-items: center;

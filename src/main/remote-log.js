@@ -180,6 +180,32 @@ function listRemoteLogs() {
   return readLogs().map(presentLog)
 }
 
+function wantedIds(ids) {
+  const out = []
+  const seen = new Set()
+  for (const raw of Array.isArray(ids) ? ids : []) {
+    const id = String(raw || "").trim()
+    if (!id || id.length > 400 || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    if (out.length >= 200) break
+  }
+  return out
+}
+
+function dropRemoteLogs(ids) {
+  const drop = new Set(wantedIds(ids))
+  if (!drop.size) return listRemoteLogs()
+  const next = readLogs().filter((item) => !drop.has(String(item && item.id || "")))
+  if (next.length) {
+    fs.mkdirSync(path.dirname(logFile()), { recursive: true })
+    fs.writeFileSync(logFile(), JSON.stringify(next.slice(0, LIMIT), null, 2))
+  } else {
+    try { fs.unlinkSync(logFile()) } catch { /* 本来就是空的 */ }
+  }
+  return listRemoteLogs()
+}
+
 function clearRemoteLogs() {
   try { fs.unlinkSync(logFile()) } catch { /* 本来就是空的 */ }
   return []
@@ -229,4 +255,4 @@ async function trackRemote(meta, run) {
   }
 }
 
-module.exports = { rememberRemote, listRemoteLogs, clearRemoteLogs, trackRemote }
+module.exports = { rememberRemote, listRemoteLogs, dropRemoteLogs, clearRemoteLogs, trackRemote }

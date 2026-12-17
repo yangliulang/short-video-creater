@@ -80,9 +80,50 @@ function frameInside(dir, frame) {
   return rel.split(path.sep).join("/")
 }
 
+function castCards(dir, list, prefix) {
+  return (Array.isArray(list) ? list : []).map((item, index) => ({
+    id: `${prefix}-${index + 1}`,
+    name: item && item.name || "",
+    note: item && item.note || "",
+    image: frameInside(dir, item && item.frame),
+  })).filter((item) => item.name || item.note || item.image)
+}
+
+function mergeCast(previous, incoming, prefix) {
+  const list = Array.isArray(previous) ? previous.slice() : []
+  const names = new Set(list.map((item) => String(item && item.name || "").trim()).filter(Boolean))
+  const ids = new Set(list.map((item) => item && item.id).filter(Boolean))
+  for (const item of incoming) {
+    const name = String(item.name || "").trim()
+    if (name && names.has(name)) continue
+    if (list.length >= 24) break
+    let id = item.id
+    if (!id || ids.has(id)) {
+      let number = list.length + 1
+      while (ids.has(`${prefix}-${number}`)) number += 1
+      id = `${prefix}-${number}`
+    }
+    ids.add(id)
+    if (name) names.add(name)
+    list.push({ ...item, id })
+  }
+  return list
+}
+
+function refreshStories(previous, incoming) {
+  const saved = Array.isArray(previous) ? previous : []
+  const fresh = Array.isArray(incoming) ? incoming : []
+  if (!saved.length) return fresh
+  const byStart = new Map(fresh.map((item) => [Number(item && item.start), item]))
+  for (const item of saved) {
+    const found = byStart.get(Number(item && item.start))
+    if (found && found.story) item.story = found.story
+  }
+  return saved
+}
+
 function seedAnalysisScript(dir, lines, cast) {
   const file = path.join(dir, "script.json")
-  if (fs.existsSync(file)) return
   const spoken = Array.isArray(lines) ? lines : []
   const found = cast && typeof cast === "object" ? cast : {}
   const worth = spoken.some((line) => String(line.story || "").trim())
@@ -90,21 +131,10 @@ function seedAnalysisScript(dir, lines, cast) {
     || (found.scenes || []).length
     || (found.products || []).length
   if (!worth) return
-  const card = (prefix, item, index) => ({
-    id: `${prefix}-${index + 1}`,
-    name: item.name,
-    note: item.note || "",
-    image: frameInside(dir, item.frame),
-  })
-  fs.writeFileSync(file, JSON.stringify({
-    characters: (found.characters || []).map((item, index) => card("person", item, index)),
-    scenes: (found.scenes || []).map((item, index) => card("place", item, index)),
-    products: (found.products || []).map((item, index) => ({
-      id: `product-${index + 1}`,
-      name: item.name || "",
-      note: item.note || "",
-      image: frameInside(dir, item.frame),
-    })).filter((item) => item.image || item.name || item.note),
+  const fresh = {
+    characters: castCards(dir, found.characters, "person"),
+    scenes: castCards(dir, found.scenes, "place"),
+    products: castCards(dir, found.products, "product"),
     segments: spoken.map((line, index) => ({
       id: segmentKey(line, index),
       start: line.start,
@@ -114,7 +144,19 @@ function seedAnalysisScript(dir, lines, cast) {
       visual: "",
       images: [],
     })),
-  }, null, 2))
+  }
+  if (!fs.existsSync(file)) {
+    fs.writeFileSync(file, JSON.stringify(fresh, null, 2))
+    return
+  }
+  let saved
+  try { saved = JSON.parse(fs.readFileSync(file, "utf8")) } catch { return }
+  if (!saved || typeof saved !== "object") return
+  saved.characters = mergeCast(saved.characters, fresh.characters, "person")
+  saved.scenes = mergeCast(saved.scenes, fresh.scenes, "place")
+  saved.products = mergeCast(saved.products, fresh.products, "product")
+  saved.segments = refreshStories(saved.segments, fresh.segments)
+  fs.writeFileSync(file, JSON.stringify(saved, null, 2))
 }
 
 function loadScript(id) {

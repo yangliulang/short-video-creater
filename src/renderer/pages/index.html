@@ -7,24 +7,15 @@
     <title>X-Agent</title>
     <link rel="stylesheet" href="../shell/styles.css" />
   </head>
-  <body>
+  <body class="analysis">
     <div class="page-head">
-      <div class="piece-banner">
-        <div class="piece-banner-text">
-          <div class="page-title-row">
-            <span class="page-title-icon" data-icon="film"></span>
-            <h1>分析片子</h1>
-          </div>
-          <span id="intro" hidden>新建复刻项目的第一步。贴上链接，或把已经下好的视频拖进来。</span>
-          <p id="meta" hidden></p>
-        </div>
-        <div class="piece-actions">
-          <button id="reanalyze" class="ghost" data-icon="refresh" type="button" hidden>重新分析</button>
-          <button id="edit-script" data-icon="pencil" type="button" hidden>进入二创</button>
-        </div>
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="film"></span>
+        <h1 id="page-title">新建复刻项目</h1>
       </div>
     </div>
 
+    <div class="page-scroll">
     <section id="intake">
       <label id="name-field">
         <span class="field-title">
@@ -33,7 +24,7 @@
             <span class="page-tip-text">首页的分析记录会用这个名字做标题。可以先写上，再开始分析。</span>
           </button>
         </span>
-        <input id="project-name" type="text" maxlength="80" placeholder="例如：抖店代播" />
+        <input id="project-name" type="text" maxlength="80" placeholder="这条片子的名字" />
       </label>
       <div class="link-row">
         <label>
@@ -54,8 +45,70 @@
     <div id="status" class="analysis-progress" hidden></div>
     <p id="error" hidden></p>
 
+    <section id="again" hidden>
+      <div class="again-stage">
+        <p id="again-lead" class="again-lead">再分析一遍这条片子。</p>
+        <div class="again-board">
+          <div class="again-source">
+            <video id="again-film" controls playsinline preload="metadata" hidden></video>
+            <div class="again-copy">
+              <span id="again-kind" class="again-kicker">原来的片子</span>
+              <strong id="again-title"></strong>
+              <p id="again-where"></p>
+              <ul class="again-points">
+                <li>口播会按一句完整的话重新切开</li>
+                <li>调用模型之前，仍会先告诉你费用</li>
+              </ul>
+            </div>
+            <div id="again-facts" class="again-facts"></div>
+          </div>
+          <aside class="again-flow">
+            <div class="again-flow-head">
+              <strong>分析过程</strong>
+              <span id="again-flow-hint">确认之后按这个顺序重做</span>
+            </div>
+            <ol id="again-plan" class="again-plan">
+              <li id="again-step-download" hidden>下载视频</li>
+              <li>读取画面</li>
+              <li>查找变化</li>
+              <li>抽帧</li>
+              <li>转写口播</li>
+              <li>写故事和优缺点</li>
+              <li>写入分析稿</li>
+            </ol>
+            <p id="again-plan-note" class="again-plan-note" hidden>用链接时，会先打开页面找原片。</p>
+            <div id="again-slot"></div>
+          </aside>
+        </div>
+        <div id="again-actions" class="again-actions">
+          <button id="again-cancel" class="ghost" type="button">取消</button>
+          <button id="again-go" data-icon="refresh" type="button">重新分析</button>
+        </div>
+      </div>
+    </section>
+
     <section id="result" hidden>
-      <div id="documents">
+      <div class="analysis-lead">
+        <div class="analysis-name">
+          <span class="analysis-name-mark" data-icon="film"></span>
+          <h2 id="piece-title"></h2>
+        </div>
+        <div id="meta" class="analysis-facts" hidden>
+          <div>
+            <span class="fact-label"><span data-icon="clock"></span><em>时长</em></span>
+            <strong id="meta-time">—</strong>
+          </div>
+          <div>
+            <span class="fact-label"><span data-icon="image"></span><em>画面</em></span>
+            <strong id="meta-size">—</strong>
+          </div>
+          <div>
+            <span class="fact-label"><span data-icon="play"></span><em>帧率</em></span>
+            <strong id="meta-rate">—</strong>
+          </div>
+        </div>
+      </div>
+      <div class="analysis-board">
         <button id="source-card" type="button">
           <img id="source-preview" alt="" />
           <span>
@@ -63,32 +116,28 @@
             <em data-icon="play">打开视频</em>
           </span>
         </button>
-        <div id="map-card">
-          <div id="map-preview" role="button" tabindex="0" aria-label="打开流程图"></div>
-          <div class="doc-actions">
-            <span id="map-label">分析稿</span>
-            <button id="open-source" data-icon="file" type="button">打开源文件</button>
-            <button id="show-analysis" data-icon="nodes" type="button" class="active">分析图</button>
-            <button id="show-timeline" data-icon="film" type="button">分镜</button>
-            <button id="open-map" data-icon="expand" type="button">展开</button>
-          </div>
+        <div class="columns">
+          <article>
+            <h3 data-icon="mic">口播</h3>
+            <ol id="lines"></ol>
+          </article>
+          <article>
+            <h3 data-icon="list">优缺点</h3>
+            <div id="review"></div>
+          </article>
         </div>
       </div>
-      <div class="columns">
-        <article>
-          <h3>口播</h3>
-          <ol id="lines"></ol>
-        </article>
-        <article>
-          <h3>优缺点</h3>
-          <div id="review"></div>
-        </article>
-      </div>
       <article>
-        <h3>抽帧</h3>
+        <h3 data-icon="image">抽帧</h3>
         <div id="frames"></div>
       </article>
     </section>
+    </div>
+
+    <div id="analysis-bar" class="analysis-bar" hidden>
+      <button id="reanalyze" class="ghost" data-icon="refresh" type="button">重新分析</button>
+      <button id="edit-script" data-icon="pencil" type="button">进入二创</button>
+    </div>
 
     <div id="map-overlay" hidden>
       <div class="map-toolbar">

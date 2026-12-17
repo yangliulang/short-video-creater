@@ -220,6 +220,13 @@ function materialPictures(product) {
     seen.add(abs)
     pictures.push(abs)
   }
+  const materials = product && Array.isArray(product.materialList) ? product.materialList : []
+  for (const item of materials) push(item && (item.path || (typeof item === "string" ? item : "")))
+  if (!pictures.length) {
+    const designs = product && Array.isArray(product.designList) ? product.designList : []
+    for (const item of designs) push(item && (item.path || (typeof item === "string" ? item : "")))
+  }
+  if (pictures.length) return pictures
   const list = product && Array.isArray(product.clipList) ? product.clipList : []
   for (const item of list) push(item && (item.path || (typeof item === "string" ? item : "")))
   const id = product && product.id
@@ -272,8 +279,16 @@ async function loadMaterialFile(file) {
   }
 }
 
+let gamePicturePin = ""
+
 async function takeGamePicture(product) {
   const order = orderedMaterialPictures(product)
+  const pin = gamePicturePin
+  gamePicturePin = ""
+  if (pin && materialStill(pin)) {
+    const rest = order.filter((file) => file !== pin)
+    order.splice(0, order.length, pin, ...rest)
+  }
   if (!order.length) return null
   if (window.pianxi && window.pianxi.allowLiveMedia) {
     try { await window.pianxi.allowLiveMedia(order) } catch { /* 打不开的换下一张 */ }
@@ -2459,8 +2474,7 @@ async function openGameLevel(product, keepClock) {
   seekAnswer = null
   const info = levelInfo()
   const els = gameEls()
-  const passed = Math.min(gamePlayed.length, GAME_LEVELS.length - 1)
-  if (els.level) els.level.textContent = `第 ${passed + 1} / ${GAME_LEVELS.length} 关`
+  if (els.level) els.level.textContent = `第 ${gameCursor + 1} 关`
   if (els.mode) els.mode.textContent = info.mode
   if (els.hint) els.hint.textContent = "正在换这一张图。"
   if (els.play) els.play.classList.remove("is-empty")
@@ -2580,6 +2594,8 @@ function stopWinVideo() {
 }
 
 function productVideoUrl(product) {
+  const promo = product && product.promoUrl
+  if (typeof promo === "string" && promo.trim()) return promo.trim()
   const url = product && product.videoUrl
   return typeof url === "string" ? url.trim() : ""
 }
@@ -3969,6 +3985,17 @@ function syncLiveGame(on, product) {
   bootLiveGame(product, keep, switched)
 }
 
+function placeGamePictures(product, files) {
+  if (!gameOn) return false
+  const list = (files || []).map((file) => String(file || "").trim()).filter((file) => materialStill(file))
+  if (!list.length) return false
+  if (product) gameProduct = product
+  gamePicturePin = list[0]
+  openGameLevel(gameProduct, true)
+  return true
+}
+
+window.placeGamePictures = placeGamePictures
 window.haltLiveGame = haltLiveGame
 window.syncLiveGame = syncLiveGame
 window.keepGameAuto = keepGameAuto

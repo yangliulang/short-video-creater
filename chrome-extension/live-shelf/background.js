@@ -26,7 +26,14 @@ async function deliver(command) {
     commit: !!command.commit,
     start: !!command.start,
     half: !!command.half,
+    known: Array.isArray(command.known) ? command.known : [],
   }
+  const spawned = []
+  const watchPopups = command.action === "import"
+  const onCreated = (created) => {
+    if (created && created.id != null && created.openerTabId === tab.id) spawned.push(created.id)
+  }
+  if (watchPopups) chrome.tabs.onCreated.addListener(onCreated)
   try {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shelf-page.js"], world: "MAIN" })
     const [injected] = await chrome.scripting.executeScript({
@@ -40,6 +47,12 @@ async function deliver(command) {
     return { id: command.id, reached: true, ...inner }
   } catch {
     return { id: command.id, ok: false, reason: "no-tab" }
+  } finally {
+    if (watchPopups) chrome.tabs.onCreated.removeListener(onCreated)
+    for (const id of spawned) {
+      if (id === tab.id) continue
+      try { await chrome.tabs.remove(id) } catch { /* 这个预览窗口已经关了 */ }
+    }
   }
 }
 

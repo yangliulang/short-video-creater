@@ -720,7 +720,7 @@ function resolveLook(input) {
   }
 }
 
-const CREDIT_LINE = "视频借助AI创意由森氧绿植官方创作"
+const CREDIT_LINE = "视频借助 AI 创意生成"
 
 function subtitleCatalog() {
   return {

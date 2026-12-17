@@ -34,8 +34,24 @@
         "to": "live-shelf/extension"
       },
       {
+        "from": "chrome-extension/shop-publish",
+        "to": "shop-publish/extension"
+      },
+      {
         "from": "src/main/shelf-host.js",
         "to": "live-shelf/shelf-host.js"
+      },
+      {
+        "from": "src/main/shop-host.js",
+        "to": "shop-publish/shop-host.js"
+      },
+      {
+        "from": "chrome-extension/live-capture",
+        "to": "live-capture/extension"
+      },
+      {
+        "from": "src/main/capture-host.js",
+        "to": "live-capture/capture-host.js"
       },
       {
         "from": "build/vendor",

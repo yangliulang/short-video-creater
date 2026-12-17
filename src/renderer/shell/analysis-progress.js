@@ -5,7 +5,7 @@ const ANALYSIS_LABELS = {
   boundaries: "查找变化",
   frames: "抽帧",
   transcript: "转写口播",
-  story: "看人物、场景和故事",
+  story: "写故事和优缺点",
   write: "写入分析稿",
 }
 
@@ -126,13 +126,16 @@ function mountAnalysisProgress(root) {
       const count = document.createElement("span")
       count.className = "analysis-step-count"
       count.textContent = step.total ? `${step.current || 0}/${step.total}` : ""
-      row.append(label, bar, count)
-      if (step.confirm && step.phase === "active") {
-        const box = document.createElement("div")
-        box.className = "analysis-confirm"
+      const inline = root.id === "piece-progress"
+      const detailNote = () => {
         const note = document.createElement("p")
         note.className = "analysis-step-note"
         note.textContent = step.detail || ""
+        return note
+      }
+      if (step.confirm && step.phase === "active") {
+        const box = document.createElement("div")
+        box.className = "analysis-confirm"
         const more = document.createElement("p")
         more.className = "analysis-step-note"
         more.textContent = step.confirm.breakdown || ""
@@ -155,13 +158,24 @@ function mountAnalysisProgress(root) {
         go.addEventListener("click", () => choose(true))
         skip.addEventListener("click", () => choose(false))
         actions.append(go, skip)
-        box.append(note, more, actions)
+        if (inline) {
+          row.append(label, bar, count)
+          if (step.detail) box.prepend(detailNote())
+          box.append(more, actions)
+        } else {
+          const note = detailNote()
+          box.append(note, more, actions)
+          row.append(label, bar, count)
+        }
         row.append(box)
       } else if (step.detail && (step.phase === "active" || step.keep)) {
-        const note = document.createElement("p")
-        note.className = "analysis-step-note"
-        note.textContent = step.detail
-        row.append(note)
+        const note = detailNote()
+        if (inline) row.append(label, note, bar, count)
+        else row.append(label, bar, count, note)
+      } else if (inline) {
+        row.append(label, bar, count)
+      } else {
+        row.append(label, bar, count)
       }
       list.append(row)
     }

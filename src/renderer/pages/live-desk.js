@@ -119,7 +119,7 @@ const copyStageStyles = (doc) => {
   baked.textContent = parts.join("\n");
   doc.head.append(baked);
   const layout = doc.createElement("style");
-  layout.textContent = "html,body.live-page.is-studio{position:relative !important;margin:0 !important;width:100% !important;height:100% !important;min-height:0 !important;padding:0 !important;background:#000 !important;overflow:hidden !important}body.live-page::before{content:none !important;display:none !important}#stage{width:1080px !important;height:1920px !important;overflow:hidden !important;flex:none !important;-webkit-app-region:no-drag !important}#film,#film-still{position:absolute !important}#stage-pop-drag{position:absolute;z-index:80;top:0;left:0;right:0;height:28px;background:transparent;box-shadow:none;border:0;-webkit-app-region:drag}";
+  layout.textContent = "html,body.live-page.is-studio{position:relative !important;margin:0 !important;width:100% !important;height:100% !important;min-height:0 !important;padding:0 !important;background:#000 !important;overflow:hidden !important;border-radius:0 !important}body.live-page::before{content:none !important;display:none !important}#stage,#film,#film-still{border-radius:0 !important}#stage{width:1080px !important;height:1920px !important;overflow:hidden !important;flex:none !important;-webkit-app-region:no-drag !important}#film,#film-still{position:absolute !important}#stage-pop-drag{position:absolute;z-index:80;top:0;left:0;right:0;height:28px;background:transparent;box-shadow:none;border:0;-webkit-app-region:drag}";
   doc.head.append(layout);
 };
 
@@ -936,8 +936,8 @@ const bindStageRestore = () => {
 
 let cueClips = [];
 let cueClipAt = 0;
-let cueOrder = [];
-let cueOrderAt = 0;
+let cueBurst = [];
+let cueRecentRun = [];
 let cueRunning = false;
 let cueGapTimer = 0;
 let cueFail = 0;
@@ -976,14 +976,10 @@ const paintCuePlay = (running) => {
   if (typeof mountIcons === "function") mountIcons(button);
 };
 
-const paintCueCount = (left, times, base) => {
+const paintCueCount = (left) => {
   const count = document.getElementById("cue-audio-count");
   if (!count) return;
-  if (left == null) {
-    count.textContent = "倒计时";
-    return;
-  }
-  count.textContent = times > 1 ? `${times} × ${base}，倒计时 ${left}` : `倒计时 ${left}`;
+  count.textContent = left == null ? "倒计时" : String(left);
 };
 
 const paintCueClip = () => {
@@ -1007,6 +1003,7 @@ const clearCueGap = () => {
 
 const stopCueCycle = () => {
   cueRunning = false;
+  cueBurst = [];
   cuePlayGen += 1;
   cueLiveGen = -1;
   cueGapFor = -1;
@@ -1032,7 +1029,7 @@ const finishCueClip = () => {
   if (audio && !audio.paused && !audio.ended) {
     try { audio.pause(); } catch { /* 已经停在结尾 */ }
   }
-  armCueGap();
+  advanceCue();
 };
 
 const watchCueStall = () => {
@@ -1055,32 +1052,39 @@ const watchCueStall = () => {
   }, 400);
 };
 
-const shuffleCueOrder = (avoid) => {
-  const order = cueClips.map((_, index) => index);
-  for (let index = order.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(Math.random() * (index + 1));
-    const hold = order[index];
-    order[index] = order[swap];
-    order[swap] = hold;
+const pickCueIndex = () => {
+  const blocked = new Set(cueRecentRun);
+  let pool = cueClips.map((_, index) => index).filter((index) => !blocked.has(index));
+  if (!pool.length) {
+    const last = cueRecentRun.length ? cueRecentRun[cueRecentRun.length - 1] : -1;
+    pool = cueClips.map((_, index) => index).filter((index) => index !== last);
   }
-  if (order.length > 1 && order[0] === avoid) {
-    const swap = 1 + Math.floor(Math.random() * (order.length - 1));
-    const hold = order[0];
-    order[0] = order[swap];
-    order[swap] = hold;
-  }
-  cueOrder = order;
-  cueOrderAt = 0;
+  if (!pool.length) pool = cueClips.map((_, index) => index);
+  return pool[Math.floor(Math.random() * pool.length)];
 };
 
-const nextCueIndex = () => {
-  if (!cueOrder.length || cueOrderAt >= cueOrder.length) shuffleCueOrder(cueClipAt);
-  const index = cueOrder[cueOrderAt];
-  cueOrderAt += 1;
-  return index;
+const queueShortRun = (audio, gen) => {
+  if (!cueRunning || cuePlayGen !== gen || cueBurst.length) return;
+  const duration = audio.duration;
+  if (!Number.isFinite(duration) || duration < 0.4 || duration >= 6) return;
+  const extra = 3 + Math.floor(Math.random() * 2);
+  for (let step = 1; step <= extra; step += 1) {
+    const at = cueClipAt + step;
+    if (at >= cueClips.length) break;
+    cueBurst.push(at);
+  }
 };
 
-const playCueAt = (index) => {
+const advanceCue = () => {
+  if (!cueRunning) return;
+  if (cueBurst.length) {
+    playCueAt(cueBurst.shift(), true);
+    return;
+  }
+  armCueGap();
+};
+
+const playCueAt = (index, follow) => {
   const audio = document.getElementById("cue-audio-el");
   if (!audio || !cueClips.length || !cueRunning) return;
   clearCueGap();
@@ -1089,6 +1093,12 @@ const playCueAt = (index) => {
   cueGapFor = -1;
   const gen = cuePlayGen;
   cueClipAt = ((index % cueClips.length) + cueClips.length) % cueClips.length;
+  if (follow) {
+    if (!cueRecentRun.includes(cueClipAt)) cueRecentRun.push(cueClipAt);
+  } else {
+    cueBurst = [];
+    cueRecentRun = [cueClipAt];
+  }
   const clip = cueClips[cueClipAt];
   paintCueClip();
   applyCueVolume();
@@ -1106,12 +1116,15 @@ const playCueAt = (index) => {
   cueProgressAt = Date.now();
   cueProgressTime = 0;
   audio.dataset.cueGen = String(gen);
+  const noteLength = () => queueShortRun(audio, gen);
+  if (!follow) audio.addEventListener("loadedmetadata", noteLength, { once: true });
   audio.play().then(() => {
     if (!cueRunning || cuePlayGen !== gen) return;
     cueLiveGen = gen;
     cueProgressAt = Date.now();
     cueProgressTime = audio.currentTime || 0;
     paintCuePlay(true);
+    if (!follow) noteLength();
   }).catch(() => {
     if (!cueRunning || cuePlayGen !== gen) return;
     cueFail += 1;
@@ -1120,7 +1133,7 @@ const playCueAt = (index) => {
       if (typeof showToast === "function") showToast("这段声音读不出来。");
       return;
     }
-    armCueGap();
+    advanceCue();
   });
 };
 
@@ -1128,13 +1141,14 @@ const armCueGap = () => {
   if (!cueRunning || !cueClips.length) return;
   if (cueGapFor === cuePlayGen) return;
   cueGapFor = cuePlayGen;
-  const base = cueChecked("cue-audio-gap-on") ? cueGapSeconds() : 0;
-  const times = base > 0 && cueChecked("cue-audio-random") ? 2 + Math.floor(Math.random() * 4) : 1;
-  const wait = base > 0 ? times * base : 0;
+  const gapOn = cueChecked("cue-audio-gap-on");
+  const base = gapOn ? cueGapSeconds() : 0;
+  const extra = gapOn && cueChecked("cue-audio-random") ? 2 + Math.floor(Math.random() * 4) : 0;
+  const wait = base + extra;
   if (wait <= 0) {
     window.setTimeout(() => {
       if (!cueRunning || cueGapFor !== cuePlayGen) return;
-      playCueAt(nextCueIndex());
+      playCueAt(pickCueIndex());
     }, 0);
     return;
   }
@@ -1144,10 +1158,10 @@ const armCueGap = () => {
     const left = Math.ceil((until - Date.now()) / 1000);
     if (left <= 0) {
       cueGapTimer = 0;
-      playCueAt(nextCueIndex());
+      playCueAt(pickCueIndex());
       return;
     }
-    paintCueCount(left, times, base);
+    paintCueCount(left);
     cueGapTimer = window.setTimeout(tick, 200);
   };
   tick();
@@ -1160,10 +1174,9 @@ const startCueCycle = () => {
   }
   cueRunning = true;
   cueFail = 0;
+  cueBurst = [];
   paintCuePlay(true);
-  shuffleCueOrder(-1);
-  cueOrderAt = cueOrder.length ? 1 : 0;
-  playCueAt(cueOrder.length ? cueOrder[0] : 0);
+  playCueAt(pickCueIndex());
 };
 
 const paintCueFolder = (pack, files) => {
@@ -1179,8 +1192,8 @@ const applyCueFolder = (pack) => {
   if (cueRunning && files.length) {
     const playing = cueClips[cueClipAt];
     cueClips = files;
-    cueOrder = [];
-    cueOrderAt = 0;
+    cueBurst = [];
+    cueRecentRun = [];
     if (playing) {
       const at = files.findIndex((file) => file.url === playing.url);
       if (at >= 0) cueClipAt = at;
@@ -1197,8 +1210,8 @@ const applyCueFolder = (pack) => {
   }
   cueClips = files;
   cueClipAt = 0;
-  cueOrder = [];
-  cueOrderAt = 0;
+  cueBurst = [];
+  cueRecentRun = [];
   cueFail = 0;
   paintCueClip();
   const seek = document.querySelector("#cue-audio .cue-audio-transport .cue-audio-slider");
@@ -1285,7 +1298,7 @@ const bindCueAudio = () => {
         if (typeof showToast === "function") showToast("这段声音读不出来。");
         return;
       }
-      armCueGap();
+      advanceCue();
     });
     watchCueStall();
   }
@@ -1338,6 +1351,7 @@ const setStageGame = (on) => {
   stopCueCycle();
   if (typeof window.releaseStageVoice === "function") window.releaseStageVoice();
   if (typeof window.syncLiveGame === "function") window.syncLiveGame(false, liveProduct);
+  if (typeof window.applyRememberedStage === "function") window.applyRememberedStage(liveProduct);
   const finish = () => {
     if (stage.classList.contains("is-game") && button && button.getAttribute("aria-pressed") === "true") return;
     board.hidden = true;
@@ -1912,6 +1926,7 @@ function openLiveDesk(product) {
   mountBanners();
   mountCard(product ? { title: product.name || product.title, items: cardItems(product) } : null);
   mountCue(product ? { name: product.name, title: product.name || product.title, blocks: product.script || [] } : null);
+  if (typeof window.paintPitchList === "function") window.paintPitchList(product);
   applyDesk(product);
   bindStageRestore();
   applyStageOff();

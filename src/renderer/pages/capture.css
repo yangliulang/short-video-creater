@@ -1,0 +1,499 @@
+#capture-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  padding: 4px 20px 16px;
+  box-sizing: border-box;
+}
+
+#capture-board {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+}
+
+#capture-compose,
+#capture-library,
+#capture-rail {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-sizing: border-box;
+}
+
+#capture-rail {
+  flex: none;
+  width: 188px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  overflow: auto;
+}
+
+.capture-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  min-height: 36px;
+}
+
+.capture-panel-head h2 {
+  margin: 0;
+  flex: none;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.capture-panel-head h2.with-icon {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.capture-panel-head h2 .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+#capture-compose {
+  flex: none;
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+}
+
+#capture-rail .capture-panel-head {
+  margin: 0;
+}
+
+#capture-rail .capture-tool,
+#capture-rail #capture-split-open {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.capture-rail-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.capture-rail-status:empty { display: none; }
+
+.capture-rail-status.is-bad { color: var(--danger); }
+
+#capture-split-open {
+  align-self: flex-start;
+}
+
+#capture-split-open[hidden] { display: none !important; }
+
+#capture-rows,
+#capture-library {
+  width: 100%;
+  margin: 0;
+}
+
+.capture-note {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+
+#capture-status:empty { display: none; }
+
+#capture-status.is-bad { color: var(--danger); }
+
+.capture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#capture-rows {
+  display: grid;
+  gap: 10px;
+}
+
+.capture-line {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.capture-line.is-entering .capture-field {
+  animation: capture-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: var(--accent);
+}
+
+.capture-line.is-leaving {
+  pointer-events: none;
+  animation: capture-out 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.capture-line-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.capture-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--deep);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px 4px 4px 12px;
+}
+
+.capture-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  padding: 8px 0;
+}
+
+.capture-field input::placeholder { color: var(--muted); }
+
+.capture-field input.is-hint {
+  animation: capture-shake 0.48s linear;
+}
+
+.capture-field input.is-hint::placeholder { color: var(--danger); }
+
+.capture-field input[readonly] { color: var(--text); }
+
+.capture-field button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.capture-field button.capture-stop {
+  min-width: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.capture-rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3b30;
+  flex: none;
+}
+
+.capture-stop.is-live .capture-rec {
+  animation: capture-breathe 1.6s ease-in-out infinite;
+}
+
+.capture-stop.is-paused .capture-rec { opacity: 0.4; }
+
+#capture-pause .capture-confirm-actions {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+#capture-pause .capture-confirm-actions button {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.capture-drop {
+  flex: none;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 8px 4px;
+}
+
+.capture-drop[hidden] { display: none !important; }
+
+.capture-line-status {
+  margin: 0;
+  min-height: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.capture-line-status:empty { display: none; }
+
+.capture-line-status.is-bad { color: var(--danger); }
+
+#capture-library {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 14px 16px 16px;
+}
+
+#capture-library-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 0 auto;
+}
+
+.capture-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.capture-pick {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#capture-select-count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#capture-select-count:empty { display: none; }
+
+#capture-library-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.capture-row.is-picked { border-color: var(--accent); }
+
+#capture-empty { flex: 1; }
+
+#capture-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+  overflow: auto;
+}
+
+#capture-empty p {
+  max-width: 16em;
+}
+
+#capture-list[hidden],
+#capture-empty[hidden],
+#capture-library[hidden],
+#capture-library-title[hidden],
+#capture-library-bar[hidden],
+#capture-stop-all[hidden],
+#capture-pack-gate[hidden] { display: none !important; }
+
+.capture-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-height: 132px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  background: var(--deep);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.capture-row.is-entering {
+  animation: capture-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: var(--accent);
+}
+
+.capture-row.is-leaving {
+  overflow: hidden;
+  pointer-events: none;
+  animation: capture-out 0.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.capture-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  margin-right: auto;
+}
+
+.capture-copy strong,
+.capture-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.capture-copy span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.capture-row-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.capture-row-actions button {
+  white-space: nowrap;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.capture-row-actions button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.capture-row-actions .capture-delete:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+#capture-pack-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.capture-pack-card {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.capture-pack-mark { color: var(--accent); }
+
+.capture-pack-mark .icon { width: 40px; height: 40px; }
+
+.capture-pack-card h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.capture-pack-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.capture-pack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.capture-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.capture-confirm-actions button { width: 100%; }
+
+.capture-confirm-actions .ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.capture-confirm-actions .danger {
+  background: var(--danger);
+  color: var(--ink);
+  border: 0;
+}
+
+@keyframes capture-shake {
+  0%, 100% { transform: translateX(0); }
+  12% { transform: translateX(-7px); }
+  28% { transform: translateX(7px); }
+  44% { transform: translateX(-5px); }
+  60% { transform: translateX(5px); }
+  76% { transform: translateX(-2px); }
+  88% { transform: translateX(2px); }
+}
+
+@keyframes capture-breathe {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.28; transform: scale(0.72); }
+}
+
+@keyframes capture-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes capture-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+    max-height: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capture-row.is-entering,
+  .capture-row.is-leaving,
+  .capture-line.is-entering .capture-field,
+  .capture-line.is-leaving,
+  .capture-field input.is-hint,
+  .capture-stop.is-live .capture-rec { animation: none; }
+}

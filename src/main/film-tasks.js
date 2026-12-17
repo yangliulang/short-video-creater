@@ -3,7 +3,7 @@ const path = require("path")
 const os = require("os")
 const { execFileSync, execFile } = require("child_process")
 const { app } = require("electron")
-const { jobsRoot, libraryRoot, resolveJob, fileInside } = require("./files")
+const { jobsRoot, libraryRoot, keepLibraryFile, resolveJob, fileInside } = require("./files")
 const { speechLines } = require("./burn-subs")
 
 function tasksFile() {
@@ -273,6 +273,15 @@ function publishFilm(file, folderLabel, fileLabel) {
   return dir
 }
 
+function freeFilmCopy(file, task) {
+  const dir = resolveJob(task && task.jobId)
+  if (!dir) return
+  let record = {}
+  try { record = JSON.parse(fs.readFileSync(path.join(dir, "result.json"), "utf8")) } catch { record = {} }
+  if (!record.free) return
+  keepLibraryFile(file, ["自由创作", "视频"], path.basename(String(file || "")))
+}
+
 function publishFinishedFilm(file, task) {
   const jobs = jobRecords()
   const jobId = String(task && task.jobId || "")
@@ -281,7 +290,9 @@ function publishFinishedFilm(file, task) {
     job = { jobId, title: task && task.name || "未命名片子", source: task && task.source || "", films: "", dir: jobId }
     jobs.push(job)
   }
-  return publishFilm(file, folderFor(job, jobs), task && task.version)
+  const dir = publishFilm(file, folderFor(job, jobs), task && task.version)
+  freeFilmCopy(file, task)
+  return dir
 }
 
 function retireLooseFilms() {

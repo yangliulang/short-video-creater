@@ -1,6 +1,6 @@
 const fs = require("fs")
 const path = require("path")
-const { execFile, spawn } = require("child_process")
+const { execFile, execFileSync, spawn } = require("child_process")
 const { app, shell } = require("electron")
 
 const PACKS = {
@@ -10,6 +10,22 @@ const PACKS = {
     extensionId: "pdcealamjckdfdadiihbibflmoglopdh",
     extensionName: "直播中控连接器",
     reason: "随机播放、顺序轮播、预热、讲解、库存和排序，都要经过它跟浏览器里的中控台说话。",
+  },
+  "shop-publish": {
+    id: "shop-publish",
+    name: "抖店商品发布",
+    extensionId: "ahdjnjmebbpbopjkfdobffbaojllegdk",
+    extensionName: "抖店商品发布",
+    reason: "店群和商品发布都要经过它，连到 Chrome 里已经打开的店铺。",
+    watchRunning: true,
+  },
+  "live-capture": {
+    id: "live-capture",
+    name: "直播录制",
+    extensionId: "ildnmgklfofkacdkckdkgkaaokkliefn",
+    extensionName: "直播录制",
+    reason: "打开直播间、录下页面里的声音，都要经过它跟 Chrome 里的这个标签页说话。",
+    watchRunning: true,
   },
 }
 
@@ -22,6 +38,17 @@ function chromeApps() {
 
 function chromeInstalled() {
   return chromeApps().some((item) => fs.existsSync(item))
+}
+
+function chromeRunning() {
+  if (!chromeInstalled()) return false
+  if (process.platform !== "darwin") return true
+  try {
+    execFileSync("pgrep", ["-x", "Google Chrome"], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function chromeUserData() {
@@ -70,7 +97,7 @@ function extensionRecord(extensionId) {
 }
 
 function packDir(pack) {
-  const packaged = path.join(process.resourcesPath, "live-shelf", "extension")
+  const packaged = path.join(process.resourcesPath, pack.id, "extension")
   if (app.isPackaged && fs.existsSync(path.join(packaged, "manifest.json"))) return packaged
   const dev = path.join(app.getAppPath(), "chrome-extension", pack.id)
   if (fs.existsSync(path.join(dev, "manifest.json"))) return dev
@@ -85,14 +112,20 @@ function packStatus(id) {
   const pack = packOf(id)
   if (!pack) return { id: String(id || ""), ready: false, missing: "unknown" }
   const chrome = chromeInstalled()
+  const running = chromeRunning()
   const found = chrome ? extensionRecord(pack.extensionId) : { installed: false, enabled: false }
-  const missing = !chrome ? "chrome" : !found.installed ? "extension" : !found.enabled ? "disabled" : ""
+  let missing = ""
+  if (!chrome) missing = "chrome"
+  else if (pack.watchRunning && !running) missing = "closed"
+  else if (!found.installed) missing = "extension"
+  else if (!found.enabled) missing = "disabled"
   return {
     id: pack.id,
     name: pack.name,
     extensionName: pack.extensionName,
     reason: pack.reason,
     chrome,
+    running,
     installed: found.installed,
     enabled: found.enabled,
     ready: !missing,
@@ -101,7 +134,9 @@ function packStatus(id) {
 }
 
 function openChrome(url) {
-  const child = spawn("open", ["-a", "Google Chrome", url], { detached: true, stdio: "ignore" })
+  const args = ["-a", "Google Chrome"]
+  if (url) args.push(url)
+  const child = spawn("open", args, { detached: true, stdio: "ignore" })
   child.unref()
 }
 
@@ -126,6 +161,10 @@ async function revealPack(id) {
     return { ok: true, opened: "chrome-download" }
   }
   const status = packStatus(pack.id)
+  if (status.missing === "closed") {
+    openChrome()
+    return { ok: true, opened: "chrome" }
+  }
   if (status.missing === "disabled") {
     openChrome("chrome://extensions")
     return { ok: true, opened: "extensions" }

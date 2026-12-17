@@ -777,6 +777,10 @@ async function askShelf(input) {
     commit: !!(input && input.commit),
     start: !!(input && input.start),
     half: !!(input && input.half),
+    known: (Array.isArray(input && input.known) ? input.known : [])
+      .map((id) => String(id || "").replace(/\D/g, ""))
+      .filter((id) => id.length >= 8)
+      .slice(0, 500),
   }
   if (action === "import") return waitForHost(command, 180000)
   const direct = await deliverShelfToChrome(command)

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <script src="../shell/theme.js"></script>
+    <script src="../shell/auth.js"></script>
+    <title>商品管理</title>
+    <link rel="stylesheet" href="../shell/styles.css" />
+    <link rel="stylesheet" href="shop.css" />
+  </head>
+  <body class="shop-page">
+    <div class="page-head">
+      <div class="page-title-row">
+        <span class="page-title-icon" data-icon="shop"></span>
+        <h1>
+          <span>商品管理</span>
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">先打开 Chrome，并装上抖店商品发布。在这里填店铺管理后台。点创建商品后，会打开后台并点商品创建，再把图片和表格填进页面。填完是直接发布、存入草稿，还是留给你自己点，在弹窗里选。</span>
+          </button>
+        </h1>
+      </div>
+    </div>
+    <div id="shop-board">
+      <form id="shop-form" hidden>
+        <label>
+          <span>店铺管理后台</span>
+          <input id="shop-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://fxg.jinritemai.com/ffa/g/list" value="https://fxg.jinritemai.com/ffa/g/list?btm_ppre=a2427.b76571.c902327.d871297&btm_pre=a2427.b76571.c902327.d871297&btm_show_id=c49a33b5-0f73-4d90-91a9-10c7b8fe1ece" />
+        </label>
+        <div class="shop-folder">
+          <label>
+            <span>产品文件夹</span>
+            <input id="shop-folder" readonly placeholder="选择放着主图、详情和资料的文件夹" />
+          </label>
+          <button id="shop-pick" class="ghost" type="button">选择文件夹</button>
+        </div>
+        <p id="shop-counts" class="shop-note">还没有选择产品文件夹。</p>
+        <p class="shop-note">文件夹里用「主图」「详情」「资料」三个子文件夹分开。根目录放发布必填.xlsx，商品标题和各项必填都写在这张表里。有主视频时，详细页会把它传上去。点创建商品之后，先选直接发布、存入草稿，或填完留给自己点。进入详细页后，按表里的单个价格和单个现货库存填上。</p>
+        <div class="shop-actions">
+          <button id="shop-fill" type="button">创建商品</button>
+          <button id="shop-refill" class="ghost" type="button">重新填写</button>
+        </div>
+        <p id="shop-status" class="shop-note" aria-live="polite"></p>
+      </form>
+      <div id="shop-pack-gate" hidden>
+        <div class="shop-pack-card">
+          <div class="shop-pack-mark" data-icon="shop"></div>
+          <h2 id="shop-pack-title">正在确认抖店商品发布</h2>
+          <p id="shop-pack-copy">先看 Chrome 有没有打开，以及浏览器里有没有装上抖店商品发布。</p>
+          <div class="shop-pack-actions">
+            <button id="shop-pack-install" type="button">安装扩展</button>
+            <button id="shop-pack-again" class="ghost" type="button">我装好了</button>
+            <button id="shop-pack-back" class="ghost" type="button">先返回</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="shop-create" class="name-dialog" hidden>
+      <div class="name-dialog-card" role="dialog" aria-modal="true" aria-labelledby="shop-create-title">
+        <strong id="shop-create-title">创建商品</strong>
+        <p>图片和发布必填会先填进页面。填完之后怎么处理？</p>
+        <div class="shop-create-actions">
+          <button type="button" data-mode="publish">直接发布</button>
+          <button class="ghost" type="button" data-mode="draft">存入草稿</button>
+          <button class="ghost" type="button" data-mode="manual">填完我自己点</button>
+          <button class="ghost" type="button" data-mode="">取消</button>
+        </div>
+      </div>
+    </div>
+    <script src="../shell/routes.js"></script>
+    <script src="../shell/icons.js"></script>
+    <script src="../shell/history.js"></script>
+    <script src="shop.js"></script>
+  </body>
+</html>

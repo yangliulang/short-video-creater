@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "直播录制",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1vibsvY1dApPFY9IHnQqYyK1xdkxwQMnji1CjmiltdOuLcHh+wAjGsNqT+tavV56KgYRo7tysRBog2CGghZGl3xkhjPdeumieZd4McwL7NfPPCHo11yUEbaYBrKmLLzJWS/7nhopK0elwSPfxqgv80sXnY+kmXh3S4FfZZjNVF8AT2huydU8Ewedtfs4ZWP2THXnDMpGbWDat2BFwUMLurKk3ZwxTtVodtW2oAxKfr75qZgty7PVZcNaAhF8BrOl6qwvnE7whOwRY8vqakuI/cLgUpan6einPPKnayzv1/0YDAqR0Vocr7Bjq+j8/0tZPxs+p3QqQPXZ/T65h8z/0QIDAQAB",
+  "description": "打开抖音直播间，把这个页面里正在播放的声音录下来。",
+  "permissions": ["tabs", "tabCapture", "offscreen", "scripting", "nativeMessaging", "storage", "alarms", "windows"],
+  "host_permissions": [
+    "https://*.douyin.com/*",
+    "https://*.iesdouyin.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

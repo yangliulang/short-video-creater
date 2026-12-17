@@ -28,8 +28,7 @@ function showError(message) {
 function showResult(record) {
   current = record
   const probe = record.probe || {}
-  document.querySelector("#meta").textContent =
-    `${clock(probe.duration)} · ${probe.width || "?"}×${probe.height || "?"} · 每秒 ${probe.frameRate || "?"} 帧`
+  paintMeta(probe)
   const sourceName = record.source ? record.source.split(/[/\\]/).pop() : "片子"
   const shown = (record.name || "").trim() || sourceName
   document.querySelector("#project-name").value = record.name || ""
@@ -54,18 +53,24 @@ function showResult(record) {
     dropName.textContent = sourceName
     analyzeFile.hidden = true
   }
-  document.querySelector("h1").textContent = shown
-  document.querySelector("#intro").textContent = `${shown} 的分析结果。可以先重新分析，再从右边进入二创。`
+  document.querySelector("#page-title").textContent = "查看分析"
+  const pieceTitle = document.querySelector("#piece-title")
+  if (pieceTitle) pieceTitle.textContent = shown
   document.querySelector("#intake").hidden = true
   document.querySelector("#source-name").textContent = sourceName
   document.querySelector("#source-preview").src = (record.frames && record.frames[0] && record.frames[0].url) || ""
   const lines = document.querySelector("#lines")
   lines.replaceChildren()
-  if (record.transcriptError) {
+  const spoken = record.lines || []
+  const heard = spoken.some((line) => String(line.text || "").trim())
+  if (record.transcriptError && !heard && !spoken.some((line) => String(line.story || "").trim())) {
     const item = document.createElement("li")
-    item.textContent = `转写没有完成：${record.transcriptError}`
+    item.className = "spoken-miss"
+    const note = document.createElement("p")
+    note.textContent = "口播这一步没写成。"
+    item.append(note, writeSpeechButton())
     lines.append(item)
-  } else if (!(record.lines || []).length) {
+  } else if (!spoken.length) {
     const item = document.createElement("li")
     item.textContent = "没有识别到口播。"
     lines.append(item)
@@ -73,39 +78,24 @@ function showResult(record) {
     for (const line of record.lines) {
       const item = document.createElement("li")
       item.className = "spoken-line"
-      const head = document.createElement("div")
-      head.className = "spoken-line-head"
-      const time = document.createElement("time")
-      time.textContent = line.end != null ? `${clock(line.start)} – ${clock(line.end)}` : clock(line.start)
-      head.append(time)
-      if (line.frame) {
-        const button = document.createElement("button")
-        button.type = "button"
-        button.className = "view-frame"
-        button.dataset.icon = "eye"
-        button.textContent = "查看原图"
-        mountIcons(button)
-        button.addEventListener("click", () => openFrame(line.frame, time.textContent))
-        head.append(button)
-      }
-      const fields = document.createElement("div")
-      fields.className = "spoken-fields"
-      const addField = (label, value, className) => {
+      const addPair = (label, value, className) => {
+        const pair = document.createElement("div")
+        pair.className = "spoken-pair"
         const name = document.createElement("span")
         name.className = "spoken-label"
         name.textContent = label
         const body = document.createElement("p")
         body.className = className
         body.textContent = value
-        fields.append(name, body)
+        pair.append(name, body)
+        item.append(pair)
       }
-      addField("文案", line.text || "这一句没有识别到字。", "spoken-copy")
-      addField("故事", line.story || "这一段还没有故事。", "line-story")
-      item.append(head, fields)
+      addPair("文案", line.text || "这一句没有识别到字。", "spoken-copy")
+      addPair("故事", line.story || "这一段还没有故事。", "line-story")
       lines.append(item)
     }
   }
-  renderReview(record.review)
+  renderReview(record.review, record.transcriptError)
   const frames = document.querySelector("#frames")
   frames.replaceChildren()
   const shots = record.frames || []
@@ -132,14 +122,11 @@ function showResult(record) {
     frames.append(figure)
   }
   document.querySelector("#meta").hidden = false
-  const again = document.querySelector("#reanalyze")
-  again.hidden = !record.id
-  document.querySelector("#edit-script").hidden = !record.id
+  document.querySelector("#analysis-bar").hidden = !record.id
   resultNode.hidden = false
-  showMap(mapMode || "analysis")
 }
 
-function renderReview(review) {
+function renderReview(review, transcriptError) {
   const root = document.querySelector("#review")
   if (!root) return
   root.replaceChildren()
@@ -152,11 +139,13 @@ function renderReview(review) {
     root.append(empty)
     return
   }
-  const group = (title, items, kind) => {
+  const group = (title, items, kind, icon) => {
     const block = document.createElement("div")
     block.className = kind
     const heading = document.createElement("h4")
+    heading.dataset.icon = icon
     heading.textContent = title
+    mountIcons(heading)
     const list = document.createElement("ul")
     for (const text of items) {
       const item = document.createElement("li")
@@ -171,7 +160,7 @@ function renderReview(review) {
     block.append(heading, list)
     return block
   }
-  root.append(group("优点", strengths, "review-good"), group("缺点", weaknesses, "review-bad"))
+  root.append(group("优点", strengths, "review-good", "check"), group("缺点", weaknesses, "review-bad", "close"))
 }
 
 function projectName() {
@@ -183,22 +172,32 @@ const analysisProgress = mountAnalysisProgress(statusNode)
 async function run(input) {
   showError("")
   setBusy(true)
-  const hadResult = !resultNode.hidden
+  const again = document.querySelector("#again")
+  const fromAgain = !!(again && !again.hidden)
+  const hadResult = !resultNode.hidden || fromAgain
   if (hadResult) resultNode.hidden = true
+  if (fromAgain) beginAgainRun()
   analysisProgress.reset(!!input.url)
   try {
-    const record = await window.pianxi.analyze({ ...input, name: projectName() })
+    const record = await window.pianxi.analyze({
+      ...input,
+      name: projectName(),
+      jobId: fromAgain && current && current.id ? current.id : "",
+    })
     analysisProgress.finish()
     showResult(record)
+    if (fromAgain) resultNode.hidden = true
     if (record.id) {
       const state = history.state && typeof history.state === "object" ? history.state : {}
       history.replaceState(state, "", pageHref("analysis", { job: record.id }))
     }
     analysisProgress.hide()
+    if (fromAgain) closeAgain({ reveal: true })
   } catch (error) {
     analysisProgress.hide()
-    if (hadResult && current) resultNode.hidden = false
     showError(error.message || String(error))
+    if (fromAgain) closeAgain({ reveal: hadResult && !!current })
+    else if (hadResult && current) resultNode.hidden = false
   } finally {
     setBusy(false)
   }
@@ -214,7 +213,8 @@ document.querySelector("#project-name").addEventListener("input", () => {
     const name = projectName()
     current.name = await window.pianxi.renameJob(current.id, name)
     const sourceName = current.source ? current.source.split(/[/\\]/).pop() : "片子"
-    document.querySelector("#intro").textContent = `${current.name || sourceName} 的分析结果。可以先重新分析，再从右边进入二创。`
+    const pieceTitle = document.querySelector("#piece-title")
+    if (pieceTitle) pieceTitle.textContent = current.name || sourceName
   }, 400)
 })
 
@@ -311,7 +311,6 @@ drop.addEventListener("drop", (event) => {
   stageLocalFile(file)
 })
 
-const mapPreview = document.querySelector("#map-preview")
 const mapStage = document.querySelector("#map-stage")
 const mapOverlay = document.querySelector("#map-overlay")
 let current = null
@@ -330,20 +329,28 @@ function frameMarkdown(markdown) {
 function markdownFor(mode) {
   if (!current) return ""
   const raw = mode === "timeline" ? current.timelineMarkdown : current.analysisMarkdown
-  return frameMarkdown(raw)
+  return frameMarkdown(raw).replace(/转写没有完成：[^\n]*/g, "口播这一步没写成。")
 }
 
-function showMap(mode) {
-  mapMode = mode
-  renderMindmap(mapPreview, markdownFor(mode))
-  document.querySelector("#map-label").textContent = mode === "timeline" ? "分镜" : "分析稿"
-  document.querySelector("#map-title").textContent = mode === "timeline" ? "分镜" : "分析图"
-  document.querySelector("#show-timeline").classList.toggle("active", mode === "timeline")
-  document.querySelector("#show-analysis").classList.toggle("active", mode === "analysis")
-  requestAnimationFrame(() => {
-    view = fitMindmap(mapPreview) || view
-  })
+function writeSpeechButton() {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.dataset.icon = "mic"
+  button.textContent = "写出口播"
+  mountIcons(button)
+  button.addEventListener("click", () => openAgain())
+  return button
 }
+
+function paintMeta(probe) {
+  const time = document.querySelector("#meta-time")
+  const size = document.querySelector("#meta-size")
+  const rate = document.querySelector("#meta-rate")
+  if (time) time.textContent = probe && Number(probe.duration) ? clock(probe.duration) : "—"
+  if (size) size.textContent = probe && probe.width && probe.height ? `${probe.width}×${probe.height}` : "—"
+  if (rate) rate.textContent = probe && probe.frameRate ? `每秒 ${probe.frameRate}` : "—"
+}
+
 
 function applyView() {
   const board = mapStage.querySelector(".mindmap-board")
@@ -365,109 +372,177 @@ function closeMap() {
   mapOverlay.hidden = true
 }
 
-mapPreview.addEventListener("click", openMap)
-document.querySelector("#open-map").addEventListener("click", openMap)
 document.querySelector("#map-close").addEventListener("click", closeMap)
 document.querySelector("#map-fit").addEventListener("click", () => {
   view = fitMindmap(mapStage) || view
 })
-document.querySelector("#show-analysis").addEventListener("click", () => showMap("analysis"))
-document.querySelector("#show-timeline").addEventListener("click", () => showMap("timeline"))
-document.querySelector("#open-source").addEventListener("click", () => {
-  if (!current) return
-  const file = mapMode === "timeline" ? current.timelinePath : current.analysisPath
-  if (file) window.pianxi.openFile(file)
-})
+async function openSaved(file, missing) {
+  if (!file || !window.pianxi.openFile) {
+    showToast(missing)
+    return
+  }
+  try {
+    const error = await window.pianxi.openFile(file)
+    if (error) showToast(String(error))
+  } catch (error) {
+    showToast(error.message || missing)
+  }
+}
+
 document.querySelector("#source-card").addEventListener("click", () => {
-  if (current && current.source) window.pianxi.openFile(current.source)
+  openSaved(current && current.source, "找不到这条视频。")
 })
 document.querySelector("#edit-script").addEventListener("click", () => {
   if (!current || !current.id) return
   location.assign(pageHref("script", { job: current.id }))
 })
 
-let againPop = null
+const statusHome = { parent: statusNode.parentNode, next: statusNode.nextSibling }
+const againLead = "再分析一遍这条片子。"
+const againLeadRun = "正在重新分析这条片子。"
+let againToken = 0
 
-function closeAgain() {
-  if (againPop) againPop.remove()
-  againPop = null
-}
-
-function placeAgain(anchor) {
-  if (!againPop || !anchor.isConnected) {
-    closeAgain()
+function placeProgress(inAgain) {
+  const slot = document.querySelector("#again-slot")
+  if (inAgain) {
+    if (slot && statusNode.parentNode !== slot) slot.append(statusNode)
     return
   }
-  const rect = anchor.getBoundingClientRect()
-  const gap = 8
-  const width = Math.min(280, window.innerWidth - 16)
-  againPop.style.width = `${width}px`
-  const height = againPop.offsetHeight
-  let left = rect.left + rect.width / 2 - width / 2
-  left = Math.max(8, Math.min(left, window.innerWidth - width - 8))
-  let top = rect.top - height - gap
-  const below = top < 8
-  if (below) top = rect.bottom + gap
-  againPop.style.left = `${left}px`
-  againPop.style.top = `${top}px`
-  againPop.classList.toggle("is-below", below)
-  againPop.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`)
+  if (statusNode.parentNode !== statusHome.parent) {
+    statusHome.parent.insertBefore(statusNode, statusHome.next)
+  }
 }
 
-function askReanalyze(anchor) {
-  closeAgain()
-  const pop = document.createElement("div")
-  pop.className = "cast-confirm"
-  const text = document.createElement("p")
-  text.textContent = "再分析一遍这条片子？口播会按一句完整的话重新切开。调用模型之前，仍会先告诉你费用。"
-  const choice = document.createElement("div")
-  choice.className = "cast-confirm-actions"
-  const cancel = document.createElement("button")
-  cancel.type = "button"
-  cancel.className = "ghost"
-  cancel.textContent = "取消"
-  cancel.addEventListener("click", (event) => {
-    event.stopPropagation()
-    closeAgain()
-  })
-  const go = document.createElement("button")
-  go.type = "button"
-  go.textContent = "重新分析"
-  go.addEventListener("click", (event) => {
-    event.stopPropagation()
-    closeAgain()
-    const name = projectName()
-    if (!name) {
-      showToast("先给这条片子起个名字。")
-      return
-    }
-    const source = current && current.source
-    const url = current && String(current.url || "").trim()
-    if (source) run({ filePath: source })
-    else if (url) run({ url })
-    else showToast("找不到原来的视频，没法重新分析。")
-  })
-  choice.append(cancel, go)
-  pop.append(text, choice)
-  document.body.append(pop)
-  againPop = pop
-  placeAgain(anchor)
+function fillAgainFacts(probe) {
+  const root = document.querySelector("#again-facts")
+  const duration = probe && Number(probe.duration) ? clock(probe.duration) : "—"
+  const frame = probe && probe.width && probe.height ? `${probe.width}×${probe.height}` : "—"
+  const rate = probe && probe.frameRate ? `每秒 ${probe.frameRate}` : "—"
+  const rows = [["时长", duration], ["画面", frame], ["帧率", rate]]
+  root.replaceChildren()
+  for (const [label, value] of rows) {
+    const cell = document.createElement("div")
+    const name = document.createElement("span")
+    name.textContent = label
+    const body = document.createElement("strong")
+    body.textContent = value
+    cell.append(name, body)
+    root.append(cell)
+  }
 }
 
-document.querySelector("#reanalyze").addEventListener("click", (event) => {
-  event.stopPropagation()
+function openAgain() {
   if (!current || !current.id) return
-  askReanalyze(event.currentTarget)
+  againToken += 1
+  const panel = document.querySelector("#again")
+  panel.classList.remove("is-leaving")
+  const source = current.source || ""
+  const url = String(current.url || "").trim()
+  const useFile = !!source
+  const sourceName = source ? source.split(/[/\\]/).pop() : ""
+  document.querySelector("#again-lead").textContent = againLead
+  document.querySelector("#again-kind").textContent = useFile ? "用成片" : (url ? "用链接" : "原来的片子")
+  document.querySelector("#again-title").textContent = projectName() || current.name || "这条片子"
+  document.querySelector("#again-where").textContent = useFile
+    ? sourceName
+    : (url || "找不到原来的视频，没法重新分析。")
+  fillAgainFacts(current.probe)
+  const film = document.querySelector("#again-film")
+  if (useFile) {
+    const next = `pianxi://frame/?path=${encodeURIComponent(source)}`
+    if (film.getAttribute("src") !== next) film.src = next
+    film.hidden = false
+  } else {
+    film.pause()
+    film.removeAttribute("src")
+    film.hidden = true
+  }
+  document.querySelector("#again-step-download").hidden = useFile || !url
+  document.querySelector("#again-plan").hidden = false
+  document.querySelector("#again-plan-note").hidden = useFile || !url
+  document.querySelector("#again-actions").hidden = false
+  document.querySelector("#again-flow-hint").textContent = "确认之后按这个顺序重做"
+  document.querySelector("#again-go").disabled = !useFile && !url
+  placeProgress(false)
+  statusNode.hidden = true
+  resultNode.hidden = true
+  panel.hidden = false
+}
+
+function beginAgainRun() {
+  document.querySelector("#again-lead").textContent = againLeadRun
+  document.querySelector("#again-plan").hidden = true
+  document.querySelector("#again-plan-note").hidden = true
+  document.querySelector("#again-actions").hidden = true
+  document.querySelector("#again-flow-hint").textContent = "正在按这个顺序重做"
+  placeProgress(true)
+}
+
+function closeAgain({ reveal = true } = {}) {
+  const film = document.querySelector("#again-film")
+  if (film) film.pause()
+  const panel = document.querySelector("#again")
+  if (!panel || panel.hidden) {
+    if (reveal && current) resultNode.hidden = false
+    return
+  }
+  const token = ++againToken
+  const finish = () => {
+    if (token !== againToken) return
+    panel.hidden = true
+    panel.classList.remove("is-leaving")
+    placeProgress(false)
+    if (reveal && current) {
+      resultNode.hidden = false
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      if (!reduce) {
+        resultNode.classList.add("is-returning")
+        const done = (event) => {
+          if (event.target !== resultNode) return
+          resultNode.classList.remove("is-returning")
+          resultNode.removeEventListener("animationend", done)
+        }
+        resultNode.addEventListener("animationend", done)
+      }
+    }
+  }
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    finish()
+    return
+  }
+  panel.classList.add("is-leaving")
+  const onEnd = (event) => {
+    if (event.target !== panel || event.animationName !== "again-out") return
+    panel.removeEventListener("animationend", onEnd)
+    finish()
+  }
+  panel.addEventListener("animationend", onEnd)
+}
+
+function startAgain() {
+  const name = projectName()
+  if (!name) {
+    showToast("先给这条片子起个名字。")
+    return
+  }
+  const source = current && current.source
+  const url = current && String(current.url || "").trim()
+  if (source) run({ filePath: source })
+  else if (url) run({ url })
+  else showToast("找不到原来的视频，没法重新分析。")
+}
+
+document.querySelector("#again-cancel").addEventListener("click", () => {
+  if (document.querySelector("#reanalyze").disabled) return
+  closeAgain({ reveal: true })
 })
 
-document.addEventListener("click", (event) => {
-  if (!againPop || againPop.contains(event.target) || event.target.closest("#reanalyze")) return
-  closeAgain()
-})
+document.querySelector("#again-go").addEventListener("click", startAgain)
 
-window.addEventListener("resize", () => {
-  const anchor = document.querySelector("#reanalyze")
-  if (againPop && anchor) placeAgain(anchor)
+document.querySelector("#reanalyze").addEventListener("click", () => {
+  if (!current || !current.id) return
+  if (document.querySelector("#reanalyze").disabled) return
+  openAgain()
 })
 
 mapStage.addEventListener("wheel", (event) => {
@@ -491,7 +566,8 @@ mapStage.addEventListener("pointermove", (event) => {
 mapStage.addEventListener("pointerup", () => { drag = null })
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return
-  if (againPop) closeAgain()
+  const again = document.querySelector("#again")
+  if (again && !again.hidden && !document.querySelector("#reanalyze").disabled) closeAgain({ reveal: true })
   else if (!frameOverlay.hidden) closeFrame()
   else closeMap()
 })
@@ -517,6 +593,7 @@ frameOverlay.addEventListener("click", (event) => {
 })
 
 const requestedJob = new URLSearchParams(location.search).get("job")
+if (requestedJob) document.querySelector("#page-title").textContent = "查看分析"
 const requestedClip = new URLSearchParams(location.search).get("clip")
 if (!requestedJob && requestedClip) {
   window.pianxi.watchClip(requestedClip).then((clip) => {

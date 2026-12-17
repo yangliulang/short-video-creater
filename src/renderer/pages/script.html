@@ -71,31 +71,61 @@
       </aside>
       <main>
         <section id="piece-intake" hidden>
-          <label class="field">
-            这条片子的名字
-            <input id="piece-name" type="text" maxlength="80" placeholder="例如：抖店代播" />
-          </label>
-          <div class="link-row">
-            <label class="field">
-              抖音或其他视频链接
-              <input id="piece-url" type="text" placeholder="贴整段分享，或只贴 https 链接" />
-            </label>
-            <button id="piece-analyze-url" data-icon="link" type="button">分析链接</button>
-          </div>
-          <div id="piece-drop">
-            <div id="piece-drop-empty" data-icon="upload">把已经做好的片子拖到这里，或点击选择</div>
-            <video id="piece-drop-video" hidden controls></video>
-            <p id="piece-drop-name" hidden></p>
-          </div>
-          <div class="piece-file-actions">
-            <button id="piece-reselect" class="ghost" data-icon="refresh" type="button" hidden>重新选择</button>
-            <button id="piece-analyze-file" data-icon="play" type="button" hidden>分析这条视频</button>
-          </div>
-          <input id="piece-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" hidden />
-          <div id="piece-progress" class="analysis-progress" hidden></div>
-          <div id="piece-error" class="piece-error" hidden>
-            <strong></strong>
-            <p></p>
+          <div class="piece-stage">
+            <div class="piece-board">
+              <div class="piece-sources">
+                <label class="field piece-name">
+                  <span class="piece-inset">
+                    <em>名字</em>
+                    <input id="piece-name" type="text" maxlength="80" placeholder="这条片子的名字" />
+                  </span>
+                </label>
+                <div class="piece-path">
+                  <div class="link-row">
+                    <label class="field">
+                      <span class="piece-inset">
+                        <em>链接</em>
+                        <input id="piece-url" type="text" placeholder="贴整段分享，或只贴 https 链接" />
+                      </span>
+                    </label>
+                    <button id="piece-analyze-url" data-icon="link" type="button">分析链接</button>
+                  </div>
+                </div>
+                <div class="piece-or" aria-hidden="true"><span>或</span></div>
+                <div class="piece-path">
+                  <span class="piece-kicker">用成片</span>
+                  <div id="piece-drop">
+                    <div id="piece-drop-empty" data-icon="upload">把已经做好的片子拖到这里，或点击选择</div>
+                    <video id="piece-drop-video" hidden controls></video>
+                    <p id="piece-drop-name" hidden></p>
+                  </div>
+                  <div class="piece-file-actions">
+                    <button id="piece-reselect" class="ghost" data-icon="refresh" type="button" hidden>重新选择</button>
+                    <button id="piece-analyze-file" data-icon="play" type="button" hidden>分析这条视频</button>
+                  </div>
+                </div>
+              </div>
+              <aside class="piece-flow">
+                <div class="piece-flow-head">
+                  <strong>分析过程</strong>
+                  <span>做完一步，再到下一步</span>
+                </div>
+                <ol class="piece-plan">
+                  <li>读取画面</li>
+                  <li>查找变化</li>
+                  <li>抽帧</li>
+                  <li>转写口播</li>
+                  <li>写故事和优缺点</li>
+                  <li>写入分析稿</li>
+                </ol>
+                <div id="piece-progress" class="analysis-progress" hidden></div>
+              </aside>
+            </div>
+            <div id="piece-error" class="piece-error" hidden>
+              <strong></strong>
+              <p></p>
+            </div>
+            <input id="piece-file" type="file" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.mkv,.webm" hidden />
           </div>
         </section>
         <div id="segments"></div>
@@ -153,7 +183,7 @@
       <form id="name-dialog-form" class="name-dialog-card">
         <strong>先给项目起个名字</strong>
         <p>这个名字会显示在首页的项目里。写好之后再进入编辑。</p>
-        <input id="name-dialog-input" type="text" maxlength="80" placeholder="例如：抖店代播" />
+        <input id="name-dialog-input" type="text" maxlength="80" placeholder="这条片子的名字" />
         <p id="name-dialog-error" class="note" hidden></p>
         <div class="name-dialog-actions">
           <button id="name-dialog-cancel" class="ghost" type="button">取消</button>

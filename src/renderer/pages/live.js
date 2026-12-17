@@ -15,6 +15,7 @@ const scriptButton = document.querySelector("#live-script")
 
 let products = []
 let opened = null
+let showcaseArrive = new Set()
 let pickedIds = []
 let liveLineup = []
 let lineupArriving = new Set()
@@ -1402,6 +1403,7 @@ function showStudio(product) {
   markStageReelCurrent()
   syncStudioChrome()
   ensureBrowserPack(true)
+  applyRememberedStage(product)
 }
 
 function openDialog(dialog) {
@@ -1698,7 +1700,7 @@ function paintLivePhrases(product) {
   }
   const topics = document.querySelector("#live-steer-topics")
   if (topics) {
-    const keep = new Set(["样子", "吉祥寓意", "摆放位置", "养护省心", "果期成长", "发货情况", "尺寸大小", "价格", "富贵子盆栽", "典故"])
+    const keep = new Set(["样子", "吉祥寓意", "摆放位置", "好不好用", "使用变化", "发货情况", "尺寸大小", "价格", "产品本身", "典故"])
     for (const button of [...topics.querySelectorAll(".cue-steer-topic")]) {
       if (!keep.has(button.textContent.trim())) button.remove()
     }
@@ -1923,6 +1925,23 @@ function clipStillFile(file) {
   return /\.(png|jpe?g|webp)$/i.test(String(file || ""))
 }
 
+function shelfOriginalStill(file) {
+  const abs = String(file || "").replace(/\\/g, "/")
+  return clipStillFile(abs) && abs.includes("/live-shelf-pics/") && !abs.includes("/showcase/")
+}
+
+function addedStillList(product) {
+  const materials = product && Array.isArray(product.materialList) ? product.materialList : []
+  const picked = materials.filter((item) => item && item.path && clipStillFile(item.path))
+  if (picked.length) return picked
+  const designs = product && Array.isArray(product.designList) ? product.designList : []
+  return designs.filter((item) => item && item.path && clipStillFile(item.path))
+}
+
+function replacedShelfStill(product) {
+  return addedStillList(product).length > 0
+}
+
 function clipMediaFile(file) {
   return clipVideo.test(file) || clipStillFile(file)
 }
@@ -2032,11 +2051,28 @@ function productFilms(product) {
       main: true,
     })
   }
+  const fresh = replacedShelfStill(product)
   for (const file of clipsOf(product)) {
     const still = clipStillFile(file)
+    if (fresh && still && shelfOriginalStill(file)) continue
     const url = still ? clipPreview(file) : framePreview(file)
     if (!url || films.some((item) => item.url === url || item.path === file)) continue
     films.push({ name: fileName(file), url, path: file, main: false, still })
+  }
+  for (const item of addedStillList(product)) {
+    if (!item.url || !item.path) continue
+    if (films.some((film) => film.path === item.path || film.url === item.url)) continue
+    films.push({ name: item.name || "展示图", url: item.url, path: item.path, main: false, still: true, design: true })
+  }
+  if (product && product.promoUrl) {
+    films.push({
+      name: "产品宣传",
+      url: product.promoUrl,
+      path: product.promoPath || "",
+      main: false,
+      still: false,
+      design: true,
+    })
   }
   return films
 }
@@ -2451,7 +2487,9 @@ function bindPictureControls() {
 function paintPictureList() {
   const host = document.querySelector("#live-picture-list")
   if (!host) return
-  const films = productFilms(opened)
+  const listed = productFilms(opened)
+  const videos = listed.filter((item) => !item.still)
+  const films = videos.filter((item) => item.design).concat(videos.filter((item) => !item.design), listed.filter((item) => item.still))
   const current = document.querySelector("#film")
   const currentSrc = current && (current.dataset.shown || current.dataset.src || current.currentSrc || "")
   ensureClipAccess(films.filter((item) => item.path).map((item) => item.path))
@@ -2460,39 +2498,46 @@ function paintPictureList() {
     mountIcons(host)
     return
   }
-  host.replaceChildren(...films.map((item) => {
+  const cards = films.filter((item) => !item.still).map((item) => {
     const card = document.createElement("div")
-    card.className = `live-picture-pick ${item.main ? "is-main" : "is-clip"}${item.still ? " is-still" : ""}`
+    card.className = `live-picture-pick ${item.main ? "is-main" : "is-clip"}`
     if (currentSrc && currentSrc === item.url) card.classList.add("is-current")
+    if (showcaseArrive.has(item.path)) card.classList.add("is-entering")
     const open = document.createElement("button")
     open.type = "button"
-    open.className = "live-picture-open"
-    if (item.still) {
-      const thumb = document.createElement("img")
-      thumb.className = "live-picture-thumb"
-      thumb.alt = ""
-      thumb.src = item.url
-      thumb.addEventListener("error", () => {
-        if (!item.path || thumb.dataset.retried === "1") return
-        thumb.dataset.retried = "1"
-        ensureClipAccess([item.path]).then(() => {
-          const next = item.url.includes("try=") ? item.url : `${item.url}${item.url.includes("?") ? "&" : "?"}try=1`
-          thumb.src = next
-        })
-      })
-      open.setAttribute("aria-label", item.name || "图片")
-      open.append(thumb)
-    } else {
-      const kind = document.createElement("span")
-      kind.className = "live-picture-kind"
-      kind.textContent = item.main ? "主片子" : "宣传片"
-      const name = document.createElement("span")
-      name.className = "live-picture-name"
-      name.textContent = item.name
-      open.append(kind, name)
-    }
+    open.className = "live-picture-open is-video"
+    const thumb = document.createElement("video")
+    thumb.className = "live-picture-thumb"
+    thumb.muted = true
+    thumb.defaultMuted = true
+    thumb.playsInline = true
+    thumb.preload = "metadata"
+    thumb.tabIndex = -1
+    thumb.src = item.url
+    thumb.addEventListener("loadeddata", () => {
+      try { thumb.currentTime = 0.05 } catch {}
+    }, { once: true })
+    const showing = currentSrc && currentSrc === item.url
+    const copy = document.createElement("span")
+    copy.className = "live-picture-copy"
+    const kind = document.createElement("span")
+    kind.className = "live-picture-kind"
+    kind.textContent = item.main ? "主片子" : "宣传片"
+    const name = document.createElement("span")
+    name.className = "live-picture-name"
+    name.textContent = item.name
+    copy.append(kind, name)
+    open.setAttribute("aria-label", item.name || (item.main ? "主片子" : "宣传片"))
+    if (item.main || !showing) open.append(thumb, copy)
+    else open.append(thumb)
     open.addEventListener("click", () => swapLiveFilm(item.url, item))
-    card.append(open)
+    if (!item.main) {
+        const row = document.createElement("div")
+        row.className = "live-picture-row"
+        row.append(open)
+        if (showing) row.dataset.controls = "1"
+        card.append(row)
+      } else card.append(open)
     if (currentSrc && currentSrc === item.url && !item.still) {
       const bar = document.createElement("div")
       bar.className = "live-picture-controls"
@@ -2560,10 +2605,42 @@ function paintPictureList() {
         actions.append(play, mute, gainRow)
         bar.append(seek, actions)
       }
-      card.append(bar)
+      const row = card.querySelector(".live-picture-row")
+      if (row) row.append(bar)
+      else card.append(bar)
     }
     return card
-  }))
+  })
+  const stills = films.filter((item) => item.still)
+  if (stills.length) {
+    const panel = document.createElement("div")
+    panel.className = "live-picture-stills"
+    stills.forEach((item) => {
+      const open = document.createElement("button")
+      open.type = "button"
+      open.className = "live-picture-open"
+      if (currentSrc && currentSrc === item.url) open.classList.add("is-current")
+      if (showcaseArrive.has(item.path) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) open.classList.add("is-entering")
+      const thumb = document.createElement("img")
+      thumb.className = "live-picture-thumb"
+      thumb.alt = ""
+      thumb.src = item.url
+      thumb.addEventListener("error", () => {
+        if (!item.path || thumb.dataset.retried === "1") return
+        thumb.dataset.retried = "1"
+        ensureClipAccess([item.path]).then(() => {
+          const next = item.url.includes("try=") ? item.url : `${item.url}${item.url.includes("?") ? "&" : "?"}try=1`
+          thumb.src = next
+        })
+      })
+      open.setAttribute("aria-label", item.name || "图片")
+      open.append(thumb)
+      open.addEventListener("click", () => swapLiveFilm(item.url, item))
+      panel.append(open)
+    })
+    cards.push(panel)
+  }
+  host.replaceChildren(...cards)
   bindPictureControls()
   syncPictureControls()
   paintRoamPlays()
@@ -2615,7 +2692,10 @@ function hideStageStill() {
     still.removeAttribute("src")
     still.dataset.src = ""
   }
-  if (film) film.dataset.shown = film.dataset.src || ""
+  if (film) {
+    film.style.visibility = ""
+    film.dataset.shown = film.dataset.src || ""
+  }
 }
 
 function showStageStill(url) {
@@ -2626,6 +2706,7 @@ function showStageStill(url) {
   film.dataset.hold = "1"
   film.muted = true
   film.volume = 0
+  film.style.visibility = "hidden"
   try { film.pause() } catch {}
   still.hidden = false
   still.onload = () => fitStageStill()
@@ -2659,8 +2740,41 @@ switchLiveProduct = async function switchLiveProduct(id) {
     const film = document.getElementById("film")
     if (film) film.dataset.shown = ""
   }
-  return switchLiveProductBeforeStill(id)
+  const ok = await switchLiveProductBeforeStill(id)
+  if (ok !== false && opened && opened.id === id) applyRememberedStage(opened)
+  return ok
 }
+
+function rememberedStills(product) {
+  return addedStillList(product)
+}
+
+function applyRememberedStage(product) {
+  if (!product) return
+  const stills = rememberedStills(product)
+  if (stills.length) {
+    const file = stills[0].path
+    const url = stills[0].url || clipPreview(file)
+    void ensureClipAccess(stills.map((item) => item.path)).then(() => {
+      if (!opened || opened.id !== product.id) return
+      showStageStill(clipPreview(file) || url)
+    })
+    return
+  }
+  if (!product.promoUrl) return
+  const stage = document.getElementById("stage")
+  if (stage && stage.classList.contains("is-game")) return
+  void swapLiveFilm(product.promoUrl, {
+    name: "产品宣传",
+    url: product.promoUrl,
+    path: product.promoPath || "",
+    main: false,
+    still: false,
+    design: true,
+  })
+}
+
+window.applyRememberedStage = applyRememberedStage
 
 async function swapLiveFilm(url, item) {
   const film = document.getElementById("film")
@@ -2807,15 +2921,15 @@ function paintBriefCard(brief) {
 }
 
 const plantTopics = [
-  ["meaning", "寓意口彩", "图什么意思，自己摆还是送人"],
-  ["place", "摆放位置", "客厅、玄关、书桌、阳台、办公室"],
-  ["light", "光照需求", "耐阴还是要晒"],
-  ["water", "浇水习惯", "多久浇一次，怕不怕浇多"],
-  ["climate", "温度环境", "怕冷、空调房、南北方"],
-  ["care", "好不好养", "新手费不费事"],
-  ["growth", "生长节奏", "长得快慢，什么时候最好看"],
-  ["soil", "施肥换盆", "什么土，多久喂，要不要换盆"],
-  ["safe", "安全顾虑", "有没有刺，卧室和宠物"],
+  ["meaning", "卖点寓意", "自己用图什么，送人又图什么"],
+  ["place", "使用场景", "家里、办公室、出门，挑实际会用的地方"],
+  ["light", "使用环境", "室内、室外，适合什么样的环境"],
+  ["water", "使用方法", "怎么用，用错了会怎样"],
+  ["climate", "使用条件", "怕冷怕热、潮湿干燥，按实际写"],
+  ["care", "好不好用", "新手费不费事"],
+  ["growth", "用久了怎样", "用一段时间会怎样，没有的不要编"],
+  ["soil", "保养更换", "怎么保养，多久更换配件"],
+  ["safe", "使用注意", "尖角、小孩和宠物，没有依据的不要说死"],
 ]
 
 function readSpecs(dialog) {
@@ -2963,7 +3077,7 @@ async function writeScript(topicIds) {
   const fixed = [specs.look && "外观", specs.size && "尺寸", specs.height && "高度", specs.ship && "发货"].filter(Boolean)
   const talked = chosen.length === plantTopics.length ? "其余全部方面" : chosen.map((item) => item[1]).join("、")
   const label = [fixed.length ? `${fixed.join("、")}按你写的` : "", talked].filter(Boolean).join("，")
-  const ok = await askCost("用 AI 写讲解稿", `按 Doubao-Seed-2.1-turbo 在线价估算，按「${label}」写成一套讲解。根据「${source.category}」和「${source.name}」来写，大约 ${estimate.money}。${replacing}确认后才会调用。`)
+  const ok = await askCost("用 AI 写讲解稿", `按当前语言模型估算，按「${label}」写成一套讲解。根据「${source.category}」和「${source.name}」来写，大约 ${estimate.money}。${replacing}确认后才会调用。`)
   if (!ok) return
   await holdButton(button, "正在写", async () => {
     try {
@@ -3005,8 +3119,8 @@ async function writePhrases(kind) {
   const replacing = existing ? (replies ? "已经写下的回复会被换掉。" : "已经写下的调控会被换掉。") : ""
   const title = replies ? "用 AI 写回复短语" : "用 AI 写调控话术"
   const body = replies
-    ? `按 Doubao-Seed-2.1-turbo 在线价估算，根据「${source.category}」和「${source.name}」，写出大家问得最多的问题该怎么回，大约 ${estimate.money}。${replacing}确认后才会调用。`
-    : `按 Doubao-Seed-2.1-turbo 在线价估算，根据「${source.category}」和「${source.name}」，按这个类目里最合适的讲法写成调控，大约 ${estimate.money}。${replacing}确认后才会调用。`
+    ? `按当前语言模型估算，根据「${source.category}」和「${source.name}」，写出大家问得最多的问题该怎么回，大约 ${estimate.money}。${replacing}确认后才会调用。`
+    : `按当前语言模型估算，根据「${source.category}」和「${source.name}」，按这个类目里最合适的讲法写成调控，大约 ${estimate.money}。${replacing}确认后才会调用。`
   const ok = await askCost(title, body)
   if (!ok) return
   await holdButton(button, "正在写", async () => {
@@ -3038,7 +3152,7 @@ async function designBanner() {
     return
   }
   const replacing = draftBanners.length ? "已经选好的横幅会被换掉。" : ""
-  const ok = await askCost("设计横幅", `按出图在线价，参考富贵子那条透明横幅，用「${source.category}」的植物，把「${source.name}」做成专场横幅，大约 ${estimate.money}。${replacing}确认后才会调用。`)
+  const ok = await askCost("设计横幅", `按出图在线价，用「${source.category || "这个类目"}」把「${source.name}」做成专场横幅，大约 ${estimate.money}。${replacing}确认后才会调用。`)
   if (!ok) return
   await holdButton(button, "正在设计", async () => {
     try {
@@ -4562,6 +4676,7 @@ async function applyPrimedLecture(carry, primed, job) {
 }
 
 function continueRoamLecture(carry, leftId) {
+  if (remoteSpeechOff) return
   if (stageGameOn()) return
   if (!opened || !lineupRoam) return
   if (!carry) carry = lectureCarry()
@@ -5097,7 +5212,10 @@ function speechMatchesOpened() {
   return true
 }
 
+const remoteSpeechOff = true
+
 function beginDeskLecture() {
+  if (remoteSpeechOff) return
   if (stageGameOn()) return
   if (!opened || !window.pianxi || !window.pianxi.readLiveMore) return
   markLectureOn()
@@ -5240,7 +5358,7 @@ function paintScriptGap(host) {
   mark.className = "list-empty-mark"
   mark.dataset.icon = "file"
   const note = document.createElement("p")
-  note.textContent = "这场直播结束了。点开讲，就按这盆盆栽自由讲。"
+  note.textContent = "这场直播结束了。点开讲，就按这款商品自由讲。"
   empty.append(mark, note)
   host.append(empty)
   mountIcons(empty)
@@ -6285,7 +6403,7 @@ bindReplyPresets(document.querySelector("#live-reply-box"))
 const INTERACT_ANGLES = [
   "刚进来的朋友，先点个关注",
   "小黄车里就能下单",
-  "家里养绿植，很有性价比",
+  "这款在家里用得上，很有性价比",
   "新来的朋友别划走",
   "想要的去小黄车拍",
   "点个关注，上新还能看见",
@@ -6436,7 +6554,7 @@ async function sendInteract(ticket, mode) {
   const payload = {
     angle,
     name: opened && opened.name || "",
-    category: opened && opened.category || "绿植",
+    category: opened && opened.category || "商品",
   }
   try {
     const written = await window.pianxi.writeLiveInteract(payload)
@@ -6519,6 +6637,503 @@ function restorePoppedInteract() {
   if (grab && !grab.hidden) return
   openInteractBox()
 }
+
+function showcaseSourceStill(product) {
+  const clips = product && Array.isArray(product.clipList) ? product.clipList : []
+  return clips.find((item) => item && item.path && item.url && clipStillFile(item.path)) || null
+}
+
+function showcaseRefPool(product) {
+  const designs = (product && Array.isArray(product.designList) ? product.designList : []).filter((item) => item && item.path && item.url && clipStillFile(item.path))
+  if (!designs.length) return []
+  const pool = []
+  const seen = new Set()
+  const push = (item) => {
+    if (!item || !item.path || seen.has(item.path)) return
+    seen.add(item.path)
+    pool.push(item)
+  }
+  designs.forEach(push)
+  push(showcaseSourceStill(product))
+  return pool
+}
+
+function showcaseRefPicked() {
+  const host = document.querySelector("#live-showcase-refs")
+  const grid = document.querySelector("#live-showcase-ref-grid")
+  if (!host || host.hidden || !grid) return []
+  return [...grid.querySelectorAll("input:checked")].map((input) => input.value).filter(Boolean)
+}
+
+function syncShowcaseRefs() {
+  const go = document.querySelector("#live-showcase-go")
+  const host = document.querySelector("#live-showcase-refs")
+  if (!go || showcaseBusy) return
+  if (!host || host.hidden) {
+    go.disabled = false
+    return
+  }
+  go.disabled = showcaseRefPicked().length === 0
+}
+
+function paintShowcaseRefs(product) {
+  const host = document.querySelector("#live-showcase-refs")
+  const grid = document.querySelector("#live-showcase-ref-grid")
+  const single = document.querySelector("#live-showcase-ref")
+  const copy = document.querySelector("#live-showcase-copy")
+  const pool = showcaseRefPool(product)
+  const kept = new Set(showcaseRefPicked())
+  if (host) host.hidden = pool.length === 0
+  if (single) single.hidden = pool.length > 0
+  if (copy) {
+    copy.textContent = pool.length
+      ? "先勾上参考图，再写要生成几张，或勾上宣传视频。下面已有的图，勾上后可以放进直播画面。"
+      : "用中控台拉过来的这张产品图当参考。生成的竖版图会留在下面，勾上后再放进直播画面。"
+  }
+  if (!grid) return pool
+  grid.replaceChildren(...pool.map((item, index) => {
+    const shot = document.createElement("label")
+    shot.className = "live-showcase-shot"
+    const box = document.createElement("input")
+    box.type = "checkbox"
+    box.value = item.path
+    box.checked = kept.size ? kept.has(item.path) : index === 0
+    box.addEventListener("change", syncShowcaseRefs)
+    const image = document.createElement("img")
+    image.alt = ""
+    image.src = item.url
+    shot.append(box, image)
+    return shot
+  }))
+  if (pool.length && !showcaseRefPicked().length) {
+    const first = grid.querySelector("input")
+    if (first) first.checked = true
+  }
+  syncShowcaseRefs()
+  return pool
+}
+
+function showcaseChoice() {
+  const input = document.querySelector("#live-showcase-count")
+  const count = Math.round(Number(input && input.value))
+  if (!Number.isFinite(count) || count < 0) return 0
+  return Math.min(12, count)
+}
+
+function showcaseChosen(group, key, fallback) {
+  const chosen = document.querySelector(`${group} button.is-chosen`)
+  return (chosen && chosen.dataset[key]) || fallback
+}
+
+function showcaseStyle() {
+  const value = showcaseChosen("#live-showcase-styles", "style", "show")
+  return value === "design" || value === "home" ? value : "show"
+}
+
+function showcaseImageQuality() {
+  const value = showcaseChosen("#live-showcase-image-quality", "quality", "2K")
+  return value === "1K" || value === "1.5K" ? value : "2K"
+}
+
+function showcaseVideoQuality() {
+  const value = showcaseChosen("#live-showcase-video-quality", "quality", "720p")
+  return value === "1080p" || value === "4k" ? value : "720p"
+}
+
+function showcaseVideoSeconds() {
+  const input = document.querySelector("#live-showcase-video-length")
+  const value = Number(input && input.value)
+  return [5, 10, 15, 20, 25, 30].includes(value) ? value : 5
+}
+
+function showcaseVideoLabel(value) {
+  return value === "4k" ? "4K" : value
+}
+
+function showcaseVideoWish() {
+  const input = document.querySelector("#live-showcase-video-wish")
+  return String(input && input.value || "").trim().slice(0, 400)
+}
+
+function syncShowcaseVideoQuality(animate) {
+  const field = document.querySelector("#live-showcase-video-options")
+  const note = document.querySelector("#live-showcase-video-note")
+  const on = !!(document.querySelector("#live-showcase-video") && document.querySelector("#live-showcase-video").checked)
+  if (field) field.classList.toggle("is-off", !on)
+  if (!note) return
+  if (!on) {
+    note.hidden = true
+    note.classList.remove("is-in")
+    return
+  }
+  const arrive = !!animate && note.hidden
+  note.hidden = false
+  if (!arrive || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+  note.classList.remove("is-in")
+  void note.offsetWidth
+  note.classList.add("is-in")
+}
+
+function paintShowcaseCost() {
+  const node = document.querySelector("#live-showcase-cost")
+  if (!node || !window.pianxi || !window.pianxi.estimateLiveShowcase) return
+  const video = !!(document.querySelector("#live-showcase-video") && document.querySelector("#live-showcase-video").checked)
+  const count = showcaseChoice()
+  const quality = showcaseImageQuality()
+  const resolution = showcaseVideoQuality()
+  const resolutionLabel = showcaseVideoLabel(resolution)
+  const seconds = showcaseVideoSeconds()
+  if (!count && !video) {
+    node.textContent = "先写上要生成几张，或勾上宣传视频。一次最多 12 张。"
+    return
+  }
+  if (!count) {
+    node.textContent = "正在算这一次的费用。"
+    window.pianxi.estimateLiveShowcase({ count: 0, video: true, resolution, seconds }).then((quote) => {
+      if (!node.isConnected || showcaseChoice() !== 0 || showcaseVideoQuality() !== resolution || showcaseVideoSeconds() !== seconds) return
+      node.textContent = quote && quote.videoMoney
+        ? `一条 ${seconds} 秒 ${resolutionLabel} 宣传视频，大约 ${quote.videoMoney}。确认后才会生成。`
+        : "确认后才会生成。"
+    }).catch(() => {
+      node.textContent = "确认后才会生成。"
+    })
+    return
+  }
+  node.textContent = "正在算这一次的费用。"
+  window.pianxi.estimateLiveShowcase({ count, video, resolution, seconds }).then((quote) => {
+    if (!node.isConnected || showcaseChoice() !== count) return
+    const checked = !!(document.querySelector("#live-showcase-video") && document.querySelector("#live-showcase-video").checked)
+    if (checked !== video || showcaseVideoQuality() !== resolution || showcaseVideoSeconds() !== seconds) return
+    if (quote && quote.videoMoney) {
+      node.textContent = `${quote.count} 张 ${quality} 竖版展示图，大约 ${quote.imageMoney}。再加一条 ${seconds} 秒 ${resolutionLabel} 宣传视频，大约 ${quote.videoMoney}。一共大约 ${quote.money}。确认后才会生成。`
+    } else {
+      node.textContent = `${quote.count} 张 ${quality} 竖版展示图，大约 ${quote.imageMoney}。确认后才会生成。`
+    }
+  }).catch(() => {
+    node.textContent = "确认后才会生成。"
+  })
+}
+
+function showcasePicked() {
+  return [...document.querySelectorAll("#live-showcase-grid input:checked")]
+    .filter((input) => input.dataset.video !== "1")
+    .map((input) => input.value)
+    .filter(Boolean)
+}
+
+function showcaseVideoPicked() {
+  return !!document.querySelector("#live-showcase-grid input[data-video='1']:checked")
+}
+
+function syncShowcaseAll() {
+  const all = document.querySelector("#live-showcase-all")
+  const boxes = [...document.querySelectorAll("#live-showcase-grid input")]
+  const picked = boxes.filter((input) => input.checked).length
+  const add = document.querySelector("#live-showcase-add")
+  if (all) {
+    all.checked = boxes.length > 0 && picked === boxes.length
+    all.indeterminate = picked > 0 && picked < boxes.length
+  }
+  if (add) add.disabled = picked === 0
+}
+
+function showcaseRows(product) {
+  const rows = (product && Array.isArray(product.designList) ? product.designList : [])
+    .filter((item) => item && item.path && item.url)
+    .map((item) => ({ ...item, video: false }))
+  if (product && product.promoPath && product.promoUrl) {
+    rows.unshift({ path: product.promoPath, url: product.promoUrl, name: "宣传视频", video: true })
+  }
+  return rows
+}
+
+function paintShowcaseResults(product, arrived) {
+  const host = document.querySelector("#live-showcase-results")
+  const grid = document.querySelector("#live-showcase-grid")
+  if (!host || !grid) return
+  const rows = showcaseRows(product)
+  const add = document.querySelector("#live-showcase-add")
+  host.hidden = rows.length === 0
+  if (add) add.hidden = rows.length === 0
+  if (!rows.length) {
+    grid.replaceChildren()
+    syncShowcaseAll()
+    return
+  }
+  const fresh = arrived || new Set()
+  const used = new Set((product && product.materialList || []).map((item) => item.path))
+  grid.replaceChildren(...rows.map((item) => {
+    const shot = document.createElement("label")
+    shot.className = "live-showcase-shot"
+    if (item.video) shot.classList.add("is-video")
+    if (fresh.has(item.path) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) shot.classList.add("is-entering")
+    const box = document.createElement("input")
+    box.type = "checkbox"
+    box.value = item.path
+    if (item.video) box.dataset.video = "1"
+    box.checked = fresh.has(item.path) || (!item.video && used.has(item.path))
+    box.addEventListener("change", syncShowcaseAll)
+    const media = document.createElement(item.video ? "video" : "img")
+    media.alt = ""
+    media.src = item.url
+    if (item.video) {
+      media.muted = true
+      media.playsInline = true
+      media.preload = "metadata"
+      media.tabIndex = -1
+    }
+    const mark = document.createElement("span")
+    if (item.video) {
+      mark.className = "live-showcase-mark"
+      mark.dataset.icon = "film"
+      mark.textContent = "视频"
+    }
+    shot.append(box, media)
+    if (item.video) shot.append(mark)
+    return shot
+  }))
+  if (typeof mountIcons === "function") mountIcons(grid)
+  syncShowcaseAll()
+  if (fresh.size) window.setTimeout(() => grid.querySelectorAll(".is-entering").forEach((node) => node.classList.remove("is-entering")), 1200)
+}
+
+function applyShowcase(data) {
+  if (!data || !data.opened) return
+  if (Array.isArray(data.products)) products = data.products
+  if (opened && opened.id === data.opened.id) opened = data.opened
+  const index = liveLineup.findIndex((item) => item.id === data.opened.id)
+  if (index >= 0) liveLineup[index] = data.opened
+  showcaseArrive = new Set(Array.isArray(data.arrived) ? data.arrived : [])
+  if (data.video && data.opened.promoPath) showcaseArrive.add(data.opened.promoPath)
+  if (opened && opened.id === data.opened.id) {
+    paintPictureList()
+    paintShowcaseRefs(opened)
+    paintShowcaseResults(opened, showcaseArrive)
+  }
+  window.setTimeout(() => {
+    showcaseArrive = new Set()
+  }, 1200)
+}
+
+let showcaseBusy = false
+
+function openShowcase() {
+  const dialog = document.querySelector("#live-showcase")
+  const image = document.querySelector("#live-showcase-ref")
+  const status = document.querySelector("#live-showcase-status")
+  const go = document.querySelector("#live-showcase-go")
+  if (!dialog || !image || !opened || showcaseBusy) return
+  const pool = paintShowcaseRefs(opened)
+  const reference = (pool[0]) || showcaseSourceStill(opened)
+  if (!reference) {
+    showToast("这个商品还没有可以当参考的产品图。")
+    return
+  }
+  dialog.dataset.reference = reference.path
+  dialog.dataset.product = opened.id
+  if (!pool.length) {
+    image.src = reference.url
+    image.alt = opened.name || "当前产品图"
+  }
+  if (status) {
+    status.hidden = true
+    status.textContent = ""
+  }
+  if (go) go.disabled = false
+  syncShowcaseVideoQuality()
+  paintShowcaseCost()
+  paintShowcaseResults(opened)
+  openDialog(dialog)
+}
+
+async function runShowcase() {
+  const dialog = document.querySelector("#live-showcase")
+  const status = document.querySelector("#live-showcase-status")
+  const go = document.querySelector("#live-showcase-go")
+  if (!dialog || showcaseBusy || !dialog.dataset.product) return
+  const pickedRefs = showcaseRefPicked()
+  const references = pickedRefs.length ? pickedRefs : [dialog.dataset.reference].filter(Boolean)
+  if (!references.length) {
+    showToast("先勾上参考图。")
+    return
+  }
+  const count = showcaseChoice()
+  const video = !!(document.querySelector("#live-showcase-video") && document.querySelector("#live-showcase-video").checked)
+  if (!count && !video) {
+    showToast("先写上要生成几张，或勾上宣传视频。")
+    return
+  }
+  showcaseBusy = true
+  if (go) {
+    go.disabled = true
+    WaitFrame.start(go, { expect: Math.max(16, count * 18 + (video ? showcaseVideoSeconds() * 4 : 0)) })
+  }
+  if (status) {
+    status.hidden = false
+    status.textContent = count ? "正在画展示图。" : "正在生成宣传视频。"
+  }
+  const stop = window.pianxi.onLiveShowcase ? window.pianxi.onLiveShowcase((part) => {
+    if (status && part && part.text) {
+      status.hidden = false
+      status.textContent = part.text
+    }
+  }) : () => {}
+  try {
+    const data = await window.pianxi.writeLiveShowcase({
+      id: dialog.dataset.product,
+      reference: references[0],
+      references,
+      count,
+      video,
+      style: showcaseStyle(),
+      quality: showcaseImageQuality(),
+      resolution: showcaseVideoQuality(),
+      seconds: showcaseVideoSeconds(),
+      note: video ? showcaseVideoWish() : "",
+    })
+    applyShowcase(data)
+    if (status) {
+      status.hidden = false
+      status.textContent = data && data.warning
+        ? data.warning
+        : "已经存在本地。勾上要放进直播画面的。"
+    }
+    if (data && data.video) showToast("宣传视频也绑上了。")
+    else if (data && data.warning) showToast(data.warning)
+    if (go) await WaitFrame.finish(go)
+  } catch (error) {
+    if (go) WaitFrame.clear(go)
+    toastError(error, "展示图没有生成。")
+  }
+  if (typeof stop === "function") stop()
+  showcaseBusy = false
+  if (go) go.disabled = false
+  syncShowcaseRefs()
+}
+
+async function addShowcaseMaterials() {
+  const dialog = document.querySelector("#live-showcase")
+  const picked = showcasePicked()
+  const videoOn = showcaseVideoPicked()
+  const id = dialog && dialog.dataset.product
+  if (!id || (!picked.length && !videoOn) || !window.pianxi || !window.pianxi.saveLive) {
+    showToast("先勾上要放进去的图。")
+    return
+  }
+  const button = document.querySelector("#live-showcase-add")
+  if (button) button.disabled = true
+  try {
+    const have = new Set((opened && opened.materialList || []).map((item) => item.path))
+    const next = [...have]
+    for (const file of picked) {
+      if (!next.includes(file)) next.push(file)
+    }
+    const data = await window.pianxi.saveLive(id, { materials: next })
+    if (data && data.opened && opened && opened.id === data.opened.id) {
+      opened = data.opened
+      const index = liveLineup.findIndex((item) => item.id === data.opened.id)
+      if (index >= 0) liveLineup[index] = data.opened
+      paintPictureList()
+      paintShowcaseResults(opened)
+    }
+    const added = picked.filter((file) => !have.has(file))
+    const file = picked[0]
+    if (file) {
+      await ensureClipAccess([file])
+      if (typeof dropStageCovers === "function") dropStageCovers()
+      showStageStill(clipPreview(file))
+    } else if (videoOn && opened && opened.promoUrl) {
+      await swapLiveFilm(opened.promoUrl, {
+        name: "产品宣传",
+        url: opened.promoUrl,
+        path: opened.promoPath || "",
+        main: false,
+        still: false,
+        design: true,
+      })
+    }
+    const stage = document.getElementById("stage")
+    const gameOn = !!(stage && stage.classList.contains("is-game"))
+    if (gameOn && picked.length && typeof window.placeGamePictures === "function") window.placeGamePictures(opened, picked)
+    showToast(videoOn && !picked.length
+      ? "宣传视频已经换到直播画面。"
+      : gameOn
+        ? (added.length ? `这 ${added.length} 张已经放进游戏。` : "勾上的图已经换进这一关。")
+        : (added.length ? `这 ${added.length} 张已经放进直播画面。` : "勾上的图已经换到直播画面上。"))
+  } catch (error) {
+    toastError(error, "没有放进直播画面。")
+  }
+  syncShowcaseAll()
+}
+
+document.querySelector("#live-showcase")?.addEventListener("submit", (event) => {
+  event.preventDefault()
+  runShowcase()
+})
+
+document.querySelector("#live-showcase-count")?.addEventListener("input", () => {
+  if (!showcaseBusy) paintShowcaseCost()
+})
+
+document.querySelector("#live-showcase")?.addEventListener("click", (event) => {
+  const dialog = document.querySelector("#live-showcase")
+  if (event.target.matches("[data-cancel]")) {
+    if (dialog) closeDialog(dialog)
+    if (showcaseBusy) showToast("还在生成，好了会绑到这个商品。")
+    return
+  }
+  if (event.target === dialog && !showcaseBusy) closeDialog(dialog)
+})
+
+document.querySelector("#live-showcase-video")?.addEventListener("change", () => {
+  syncShowcaseVideoQuality(true)
+  if (!showcaseBusy) paintShowcaseCost()
+})
+
+document.querySelector("#live-showcase-styles")?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-style]")
+  if (!button) return
+  button.parentElement.querySelectorAll("button").forEach((node) => node.classList.toggle("is-chosen", node === button))
+})
+
+document.querySelector("#live-showcase-image-quality")?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-quality]")
+  if (!button) return
+  button.parentElement.querySelectorAll("button").forEach((node) => node.classList.toggle("is-chosen", node === button))
+  if (!showcaseBusy) paintShowcaseCost()
+})
+
+document.querySelector("#live-showcase-video-quality")?.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-quality]")
+  if (!button) return
+  button.parentElement.querySelectorAll("button").forEach((node) => node.classList.toggle("is-chosen", node === button))
+  if (!showcaseBusy) paintShowcaseCost()
+})
+
+document.querySelector("#live-showcase-video-length")?.addEventListener("change", () => {
+  if (!showcaseBusy) paintShowcaseCost()
+})
+
+document.querySelector("#live-showcase-all")?.addEventListener("change", (event) => {
+  const on = event.target.checked
+  document.querySelectorAll("#live-showcase-grid input").forEach((input) => { input.checked = on })
+  syncShowcaseAll()
+})
+
+document.querySelector("#live-showcase-add")?.addEventListener("click", () => {
+  addShowcaseMaterials()
+})
+
+document.querySelector("#live-showcase-open")?.addEventListener("click", () => {
+  openShowcase()
+})
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return
+  const dialog = document.querySelector("#live-showcase")
+  if (!dialog || dialog.hidden || showcaseBusy) return
+  closeDialog(dialog)
+})
 
 document.querySelector("#live-interact")?.addEventListener("click", () => {
   const box = document.querySelector("#live-interact-box")
@@ -6714,7 +7329,7 @@ function qaPayload(comments) {
   const heard = qaHeard.filter((item) => names.has(item.name)).slice(-16)
   return {
     name: opened && opened.name || "",
-    category: opened && opened.category || "绿植",
+    category: opened && opened.category || "商品",
     brief: opened && opened.brief || "",
     now: reading ? reading.textContent : "",
     script: recent,
@@ -6807,7 +7422,7 @@ async function pullGrab(ticket, mode) {
     return
   }
   if (!opened || !opened.name) {
-    showToast("先选中正在讲的这棵，问答才有着落。")
+    showToast("先选中正在讲的这款，问答才有着落。")
     if (mode === "later") queueNextQa(ticket)
     return
   }
@@ -6840,7 +7455,7 @@ async function pullGrab(ticket, mode) {
       if (mode === "later") queueNextQa(ticket)
       return
     }
-    if (mode !== "later") showToast("正在按这棵树答一句。")
+    if (mode !== "later") showToast("正在按这款商品答一句。")
     const written = await window.pianxi.writeLiveQa(qaPayload(pending))
     if (qaLeave(ticket, mode, job)) return
     const line = written && String(written.text || "").trim()
@@ -6919,7 +7534,7 @@ document.querySelector("#live-grab-later")?.addEventListener("click", () => {
   const wait = scheduleGrab()
   paintGrabChoice()
   closeInteractBox()
-  showToast(`随机问答开了。大约每 ${interactMinutes()} 分钟左右，抓别人的话，按眼前这棵答一句。这一次大约 ${interactWaitText(wait)} 后答。`)
+  showToast(`随机问答开了。大约每 ${interactMinutes()} 分钟左右，抓别人的话，按眼前这款答一句。这一次大约 ${interactWaitText(wait)} 后答。`)
 })
 
 document.querySelector("#live-grab-now")?.addEventListener("click", () => {
@@ -6997,26 +7612,26 @@ document.querySelector("#live-picture-box").addEventListener("submit", (event) =
   closePictureBox()
 })
 
-const STEER_TOPICS = ["样子", "吉祥寓意", "摆放位置", "养护省心", "果期成长", "发货情况", "尺寸大小", "价格", "富贵子盆栽", "典故"]
+const STEER_TOPICS = ["样子", "吉祥寓意", "摆放位置", "好不好用", "使用变化", "发货情况", "尺寸大小", "价格", "产品本身", "典故"]
 const STEER_ALLUSION = "接下来我给大家针对这款产品讲一个典故，大概是这样子的，我给大家讲一下。"
 const STEER_BRIEFS = {
   样子: "围绕它的样子和吉祥寓意给大家去讲解。",
   吉祥寓意: "围绕它的样子和吉祥寓意给大家去讲解。",
   摆放位置: "围绕摆在家里哪里合适给大家讲。",
-  养护省心: "围绕好不好养、省不省心给大家讲。",
-  果期成长: "果期就按这个讲：大概一年四季都会有果，一个季度是绿果期，三个季度是红果期。",
-  发货情况: "发货就按这个讲：只要能拍下来就能发货，大概 48 小时之内发货。",
+  好不好用: "围绕好不好用、省不省心给大家讲。",
+  使用变化: "围绕用一段时间会怎样给大家讲。没有给到的周期和数字不要编。",
+  发货情况: "发货就按商品资料里已经写的来讲，没写的发货时间不要编。",
   尺寸大小: "尺寸就按商品基本信息里已经写的来讲，不要另编一个尺寸。",
-  价格: "价格是固定的，23.8 元，口语里可以说 23 块钱。不要改成别的价钱。",
-  富贵子盆栽: "围绕富贵子盆栽的植物科属来讲。讲清楚三件事：它是什么样的一种植物；大概在什么地方生长；养护好的情况下，生长周期大概是怎样的。没有给到的精确年份和数字不要编。",
+  价格: "价格只按商品资料里已经写的来讲，不要改成别的价钱。没写价格就不要报。",
+  产品本身: "围绕这款商品本身来讲。讲清楚它是什么、适合谁、平时怎么用。没有给到的精确数字不要编。",
 }
 
 const STEER_TOPIC_WORDS = {
   样子: ["样子"],
   吉祥寓意: ["吉祥", "寓意"],
   摆放位置: ["摆放"],
-  养护省心: ["养护"],
-  果期成长: ["果期"],
+  好不好用: ["好用", "养护"],
+  使用变化: ["使用", "果期"],
   发货情况: ["发货"],
   尺寸大小: ["尺寸", "占地"],
 }
@@ -7332,6 +7947,7 @@ function lectureGoing() {
 }
 
 document.querySelector("#live-pause").addEventListener("click", () => {
+  if (remoteSpeechOff) return
   const replyAudio = document.querySelector("#live-reply-audio")
   if (replyPlaying && replyAudio && !replyAudio.paused) {
     replyAudio.pause()
@@ -7349,6 +7965,7 @@ document.querySelector("#live-pause").addEventListener("click", () => {
 bindCueSolo()
 
 document.querySelector("#live-replay").addEventListener("click", () => {
+  if (remoteSpeechOff) return
   if (stageGameOn()) {
     showToast("游戏里先不复述。")
     return
@@ -7956,6 +8573,28 @@ function buildCueSection(block, index, arriving) {
 }
 
 window.buildCueSection = buildCueSection
+
+function paintPitchList(product, fresh) {
+  const list = document.querySelector("#cue-pitch-list")
+  if (!list) return
+  const text = (product && Array.isArray(product.pitches) ? product.pitches : [])
+    .map((item) => item && String(item.t || "").trim())
+    .filter(Boolean)
+    .join("")
+  if (!text) {
+    list.innerHTML = `<div class="list-empty"><span class="list-empty-mark" data-icon="spark"></span><p>还没有按名称写的稿。</p></div>`
+    if (typeof mountIcons === "function") mountIcons(list)
+    return
+  }
+  const copy = document.createElement("p")
+  copy.className = "cue-pitch-copy"
+  if (fresh && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) copy.classList.add("is-arriving")
+  copy.textContent = text
+  list.replaceChildren(copy)
+  list.scrollTop = 0
+}
+
+window.paintPitchList = paintPitchList
 
 function syncCueEmpty() {
   const empty = document.querySelector("#cue .cue-empty")
@@ -9447,7 +10086,41 @@ async function continueLecture() {
   }
 }
 
+document.querySelector("#cue-pitch")?.addEventListener("click", async () => {
+  const button = document.querySelector("#cue-pitch")
+  if (!opened || !opened.name || !button || button.disabled) return
+  if (!window.pianxi || !window.pianxi.estimateLivePitch || !window.pianxi.writeLivePitch) return
+  const taken = Array.isArray(opened.pitches) ? opened.pitches.length : 0
+  let estimate
+  try {
+    estimate = await window.pianxi.estimateLivePitch({ name: opened.name, taken })
+  } catch (error) {
+    toastError(error, "这一次没有估出来。")
+    return
+  }
+  const ok = await askCost("按名称写一段", `围绕「${opened.name}」写几句能在直播里念的话，大约 ${estimate.money}。确认后才会写。`, { cancel: "先不写", ok: "写一段" })
+  if (!ok || !opened) return
+  try {
+    await holdButton(button, true, async () => {
+      const data = await window.pianxi.writeLivePitch({
+        id: opened.id,
+        name: opened.name,
+        taken: Array.isArray(opened.pitches) ? opened.pitches.length : 0,
+      })
+      if (data && data.opened && opened && opened.id === data.opened.id) {
+        opened = data.opened
+        const index = liveLineup.findIndex((item) => item.id === opened.id)
+        if (index >= 0) liveLineup[index] = opened
+      }
+      paintPitchList(data && data.opened ? data.opened : opened, data && data.script ? data.script.length : 0)
+    })
+  } catch (error) {
+    toastError(error, "这一段没有写出来。")
+  }
+})
+
 document.querySelector("#live-read").addEventListener("click", async () => {
+  if (remoteSpeechOff) return
   if (stageGameOn()) {
     showToast("游戏里先不读。")
     return
@@ -9492,8 +10165,8 @@ document.querySelector("#live-read").addEventListener("click", async () => {
         picked = null
         return
       }
-      const follow = picked.extend ? "讲到后面，就接着按这盆自由讲。" : "这一次先讲开场。"
-      const ok = await askCost("按这盆自由开讲", `上一场的讲解已经结束。按「${opened.name}」这盆盆栽自由写开场，大约 ${estimate.money}。${follow}确认后才会写，写完就开讲。`, { cancel: "先不讲", ok: "开讲" })
+      const follow = picked.extend ? "讲到后面，就接着按这款自由讲。" : "这一次先讲开场。"
+      const ok = await askCost("按这款自由开讲", `上一场的讲解已经结束。按「${opened.name}」这款商品自由写开场，大约 ${estimate.money}。${follow}确认后才会写，写完就开讲。`, { cancel: "先不讲", ok: "开讲" })
       if (!ok) {
         picked = null
         return

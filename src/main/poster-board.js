@@ -12,11 +12,11 @@ const { generateFilm, refreshFilmTasks } = require("./ark-video")
 const { readTasks, updateFilmTask } = require("./film-tasks")
 const { speechLines } = require("./burn-subs")
 const { readSettings } = require("./settings-store")
+const { arkModel } = require("./ark-models")
 const { trackRemote } = require("./remote-log")
 const { textCharge } = require("./bill")
 
 const PROMPT_URL = "https://ark.cn-beijing.volces.com/api/v3/chat/completions"
-const PROMPT_MODEL = "doubao-seed-2-0-pro-260215"
 const QUALITY_TIERS = ["1K", "1.5K", "2K"]
 
 function posterQuality(value) {
@@ -679,7 +679,7 @@ function importLockImages(kind, filePaths) {
     lock[slot].push(image.path)
     added += 1
   })
-  if (!added && list.length) throw new Error(slot === "pot" ? "只能放入花盆或规格图片。" : "只能放入产品锁定图。")
+  if (!added && list.length) throw new Error(slot === "pot" ? "只能放入包装或规格图片。" : "只能放入产品锁定图。")
   board.lock = normalizeLock(lock)
   return presentBoard(writeBoard(board))
 }
@@ -688,7 +688,7 @@ function saveLockCrop(kind, payload) {
   const board = readBoard()
   const slot = lockKind(kind)
   const lock = ensureLock(board)
-  if (lock[slot].length >= 2) throw new Error(slot === "pot" ? "花盆规格最多 2 张。" : "产品锁定最多 2 张。")
+  if (lock[slot].length >= 2) throw new Error(slot === "pot" ? "包装规格最多 2 张。" : "产品锁定最多 2 张。")
   const dataUrl = String(payload && payload.dataUrl || "")
   const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i)
   if (!match) throw new Error("裁切结果没有存下来。可以再框一次。")
@@ -1295,7 +1295,7 @@ async function analyzeMaterials(board) {
   })
   return trackRemote({
     name: "分析产品资料",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     sent: { prompt: instruction, kind: "产品资料", quality: "", images: images.map((item) => ({ label: item.name, detail: "资料", url: "" })) },
   }, async (patch) => {
@@ -1305,7 +1305,7 @@ async function analyzeMaterials(board) {
         method: "POST",
         headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: PROMPT_MODEL,
+          model: arkModel("language", "doubao-seed-2-0-pro-260215"),
           thinking: { type: "disabled" },
           max_tokens: 900,
           messages: [
@@ -1905,13 +1905,13 @@ async function writeSpeech(board) {
     "你在写一条 15 秒的产品口播。只输出口播稿，不要解释，不要加标题。",
     `产品：${name}。${brief}`,
     "大约 60 个字，按每秒 4 个字。对着镜头做带货介绍，讲清这一个产品。",
-    "开头把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这盆是」再加产品名。",
+    "开头把产品请上来。用切换到下一款的口气，带上产品名。可以像「我们接下来再给大家上一款」接产品名，也可以像「再给大家切换到这一款」接产品名。不要说「来，大伙往这看」，可以说「大伙往这看」。不要说「今天」，也不要写成「今天给你们带的这款是」再加产品名。",
     settledPlant(board) ? "" : directionOf(board).style.speech,
     "不要编造疗效、认证和没有给出的精确数字。口语，像真人在说。",
   ].filter(Boolean).join("\n")
   return trackRemote({
     name: "产品口播稿",
-    model: PROMPT_MODEL,
+    model: arkModel("language", "doubao-seed-2-0-pro-260215"),
     url: PROMPT_URL,
     sent: { prompt: instruction, kind: "产品口播", quality: "", images: [] },
   }, async (patch) => {
@@ -1924,7 +1924,7 @@ async function writeSpeech(board) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: PROMPT_MODEL,
+          model: arkModel("language", "doubao-seed-2-0-pro-260215"),
           thinking: { type: "disabled" },
           max_tokens: 400,
           messages: [

@@ -513,30 +513,53 @@ globalThis.__pianxiShelfRun = (input) => {
         if (roots.length) return roots
         return [...document.querySelectorAll(".auxo-image-preview-wrap, .auxo-image-preview")].filter(shelfVisible)
       }
-      const shelfClosePreviews = async () => {
-        for (let pass = 0; pass < 12; pass += 1) {
-          const roots = shelfPreviewRoots()
-          if (!roots.length) return
+      const shelfPopupRoots = () => [...document.querySelectorAll(".auxo-image-preview-root, .ant-image-preview-root, [class*='image-preview-root']")]
+      const shelfPressEscape = () => {
+        const event = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true })
+        document.dispatchEvent(event)
+        window.dispatchEvent(event)
+      }
+      const shelfClickClose = (layer) => {
+        if (!layer) return false
+        const close = layer.querySelector(".auxo-image-preview-operations-operation-close, .ant-image-preview-operations-operation-close, .auxo-image-preview-close, [class*='operation-close'], [class*='preview-close'], [class*='modal-close'], [class*='drawer-close'], [aria-label='关闭'], [aria-label='Close'], [aria-label='close'], .anticon-close")
+        const button = close ? (close.closest("button, li, [class*='operation'], [class*='close']") || close) : null
+        if (!button) return false
+        button.click()
+        return true
+      }
+      const shelfDismissPopups = async () => {
+        for (let pass = 0; pass < 40; pass += 1) {
+          const roots = shelfPopupRoots().filter(shelfVisible)
+          if (!roots.length) break
           const layer = roots[roots.length - 1]
-          const close = layer.querySelector(".auxo-image-preview-operations-operation-close, .auxo-image-preview-close, [class*='operation-close'], [class*='preview-close'], [aria-label='close'], [aria-label='关闭'], .anticon-close")
-          const button = close ? (close.closest("[class*='operation'], button") || close) : null
-          if (button) button.click()
-          else {
-            const mask = [...document.querySelectorAll(".auxo-image-preview-mask, [class*='preview-mask']")].filter(shelfVisible).pop()
+          if (!shelfClickClose(layer)) {
+            const mask = [...document.querySelectorAll(".auxo-image-preview-mask, .ant-image-preview-mask, [class*='preview-mask']")].filter(shelfVisible).pop()
             if (mask) mask.click()
-            else layer.click()
           }
-          await shelfSleep(140)
-          if (shelfPreviewRoots().length >= roots.length) {
-            const wrap = layer.querySelector(".auxo-image-preview-wrap, [class*='preview-wrap']") || layer
-            if (wrap.focus) {
-              try { wrap.focus() } catch { /* 这个框不吃焦点 */ }
-            }
-            const event = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true, cancelable: true })
-            wrap.dispatchEvent(event)
-            window.dispatchEvent(event)
-            await shelfSleep(140)
+          shelfPressEscape()
+          await shelfSleep(80)
+          if (shelfPopupRoots().filter(shelfVisible).length >= roots.length) {
+            const root = layer.closest(".auxo-image-preview-root, .ant-image-preview-root") || layer
+            root.remove()
           }
+        }
+        document.querySelectorAll(".auxo-image-preview-root, .ant-image-preview-root, .auxo-image-preview-wrap, .ant-image-preview-wrap, .auxo-image-preview-mask, .ant-image-preview-mask, [class*='image-preview-operations']").forEach((node) => node.remove())
+        document.body.classList.remove("auxo-scrolling-effect", "ant-scrolling-effect")
+        if (document.body.style.overflow === "hidden") document.body.style.overflow = ""
+      }
+      const shelfDismissNew = async (prior) => {
+        const fresh = () => [...document.querySelectorAll(".auxo-modal-root, .auxo-modal-wrap, .auxo-drawer, [role='dialog']")].filter((node) => {
+          if (!shelfVisible(node) || prior.has(node)) return false
+          if (node.querySelector(".rpa_lc__live-goods__goods-item")) return false
+          return true
+        })
+        for (let pass = 0; pass < 20 && fresh().length; pass += 1) {
+          const nodes = fresh()
+          const layer = nodes[nodes.length - 1]
+          shelfClickClose(layer)
+          shelfPressEscape()
+          await shelfSleep(80)
+          if (layer.isConnected && shelfVisible(layer) && !prior.has(layer)) layer.remove()
         }
       }
       const shelfBigSrc = (layer) => {
@@ -552,7 +575,7 @@ globalThis.__pianxiShelfRun = (input) => {
         return imgs[0] ? shelfImage(imgs[0].currentSrc || imgs[0].src) : ""
       }
       const shelfCloseLayer = async () => {
-        await shelfClosePreviews()
+        await shelfDismissPopups()
       }
       const shelfGallery = async (row) => {
         const cover = shelfCover(row)
@@ -632,43 +655,54 @@ globalThis.__pianxiShelfRun = (input) => {
         })
         if (!rows.length) return { ok: false, reached: true, reason: "missing", action: "import", goods: [] }
         const ranked = rows.every((item) => item.index) ? rows.slice().sort((a, b) => Number(a.index) - Number(b.index) || a.at - b.at) : rows
-        const scroller = scrollerOf()
-        const home = scroller ? scroller.scrollTop : 0
-        const homeUrl = location.href
-        const opened = []
-        const nativeOpen = window.open
-        window.open = function (...args) {
-          const child = nativeOpen.apply(this, args)
-          if (child) opened.push(child)
-          return child
-        }
-        const goods = []
-        for (const item of ranked) {
-          let images = []
-          try {
-            const row = await shelfReveal(item)
-            images = row ? await shelfGallery(row) : []
-          } catch { images = [] }
-          if (!images.length) images = item.stored.slice(0, 12)
-          if (!images.length) {
-            const row = shelfRowById(item.id, item.productId)
-            const cover = row ? shelfCover(row) : null
-            const src = cover ? shelfImage(cover.currentSrc || cover.src) : ""
-            if (src) images = [src]
+        const known = new Set((Array.isArray(command.known) ? command.known : []).map((id) => String(id || "").replace(/\D/g, "")).filter((id) => id.length >= 8))
+        const kept = (item) => known.has(item.id) || (item.productId && known.has(item.productId))
+        const fresh = ranked.filter((item) => !kept(item))
+        const pictures = new Map()
+        if (fresh.length) {
+          const scroller = scrollerOf()
+          const home = scroller ? scroller.scrollTop : 0
+          const homeUrl = location.href
+          const priorOverlays = new Set(document.querySelectorAll(".auxo-modal-root, .auxo-modal-wrap, .auxo-drawer, [role='dialog']"))
+          const opened = []
+          const nativeOpen = window.open
+          window.open = function (...args) {
+            const child = nativeOpen.apply(this, args)
+            if (child) opened.push(child)
+            return child
           }
-          goods.push({ name: item.name, id: item.id, qty: item.qty, index: item.index, images })
+          for (const item of fresh) {
+            let images = []
+            try {
+              const row = await shelfReveal(item)
+              images = row ? await shelfGallery(row) : []
+            } catch { images = [] }
+            if (!images.length) images = item.stored.slice(0, 12)
+            if (!images.length) {
+              const row = shelfRowById(item.id, item.productId)
+              const cover = row ? shelfCover(row) : null
+              const src = cover ? shelfImage(cover.currentSrc || cover.src) : ""
+              if (src) images = [src]
+            }
+            pictures.set(item, images)
+          }
+          window.open = nativeOpen
+          opened.forEach((child) => {
+            try { child.close() } catch { /* 这个预览窗口已经关了 */ }
+          })
+          if (location.href !== homeUrl) history.back()
+          if (scroller) scroller.scrollTop = home
+          await shelfDismissPopups()
+          await shelfDismissNew(priorOverlays)
         }
-        window.open = nativeOpen
-        opened.forEach((child) => {
-          try { child.close() } catch { /* 这个预览窗口已经关了 */ }
-        })
-        if (location.href !== homeUrl) history.back()
-        if (scroller) scroller.scrollTop = home
-        await shelfClosePreviews()
-        shelfPreviewRoots().forEach((node) => node.remove())
-        document.querySelectorAll(".auxo-image-preview-mask, .auxo-image-preview-root, .auxo-image-preview-wrap").forEach((node) => {
-          if (shelfVisible(node)) node.remove()
-        })
+        const goods = ranked.map((item) => ({
+          name: item.name,
+          id: item.id,
+          productId: item.productId,
+          qty: item.qty,
+          index: item.index,
+          images: pictures.get(item) || [],
+        }))
         return { ok: true, reached: true, acted: true, action: "import", goods }
       }
       if (command.action === "import") return importGoods()

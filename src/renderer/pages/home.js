@@ -39,6 +39,10 @@ document.querySelector("#open-watch").addEventListener("click", () => {
   location.assign(pageHref("watch"))
 })
 
+document.querySelector("#open-capture").addEventListener("click", () => {
+  location.assign(pageHref("capture"))
+})
+
 document.querySelector("#open-free").addEventListener("click", () => {
   location.assign(pageHref("free"))
 })

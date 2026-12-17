@@ -66,17 +66,12 @@ function wakeStageHost(parent) {
   if (parent.isVisible() && !parent.isFocused()) parent.focus()
 }
 
-function lockStagePop(win, size) {
+function applyStagePopSize(win, width, height) {
   if (!win || win.isDestroyed()) return
+  win.setResizable(true)
   win.setMinimumSize(180, 320)
   win.setMaximumSize(4000, 4000)
-  win.setContentSize(size.width, size.height)
-  win.setAspectRatio(size.width / size.height)
-  const display = Number.isFinite(size.x) && Number.isFinite(size.y)
-    ? screen.getDisplayMatching({ x: size.x, y: size.y, width: size.width, height: size.height })
-    : screen.getDisplayMatching(win.getBounds())
-  win.__pianxiDisplayId = display.id
-  if (Number.isFinite(size.x) && Number.isFinite(size.y)) win.setPosition(size.x, size.y)
+  win.setContentSize(Math.round(width), Math.round(height))
   const [outerW, outerH] = win.getSize()
   if (outerW >= 180 && outerH >= 320) {
     win.setMinimumSize(outerW, outerH)
@@ -85,20 +80,63 @@ function lockStagePop(win, size) {
   win.setResizable(false)
   win.setMaximizable(false)
   win.setFullScreenable(false)
+}
+
+function stagePopOnDisplay(wanted, display) {
+  const area = display.workArea
+  let width = wanted.width
+  let height = wanted.height
+  const maxW = Math.max(180, area.width - 16)
+  const maxH = Math.max(320, area.height - 16)
+  if (width > maxW || height > maxH) {
+    const fit = Math.min(maxW / width, maxH / height)
+    width = Math.max(180, Math.round(width * fit))
+    height = Math.round(width * 16 / 9)
+    if (height > maxH) {
+      height = maxH
+      width = Math.max(180, Math.round(height * 9 / 16))
+    }
+  }
+  return { width, height }
+}
+
+function lockStagePop(win, size) {
+  if (!win || win.isDestroyed()) return
+  win.__pianxiContent = { width: size.width, height: size.height }
+  applyStagePopSize(win, size.width, size.height)
+  const display = Number.isFinite(size.x) && Number.isFinite(size.y)
+    ? screen.getDisplayMatching({ x: size.x, y: size.y, width: size.width, height: size.height })
+    : screen.getDisplayMatching(win.getBounds())
+  win.__pianxiDisplayId = display.id
+  if (Number.isFinite(size.x) && Number.isFinite(size.y)) win.setPosition(size.x, size.y)
   if (win.__pianxiStageFit) return
   win.__pianxiStageFit = true
   win.on("moved", () => {
-    if (!win || win.isDestroyed()) return
-    const next = screen.getDisplayMatching(win.getBounds())
+    if (!win || win.isDestroyed() || win.__pianxiAdjusting) return
+    const wanted = win.__pianxiContent
+    if (!wanted) return
+    const bounds = win.getBounds()
+    const next = screen.getDisplayMatching(bounds)
     if (next.id === win.__pianxiDisplayId) return
-    const dip = stagePopDip(next)
     const area = next.workArea
-    lockStagePop(win, {
-      width: dip.width,
-      height: dip.height,
-      x: Math.min(Math.max(win.getBounds().x, area.x), area.x + area.width - dip.width),
-      y: Math.min(Math.max(win.getBounds().y, area.y), area.y + area.height - dip.height),
-    })
+    const fitted = stagePopOnDisplay(wanted, next)
+    const [curW, curH] = win.getContentSize()
+    const sizeChanged = Math.abs(curW - fitted.width) > 2 || Math.abs(curH - fitted.height) > 2
+    win.__pianxiAdjusting = true
+    try {
+      win.__pianxiDisplayId = next.id
+      if (sizeChanged) applyStagePopSize(win, fitted.width, fitted.height)
+      const placed = win.getBounds()
+      let x = placed.x
+      let y = placed.y
+      if (x < area.x) x = area.x
+      if (y < area.y) y = area.y
+      if (x + placed.width > area.x + area.width) x = Math.max(area.x, area.x + area.width - placed.width)
+      if (y + placed.height > area.y + area.height) y = Math.max(area.y, area.y + area.height - placed.height)
+      if (x !== placed.x || y !== placed.y) win.setPosition(Math.round(x), Math.round(y))
+    } finally {
+      win.__pianxiAdjusting = false
+    }
   })
 }
 
@@ -115,6 +153,16 @@ app.on("session-created", blockOutsideLinks)
 
 app.on("web-contents-created", (_event, contents) => {
   const kind = contents.getType()
+  if (kind === "window") {
+    contents.on("will-attach-webview", (_event, webPreferences, params) => {
+      const preload = String(params.preload || "")
+      if (!preload.endsWith(`${path.sep}capture-guest.js`) && !preload.endsWith("/capture-guest.js")) return
+      webPreferences.backgroundThrottling = false
+      webPreferences.nodeIntegration = false
+      webPreferences.contextIsolation = true
+      webPreferences.autoplayPolicy = "no-user-gesture-required"
+    })
+  }
   if (kind !== "window" && kind !== "webview") return
   contents.setWindowOpenHandler((details) => {
     const url = details.url
@@ -232,6 +280,33 @@ function applyDockIcon() {
   if (icon) app.dock.setIcon(icon)
 }
 
+function installEditContextMenu() {
+  app.on("web-contents-created", (_event, contents) => {
+    contents.on("context-menu", (_menuEvent, params) => {
+      const selected = String(params.selectionText || "").length > 0
+      if (!params.isEditable && !selected) return
+      const win = BrowserWindow.fromWebContents(contents)
+      if (!win || win.isDestroyed()) return
+      const template = params.isEditable
+        ? [
+          { role: "undo" },
+          { role: "redo" },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { type: "separator" },
+          { role: "selectAll" },
+        ]
+        : [
+          { role: "copy" },
+          { role: "selectAll" },
+        ]
+      Menu.buildFromTemplate(template).popup({ window: win })
+    })
+  })
+}
+
 function installAppMenu() {
   if (process.platform !== "darwin") return
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -276,6 +351,7 @@ function installAppMenu() {
 app.whenReady().then(() => {
   restorePackagedLibrary()
   applyDockIcon()
+  installEditContextMenu()
   installAppMenu()
   blockOutsideLinks(session.defaultSession)
   registerProtocol()

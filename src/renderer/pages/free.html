@@ -12,7 +12,7 @@
     <div class="page-head">
       <div class="page-title-row">
         <span class="page-title-icon" data-icon="film"></span>
-        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频、生成图片，或纯聊天。图片可以不选比例，再点一次已选的比例就取消，取消后按提示词自己决定画面。纯聊天用 Doubao-Seed-2.1-turbo，只回文字，同一段对话会接着往下聊。回复完之后，选中回复里的文字，可以收进左侧的提示词收藏。也可以在左侧新建一条提示词，再把写好的提示词贴进去。参考图可以从桌面或文件夹拖进来，输入框聚焦时也可以把剪贴板里的图片直接粘贴进来。拖动已经放上的图可以换顺序，也可以不带。左边可以新建对话，每条对话各自留着，换产品就新建一条。对话栏可以收窄。确认费用之后才会生成或发送，结果出现在这条对话里。</span></button></h1>
+        <h1><span>自由创作</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">写下想要的画面。可以切成生成视频、生成图片，或纯聊天。图片可以不选比例，再点一次已选的比例就取消，取消后按提示词自己决定画面。纯聊天用设置里选中的语言模型，只回文字，同一段对话会接着往下聊。回复完之后，选中回复里的文字，可以收进左侧的提示词收藏。也可以在左侧新建一条提示词，再把写好的提示词贴进去。参考图可以从桌面或文件夹拖进来，输入框聚焦时也可以把剪贴板里的图片直接粘贴进来。拖动已经放上的图可以换顺序，也可以不带。左边可以新建对话，每条对话各自留着，换产品就新建一条。对话栏可以收窄。确认费用之后才会生成或发送，结果出现在这条对话里。</span></button></h1>
       </div>
     </div>
 
@@ -98,37 +98,41 @@
 
     <div id="free-prompt-dialog" class="name-dialog" hidden>
       <form id="free-prompt-form" class="name-dialog-card free-prompt-card">
-        <label class="free-prompt-name-field">收藏名称
-          <input id="free-prompt-name" type="text" maxlength="32" />
-        </label>
-        <label class="free-prompt-name-field">提示词
-          <textarea id="free-prompt-source" rows="6" maxlength="8000" placeholder="把提示词贴在这里"></textarea>
-        </label>
-        <p id="free-prompt-body" hidden></p>
-        <label class="free-prompt-name-field">产品叫什么名字
-          <input id="free-prompt-product" type="text" maxlength="80" />
-        </label>
-        <label class="free-prompt-name-field">要展示的细节
-          <input id="free-prompt-detail" type="text" maxlength="240" />
-        </label>
-        <label class="free-prompt-name-field">会晃动的部位
-          <input id="free-prompt-motion" type="text" maxlength="80" />
-        </label>
-        <div class="free-prompt-size">
-          <label>产品整体高度
-            <input id="free-prompt-height" type="text" maxlength="40" />
+        <div class="free-prompt-dialog-head">
+          <label class="free-prompt-name-field">收藏名称
+            <input id="free-prompt-name" type="text" maxlength="32" />
           </label>
-          <label>产品整体宽度
-            <input id="free-prompt-width" type="text" maxlength="40" />
+          <label class="free-prompt-name-field">提示词
+            <textarea id="free-prompt-source" rows="6" maxlength="8000" placeholder="把提示词贴在这里"></textarea>
           </label>
         </div>
-        <div class="free-prompt-size">
-          <label>花盆高度
-            <input id="free-prompt-pot-height" type="text" maxlength="40" />
+        <div class="free-prompt-dialog-body">
+          <p id="free-prompt-body" hidden></p>
+          <label class="free-prompt-name-field">产品叫什么名字
+            <input id="free-prompt-product" type="text" maxlength="80" />
           </label>
-          <label>花盆直径
-            <input id="free-prompt-pot-diameter" type="text" maxlength="40" />
+          <label class="free-prompt-name-field">要展示的细节
+            <input id="free-prompt-detail" type="text" maxlength="240" />
           </label>
+          <label class="free-prompt-name-field">会晃动的部位
+            <input id="free-prompt-motion" type="text" maxlength="80" />
+          </label>
+          <div class="free-prompt-size">
+            <label>产品整体高度
+              <input id="free-prompt-height" type="text" maxlength="40" />
+            </label>
+            <label>产品整体宽度
+              <input id="free-prompt-width" type="text" maxlength="40" />
+            </label>
+          </div>
+          <div class="free-prompt-size">
+            <label>包装高度
+              <input id="free-prompt-pot-height" type="text" maxlength="40" />
+            </label>
+            <label>包装口径
+              <input id="free-prompt-pot-diameter" type="text" maxlength="40" />
+            </label>
+          </div>
         </div>
         <div class="name-dialog-actions">
           <button id="free-prompt-copy" class="ghost" type="button">复制这段</button>

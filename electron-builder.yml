@@ -11,6 +11,14 @@ extraResources:
     to: seed
   - from: build/vendor
     to: vendor
+  - from: chrome-extension/shop-publish
+    to: shop-publish/extension
+  - from: src/main/shop-host.js
+    to: shop-publish/shop-host.js
+  - from: chrome-extension/live-capture
+    to: live-capture/extension
+  - from: src/main/capture-host.js
+    to: live-capture/capture-host.js
 mac:
   icon: build/icon.png
   identity: null

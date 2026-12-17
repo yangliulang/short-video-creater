@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "抖店商品发布",
+  "version": "0.3.17",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsIbffuhSQmPJLg/pSpMzJa5AIe4v0DBgPb+FfkCpfYPQreUHv9NY8R9f5kymMfv6dKOKyMqB+Zb/+ub6j6MIo6Q12LGO8rEVdkGFv76jpdsgIQXP0NZZSzaGxvaOk7PhU7fNoYPBEhrRPOgxOQ1jkijGINFzO1QyG7QyrchSWecFkK3PCu0iuJ+UlWU9edhehHrPW3mYXT5MTSjs/ljVqBFUj1qp99hHqRcjKhIEKG4v6ujDdD9bQCcYPXBkVaRoBX2nCxhGu5dn4N0c5qKvCnn/vokIDuDHsk+crqzISbBngtV8vmufrsTZmngKqAxSeAQwwvPCvvotUmLWP+0GcQIDAQAB",
+  "description": "把商品管理连到 Chrome 里已经打开的抖店店铺。",
+  "permissions": ["tabs", "scripting", "nativeMessaging", "windows", "alarms"],
+  "host_permissions": [
+    "https://fxg.jinritemai.com/*",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

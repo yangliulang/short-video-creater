@@ -84,6 +84,101 @@
   border: 1px solid var(--line);
 }
 
+.account-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.account-edit {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.account-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-touch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 280px;
+  padding: 28px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--deep);
+  text-align: center;
+}
+
+.account-touch.is-fresh {
+  animation: settings-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.account-touch-mark {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 24px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.account-touch-mark .icon {
+  width: 40px;
+  height: 40px;
+}
+
+.account-touch.is-on .account-touch-mark {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.account-touch.is-off .account-touch-mark {
+  background: transparent;
+  color: var(--muted);
+}
+
+.account-touch strong {
+  font-size: 16px;
+}
+
+.account-touch p {
+  margin: 0;
+  max-width: 28em;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.account-touch .ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+
+.account-touch button.ghost:hover:not(:disabled),
+.account-touch button.ghost:hover:not(:disabled) .icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
+@media (max-width: 760px) {
+  .account-split { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-touch.is-fresh { animation: none; }
+}
+
 .settings-panel label {
   display: grid;
   gap: 6px;
@@ -141,6 +236,297 @@
 #key-peek-error {
   color: var(--danger);
   font-size: 13px;
+}
+
+.ark-models {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--deep);
+}
+
+.ark-models[hidden] {
+  display: none;
+}
+
+.ark-models-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ark-models-head p {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.ark-models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ark-models-head .ghost {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.ark-model-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ark-model-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.ark-model-fields[hidden] {
+  display: none;
+}
+
+.ark-think {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.ark-think .field-title {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.ark-think p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+button.ark-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--raised);
+  color: transparent;
+}
+
+button.ark-switch span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.ark-switch[aria-checked="true"] {
+  background: var(--gold);
+}
+
+button.ark-switch[aria-checked="true"] span {
+  transform: translateX(18px);
+  background: var(--logo-ink);
+}
+
+button.ark-switch:hover:not(:disabled) {
+  background: var(--hover);
+  color: transparent;
+}
+
+button.ark-switch[aria-checked="true"]:hover:not(:disabled) {
+  background: var(--gold);
+  color: transparent;
+}
+
+button.ark-switch:disabled {
+  cursor: progress;
+}
+
+.ark-pick {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ark-pick .field-title {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ark-pick-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+}
+
+button.ark-pick-current:hover:not(:disabled),
+button.ark-pick-option:hover:not(:disabled) {
+  background: var(--deep);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+button.ark-pick-current:hover:not(:disabled) .icon,
+button.ark-pick-option:hover:not(:disabled) .icon {
+  color: var(--muted);
+}
+
+.ark-pick-current .ark-pick-id {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.ark-pick-chevron {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.ark-pick-chevron .icon {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ark-pick.is-open .ark-pick-chevron .icon {
+  transform: rotate(180deg);
+}
+
+.ark-pick-list {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: 0;
+  right: 0;
+  z-index: 8;
+  display: grid;
+  gap: 2px;
+  max-height: 280px;
+  margin: 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 16px 36px rgba(8, 10, 18, 0.28);
+}
+
+.ark-pick.is-open .ark-pick-list {
+  animation: ark-pick-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ark-pick-option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+
+.ark-pick-option:hover:not(:disabled) {
+  background: var(--deep);
+}
+
+.ark-pick-option.is-current {
+  border-color: var(--accent);
+}
+
+.ark-pick-option:disabled {
+  cursor: default;
+}
+
+.ark-pick-option .ark-pick-id {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ark-pick-state {
+  flex: none;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.ark-pick-state.is-on { color: var(--accent); }
+.ark-pick-state.is-off { color: var(--danger); }
+.ark-pick-state.is-unknown { color: var(--muted); }
+
+.ark-pick-option.is-closed {
+  cursor: pointer;
+}
+
+.ark-state-go {
+  display: none;
+  color: var(--accent);
+}
+
+.ark-pick-option.is-closed:hover .ark-state-idle,
+.ark-pick-option.is-closed:focus-visible .ark-state-idle {
+  display: none;
+}
+
+.ark-pick-option.is-closed:hover .ark-state-go,
+.ark-pick-option.is-closed:focus-visible .ark-state-go {
+  display: inline;
+}
+
+@keyframes ark-pick-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ark-pick.is-open .ark-pick-list,
+  .ark-pick-chevron .icon,
+  button.ark-switch span { animation: none; transition: none; }
 }
 
 .settings-panel input,

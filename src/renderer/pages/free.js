@@ -678,6 +678,191 @@ function attachedPictures(turn) {
   return pictures
 }
 
+function paintChatBack(back, turn, arrive) {
+  const live = running(turn) && !turn.reply
+  const wantBones = live && !turn.thought
+  const wantNote = !running(turn) && !turn.reply
+  const existingThought = back.querySelector(".free-thought")
+  const existingReply = back.querySelector(".free-reply")
+  const existingBones = back.querySelector(".free-chat-bones")
+  const existingNote = back.querySelector(":scope > p:not(.free-reply)")
+  const sameShape = Boolean(turn.thought) === Boolean(existingThought)
+    && Boolean(turn.reply) === Boolean(existingReply)
+    && wantBones === Boolean(existingBones)
+    && wantNote === Boolean(existingNote)
+  if (sameShape && (existingThought || existingReply || existingBones || existingNote)) {
+    if (existingThought) {
+      existingThought.classList.toggle("is-live", live)
+      const title = existingThought.querySelector("strong")
+      if (title) title.textContent = live ? "正在想" : "思考"
+      const body = existingThought.querySelector("p")
+      if (body && body.textContent !== turn.thought) {
+        const follow = existingThought.scrollHeight - existingThought.scrollTop - existingThought.clientHeight < 36
+        body.textContent = turn.thought
+        if (follow) existingThought.scrollTop = existingThought.scrollHeight
+      }
+    }
+    if (existingReply && existingReply.textContent !== turn.reply) existingReply.textContent = turn.reply
+    if (existingNote) existingNote.textContent = turn.label || "这次没有回上话。"
+    if (running(turn)) back.setAttribute("aria-busy", "true")
+    else back.removeAttribute("aria-busy")
+    syncChatTools(back, turn)
+    return
+  }
+  const followThought = !existingThought || existingThought.scrollHeight - existingThought.scrollTop - existingThought.clientHeight < 36
+  back.replaceChildren()
+  back.classList.add("is-chat")
+  if (running(turn)) back.setAttribute("aria-busy", "true")
+  else back.removeAttribute("aria-busy")
+  if (turn.thought) {
+    const thought = document.createElement("div")
+    thought.className = "free-thought"
+    if (live) thought.classList.add("is-live")
+    if (!existingThought && !motionReduced()) thought.classList.add("is-arriving")
+    const title = document.createElement("strong")
+    title.textContent = live ? "正在想" : "思考"
+    const body = document.createElement("p")
+    body.textContent = turn.thought
+    thought.append(title, body)
+    back.append(thought)
+    if (followThought) thought.scrollTop = thought.scrollHeight
+  }
+  if (wantBones) {
+    const bones = document.createElement("div")
+    bones.className = "free-chat-bones"
+    bones.setAttribute("aria-label", "正在想")
+    for (let index = 0; index < 3; index += 1) bones.append(document.createElement("span"))
+    back.append(bones)
+    syncChatTools(back, turn)
+    return
+  }
+  if (turn.reply) {
+    const reply = document.createElement("p")
+    reply.className = "free-reply"
+    reply.textContent = turn.reply
+    if (!existingReply && !motionReduced() && (arrive || turn.reply)) reply.classList.add("is-arriving")
+    back.append(reply)
+    syncChatTools(back, turn)
+    return
+  }
+  if (wantNote) {
+    const note = document.createElement("p")
+    note.textContent = turn.label || "这次没有回上话。"
+    back.append(note)
+  }
+  syncChatTools(back, turn)
+}
+
+function chatWhen(iso) {
+  const at = Date.parse(iso)
+  if (!Number.isFinite(at)) return ""
+  const date = new Date(at)
+  const now = new Date()
+  const hour = String(date.getHours()).padStart(2, "0")
+  const minute = String(date.getMinutes()).padStart(2, "0")
+  const clock = `${hour}:${minute}`
+  const same = (left, right) => left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate()
+  if (same(date, now)) return `今天 ${clock}`
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (same(date, yesterday)) return `昨天 ${clock}`
+  const month = date.getMonth() + 1
+  const day = date.getDate()
+  if (date.getFullYear() === now.getFullYear()) return `${month}月${day}日 ${clock}`
+  return `${date.getFullYear()}年${month}月${day}日 ${clock}`
+}
+
+function chatTool(icon, label, onClick) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "ghost"
+  button.dataset.icon = icon
+  button.setAttribute("aria-label", label)
+  button.title = label
+  button.addEventListener("click", (event) => {
+    event.stopPropagation()
+    onClick(button)
+  })
+  return button
+}
+
+function syncChatTools(back, turn) {
+  const old = back.querySelector(".free-chat-tools")
+  if (turn.kind !== "chat" || running(turn)) {
+    if (old) old.remove()
+    return
+  }
+  if (old) return
+  const bar = document.createElement("div")
+  bar.className = "free-chat-tools"
+  const when = chatWhen(turn.createdAt)
+  if (when) {
+    const time = document.createElement("time")
+    time.dateTime = turn.createdAt || ""
+    time.textContent = when
+    bar.append(time)
+  }
+  if (turn.reply) {
+    bar.append(chatTool("copy", "复制回复", async () => {
+      const text = String(turn.reply || "")
+      if (!text) return
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch {
+        const box = document.createElement("textarea")
+        box.value = text
+        box.setAttribute("readonly", "")
+        box.style.position = "fixed"
+        box.style.left = "-9999px"
+        document.body.append(box)
+        box.select()
+        const copied = document.execCommand("copy")
+        box.remove()
+        if (!copied) {
+          showToast("没有复制上。")
+          return
+        }
+      }
+      showToast("已经复制这条回复。")
+    }))
+  }
+  bar.append(chatTool("pencil", "再次编辑", () => restoreTurn(turn)))
+  bar.append(chatTool("trash", "删掉这一条", (button) => removeChatTurn(turn, button)))
+  if (typeof mountIcons === "function") mountIcons(bar)
+  back.append(bar)
+}
+
+async function removeChatTurn(turn, button) {
+  askOk.classList.add("danger")
+  const ok = await ask("删掉这一条", "这一句和它的回复会从对话里拿掉。", "删掉这一条", "先留着")
+  askOk.classList.remove("danger")
+  if (!ok) return
+  const node = button && button.closest(".free-turn")
+  const drop = async () => {
+    try {
+      const next = await window.pianxi.dropFreeTurn(turn.id)
+      if (!state || !next || state.activeId !== next.activeId) return
+      showChat(next)
+    } catch (error) {
+      if (node) node.classList.remove("is-leaving")
+      toastError(error, "这一条没有删掉。")
+    }
+  }
+  if (!node || motionReduced()) {
+    drop()
+    return
+  }
+  node.classList.add("is-leaving")
+  let settled = false
+  const done = () => {
+    if (settled) return
+    settled = true
+    drop()
+  }
+  node.addEventListener("animationend", done, { once: true })
+  window.setTimeout(done, 400)
+}
+
 function fillTurn(node, turn, arrive) {
   node.replaceChildren()
   const say = document.createElement("div")
@@ -702,41 +887,25 @@ function fillTurn(node, turn, arrive) {
   }
   const words = document.createElement("p")
   words.textContent = turn.text
-  const edit = document.createElement("button")
-  edit.type = "button"
-  edit.className = "free-reedit ghost"
-  edit.textContent = "再次编辑"
-  edit.addEventListener("click", (event) => {
-    event.stopPropagation()
-    restoreTurn(turn)
-  })
-  say.append(words, edit)
+  say.append(words)
+  if (turn.kind !== "chat") {
+    const edit = document.createElement("button")
+    edit.type = "button"
+    edit.className = "free-reedit ghost"
+    edit.textContent = "再次编辑"
+    edit.addEventListener("click", (event) => {
+      event.stopPropagation()
+      restoreTurn(turn)
+    })
+    say.append(edit)
+  }
   const back = document.createElement("div")
   back.className = "free-back"
   const shape = shapeText(turn)
   const urls = Array.isArray(turn.imageUrls) && turn.imageUrls.length ? turn.imageUrls : (turn.imageUrl ? [turn.imageUrl] : [])
   if (turn.kind === "chat") {
     back.classList.add("is-chat")
-    if (running(turn)) {
-      back.setAttribute("aria-busy", "true")
-      const bones = document.createElement("div")
-      bones.className = "free-chat-bones"
-      bones.setAttribute("aria-label", "正在回复")
-      for (let index = 0; index < 3; index += 1) {
-        bones.append(document.createElement("span"))
-      }
-      back.append(bones)
-    } else if (turn.reply) {
-      const reply = document.createElement("p")
-      reply.className = "free-reply"
-      reply.textContent = turn.reply
-      if (arrive) reply.classList.add("is-arriving")
-      back.append(reply)
-    } else {
-      const note = document.createElement("p")
-      note.textContent = turn.label || "这次没有回上话。"
-      back.append(note)
-    }
+    paintChatBack(back, turn, arrive)
   } else if (turn.kind === "image" && running(turn)) {
     const count = Math.max(urls.length, Number(turn.count) || 1)
     const note = document.createElement("p")
@@ -1017,7 +1186,7 @@ function showChat(next) {
     arriveMain()
   }
   paint()
-  if (!same) thread.scrollTop = thread.scrollHeight
+  if (!same) log.scrollTop = log.scrollHeight
 }
 
 function paintChats() {
@@ -1551,7 +1720,8 @@ function paint() {
     }
     const urls = Array.isArray(turn.imageUrls) ? turn.imageUrls.join(",") : (turn.imageUrl || "")
     const replyMark = turn.reply ? `${turn.reply.length}:${turn.reply.slice(0, 24).replace(/\|/g, "")}` : ""
-    const signature = `${turn.kind}|${turn.status}|${turn.videoUrl}|${urls}|${turn.label}|${turn.count || ""}|${turn.tier || ""}|${turn.resolution || ""}|${replyMark}`
+    const thoughtMark = turn.thought ? `${turn.thought.length}:${turn.thought.slice(-12).replace(/\|/g, "")}` : ""
+    const signature = `${turn.kind}|${turn.status}|${turn.videoUrl}|${urls}|${turn.label}|${turn.count || ""}|${turn.tier || ""}|${turn.resolution || ""}|${replyMark}|${thoughtMark}`
     if (node.dataset.signature !== signature) {
       const previous = node.dataset.signature || ""
       const parts = previous.split("|")
@@ -1560,7 +1730,13 @@ function paint() {
         || (turn.kind === "chat" && !parts[8] && turn.reply)
       )
       node.dataset.signature = signature
-      fillTurn(node, turn, arrived && !motionReduced())
+      const streaming = turn.kind === "chat" && previous && node.querySelector(".free-back")
+      if (streaming) paintChatBack(node.querySelector(".free-back"), turn, arrived && !motionReduced())
+      else fillTurn(node, turn, arrived && !motionReduced())
+      if (turn.kind === "chat" && running(turn)) {
+        const near = log.scrollHeight - log.scrollTop - log.clientHeight < 160
+        if (near) log.scrollTop = log.scrollHeight
+      }
     }
     known.add(turn.id)
   })
@@ -1568,7 +1744,7 @@ function paint() {
   empty.hidden = has
   log.hidden = !has
   painted = true
-  if (added) thread.scrollTop = thread.scrollHeight
+  if (added) log.scrollTop = log.scrollHeight
   schedule()
   syncWait()
   paintChats()
@@ -1643,9 +1819,12 @@ function dismissHolding() {
 
 function schedule() {
   window.clearInterval(pollTimer)
-  if (ownHolding()) return
-  if (!state || !state.turns.some(running)) return
-  pollTimer = window.setInterval(refresh, 2500)
+  const pending = ownHolding()
+  const chatHold = Boolean(pending && pending.kind === "chat")
+  if (pending && !chatHold) return
+  if (!chatHold && (!state || !state.turns.some(running))) return
+  const chatLive = chatHold || state.turns.some((turn) => running(turn) && turn.kind === "chat")
+  pollTimer = window.setInterval(refresh, chatLive ? 400 : 2500)
 }
 
 async function refresh() {
@@ -1654,6 +1833,23 @@ async function refresh() {
       await window.pianxi.listFilmTasks()
     }
     const next = await window.pianxi.loadFree()
+    const pending = ownHolding()
+    if (pending && pending.kind === "chat" && next && next.activeId === pending.chatId) {
+      const born = [...next.turns].reverse().find((turn) => {
+        if (turn.kind !== "chat" || turn.text !== pending.text) return false
+        const at = Date.parse(turn.createdAt)
+        return Number.isFinite(at) && at >= pending.started - 2000
+      })
+      if (born && (born.status === "running" || born.status === "failed" || born.reply || born.thought)) {
+        pending.thought = born.thought || ""
+        pending.reply = born.reply || ""
+        pending.status = born.status || pending.status
+        pending.label = born.label || pending.label
+        next.turns = (next.turns || []).filter((turn) => turn.id !== born.id)
+      }
+      showChat(next)
+      return
+    }
     claimHolding(next)
     showChat(next)
   } catch { /* 下一轮再问 */ }
@@ -1793,7 +1989,7 @@ async function send(event) {
       ? `会带上 ${draft.images.length} 张图给它看。${heldBack ? `后面 ${heldBack} 张这次不带。` : ""}`
       : "这次不带图。"
     title = "发送这一条"
-    detail = `用 Doubao-Seed-2.1-turbo 回复，大约 ${chatCostText()}。${pictures}${follow}确认后才会发送。`
+    detail = `用当前语言模型回复，大约 ${chatCostText()}。${pictures}${follow}确认后才会发送。`
   } else if (imageMode) {
     const money = imageCostText()
     const amount = draft.count > 1 ? `这 ${draft.count} 张` : "这一张"
@@ -1833,7 +2029,9 @@ async function send(event) {
     count: draft.count,
     status: "submitting",
     reply: "",
-    label: chatMode ? "正在回复。" : "正在生成。",
+    thought: "",
+    started: Date.now(),
+    label: chatMode ? "正在想。" : "正在生成。",
     imageUrl: "",
     imageUrls: [],
     videoUrl: "",
@@ -1845,7 +2043,7 @@ async function send(event) {
   rememberDraft.signature = draftSignature()
   paintShots()
   paint()
-  thread.scrollTop = thread.scrollHeight
+  log.scrollTop = log.scrollHeight
   try {
     const next = await window.pianxi.generateFree(draft)
     if (!state || state.activeId !== chatId) {
@@ -1855,7 +2053,7 @@ async function send(event) {
     if (next && next.warning) showToast(next.warning)
     claimHolding(next)
     showChat(next)
-    thread.scrollTop = thread.scrollHeight
+    log.scrollTop = log.scrollHeight
   } catch (error) {
     if (!state || state.activeId !== chatId) {
       if (holding && holding.chatId === chatId) holding = null
@@ -1908,7 +2106,7 @@ document.addEventListener("click", (event) => {
   if (event.target.closest("#free-ref-menu")) return
   closeRefMenu()
 })
-thread.addEventListener("scroll", closeRefMenu)
+log.addEventListener("scroll", closeRefMenu)
 document.querySelector("#free-view-close").addEventListener("click", closePreview)
 viewPrev.addEventListener("click", (event) => {
   event.stopPropagation()
@@ -2016,7 +2214,7 @@ document.addEventListener("selectionchange", () => {
   if ((dialog && !dialog.hidden) || promptPointer) return
   if (!replySelection()) hidePromptPop()
 })
-thread.addEventListener("scroll", hidePromptPop, { passive: true })
+log.addEventListener("scroll", hidePromptPop, { passive: true })
 paintPrompts()
 
 function fitFreeText() {
@@ -2084,11 +2282,50 @@ document.addEventListener("drop", (event) => {
   if (node && node.closest("#free-view, #ask-dialog, #free-ref-menu")) return
   acceptDropped(event.dataTransfer)
 })
+function mountWindowDrag() {
+  const cap = document.createElement("div")
+  cap.className = "free-drag-cap"
+  cap.setAttribute("aria-hidden", "true")
+  const holes = document.createElement("div")
+  holes.className = "free-drag-holes"
+  holes.setAttribute("aria-hidden", "true")
+  document.body.append(cap, holes)
+  let frame = 0
+  const sync = () => {
+    if (document.body.lastElementChild !== holes) document.body.append(cap, holes)
+    holes.replaceChildren()
+    for (const button of document.querySelectorAll(".page-head button, .history-bar button")) {
+      const box = button.getBoundingClientRect()
+      if (!box.width || !box.height) continue
+      const hole = document.createElement("span")
+      hole.style.left = `${box.left}px`
+      hole.style.top = `${box.top}px`
+      hole.style.width = `${box.width}px`
+      hole.style.height = `${box.height}px`
+      holes.append(hole)
+    }
+  }
+  const schedule = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      sync()
+    })
+  }
+  sync()
+  for (const node of [document.querySelector(".page-head"), document.querySelector(".history-bar")]) {
+    if (node) new ResizeObserver(schedule).observe(node)
+  }
+  window.addEventListener("resize", schedule)
+  new MutationObserver(schedule).observe(document.body, { childList: true })
+}
+
+mountWindowDrag()
 window.pianxi.loadFree().then((loaded) => {
   showChat(loaded)
   pageReady = true
   chatsAside.classList.add("is-ready")
-  thread.scrollTop = thread.scrollHeight
+  log.scrollTop = log.scrollHeight
   if (loaded.turns.some(running)) refresh()
 }).catch((error) => {
   toastError(error, "这条对话没有打开。")

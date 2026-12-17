@@ -31,12 +31,13 @@ body.logs .page-title-row {
   gap: 10px;
 }
 
-body.logs #log-clear {
-  margin-left: auto;
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--line);
+body.logs .record-tools {
+  flex: none;
+  width: min(860px, calc(100% - 40px));
+  margin: 16px auto 0;
 }
+
+#log-list { margin-top: 12px; }
 
 #log-list,
 #log-empty {
@@ -45,8 +46,6 @@ body.logs #log-clear {
   margin-right: auto;
 }
 
-#log-list { margin-top: 18px; }
-
 #log-list {
   display: grid;
   gap: 12px;
@@ -54,7 +53,16 @@ body.logs #log-clear {
 
 #log-list[hidden],
 #log-empty[hidden],
-body.logs #log-clear[hidden] { display: none; }
+#log-tools[hidden] { display: none; }
+
+#log-list.is-filtered-empty {
+  display: flex;
+}
+
+#log-list .list-empty {
+  flex: 1;
+  width: 100%;
+}
 
 #log-empty { margin-top: 0; }
 
@@ -94,6 +102,95 @@ body.logs #log-clear[hidden] { display: none; }
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.log-card.is-leaving {
+  animation: log-out 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  pointer-events: none;
+}
+
+.record-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-tools[hidden] { display: none; }
+
+.record-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.record-range input {
+  color-scheme: dark;
+  background: var(--deep);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.record-tools .ghost {
+  height: 32px;
+  padding: 0 12px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.record-tools button.ghost:hover:not(:disabled),
+.record-tools button.ghost:hover:not(:disabled) .icon {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.record-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.record-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.record-drop {
+  width: 0;
+  height: 28px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.log-card:hover .record-drop,
+.log-card:focus-within .record-drop {
+  width: auto;
+  padding: 0 8px;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+button.record-drop:hover:not(:disabled),
+button.record-drop:hover:not(:disabled) .icon {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .log-card strong {
@@ -332,6 +429,7 @@ body.logs #log-clear[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #log-empty.is-entering,
   #log-list.is-leaving,
+  .log-card.is-leaving,
   #log-detail.is-open #log-detail-card,
   #log-detail.is-leaving #log-detail-card { animation: none; }
   #log-detail-card { opacity: 1; transform: none; }

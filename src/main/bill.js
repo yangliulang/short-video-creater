@@ -15,18 +15,77 @@ function billFile() {
   return path.join(app.getPath("userData"), "bill.json")
 }
 
-function readBills() {
+function readStore() {
   try {
     const data = JSON.parse(fs.readFileSync(billFile(), "utf8"))
-    return Array.isArray(data.entries) ? data.entries : []
+    const entries = Array.isArray(data.entries) ? data.entries : []
+    const dismissed = Array.isArray(data.dismissed)
+      ? data.dismissed.map((file) => path.resolve(String(file || ""))).filter(Boolean)
+      : []
+    return { entries, dismissed }
   } catch {
-    return []
+    return { entries: [], dismissed: [] }
   }
 }
 
-function writeBills(entries) {
+function writeStore(entries, dismissed) {
   fs.mkdirSync(path.dirname(billFile()), { recursive: true })
-  fs.writeFileSync(billFile(), JSON.stringify({ entries: entries.slice(0, LIMIT) }, null, 2))
+  fs.writeFileSync(billFile(), JSON.stringify({
+    entries: entries.slice(0, LIMIT),
+    dismissed: dismissed.slice(-500),
+  }, null, 2))
+}
+
+function readBills() {
+  return readStore().entries
+}
+
+function writeBills(entries) {
+  writeStore(entries, readStore().dismissed)
+}
+
+function wantedIds(ids) {
+  const out = []
+  const seen = new Set()
+  for (const raw of Array.isArray(ids) ? ids : []) {
+    const id = String(raw || "").trim()
+    if (!id || id.length > 400 || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+    if (out.length >= LIMIT) break
+  }
+  return out
+}
+
+function rememberDismissed(dismissed, item) {
+  const file = item && item.file ? path.resolve(String(item.file)) : ""
+  if (file && !dismissed.includes(file)) dismissed.push(file)
+  return dismissed
+}
+
+function dropBills(ids) {
+  const drop = new Set(wantedIds(ids))
+  const store = readStore()
+  if (!drop.size) return listBills()
+  const dismissed = store.dismissed.slice()
+  const next = []
+  for (const item of store.entries) {
+    if (!drop.has(String(item && item.id || ""))) {
+      next.push(item)
+      continue
+    }
+    rememberDismissed(dismissed, item)
+  }
+  writeStore(next, dismissed)
+  return listBills()
+}
+
+function clearBills() {
+  const store = readStore()
+  const dismissed = store.dismissed.slice()
+  for (const item of store.entries) rememberDismissed(dismissed, item)
+  writeStore([], dismissed)
+  return listBills()
 }
 
 function textCharge(usage) {
@@ -110,7 +169,9 @@ function filmTitle(dir) {
 function seedFilms() {
   const root = path.join(app.getPath("userData"), "jobs")
   if (!fs.existsSync(root)) return
-  const entries = readBills()
+  const store = readStore()
+  const entries = store.entries
+  const skipped = new Set(store.dismissed)
   const known = new Set(entries.map((item) => item.file).filter(Boolean).map((file) => path.resolve(file)))
   let changed = false
   for (const name of fs.readdirSync(root)) {
@@ -121,7 +182,7 @@ function seedFilms() {
     for (const file of fs.readdirSync(films)) {
       if (!file.toLowerCase().endsWith(".mp4")) continue
       const video = path.resolve(films, file)
-      if (known.has(video) || !fs.statSync(video).isFile()) continue
+      if (known.has(video) || skipped.has(video) || !fs.statSync(video).isFile()) continue
       const shape = probeFilm(video)
       if (!shape) continue
       const yuan = videoYuan(shape.resolution, shape.duration)
@@ -177,4 +238,4 @@ function listBills() {
   return { total, charged, count: entries.length, kinds, entries }
 }
 
-module.exports = { rememberBill, listBills, textCharge, imageCharge }
+module.exports = { rememberBill, listBills, dropBills, clearBills, textCharge, imageCharge }

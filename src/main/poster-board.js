@@ -964,9 +964,7 @@ function titledFiles(dir) {
 
 function boardFromPack(dir, id) {
   const pack = readPack(dir) || {}
-  const place = pack.folder ? path.resolve(dir, pack.folder) : dir
-  const base = path.resolve(dir)
-  const root = (place === base || place.startsWith(base + path.sep)) && fs.existsSync(place) ? place : dir
+  const root = posterPackRoot(dir) || dir
   const board = emptyBoard()
   board.projectId = id
   board.name = String(pack.name || jobTitle(dir) || "").slice(0, 40)
@@ -1115,6 +1113,43 @@ function importPosters(filePaths) {
   })
   if (!board.sources.length && list.length) throw new Error("只能放入图片。")
   return presentBoard(writeBoard(board))
+}
+
+function importPosterPaste(items) {
+  const files = []
+  const temps = []
+  const types = { "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp" }
+  ;(Array.isArray(items) ? items : []).forEach((item, index) => {
+    if (typeof item === "string" && item) {
+      files.push(item)
+      return
+    }
+    if (!item || typeof item !== "object" || Array.isArray(item)) return
+    if (item.path) {
+      files.push(String(item.path))
+      return
+    }
+    if (item.data == null) return
+    let bytes
+    try { bytes = Buffer.from(item.data) } catch { return }
+    if (!bytes.length || bytes.length > 40 * 1024 * 1024) return
+    const typed = types[String(item.type || "").toLowerCase()]
+    const sniffed = bytes[0] === 0x89 && bytes[1] === 0x50 ? ".png" : bytes[0] === 0xff && bytes[1] === 0xd8 ? ".jpg" : bytes.slice(0, 4).toString() === "RIFF" && bytes.slice(8, 12).toString() === "WEBP" ? ".webp" : ""
+    const ext = typed || sniffed
+    if (!ext) return
+    const dest = path.join(posterRoot(), "refs", `paste-${Date.now().toString(36)}-${index}${ext}`)
+    fs.writeFileSync(dest, bytes)
+    temps.push(dest)
+    files.push(dest)
+  })
+  try {
+    if (!files.length) throw new Error("剪切板里没有图片。")
+    return importPosters(files)
+  } finally {
+    temps.forEach((file) => {
+      try { fs.unlinkSync(file) } catch { /* 已经拷进产品图 */ }
+    })
+  }
 }
 
 function dropPoster(rel) {
@@ -2131,8 +2166,65 @@ function posterFolderName(dir) {
   return "产品图"
 }
 
+function packHasContent(dir) {
+  if (!dir || !fs.existsSync(dir)) return false
+  try {
+    if (!fs.statSync(dir).isDirectory()) return false
+  } catch {
+    return false
+  }
+  if (fs.existsSync(path.join(dir, "主视频.mp4"))) return true
+  return ["主图", "详情图", "产品图"].some((name) => {
+    const sub = path.join(dir, name)
+    try { return fs.existsSync(sub) && fs.statSync(sub).isDirectory() } catch { return false }
+  })
+}
+
+function posterPackRoot(dir) {
+  if (!dir) return ""
+  const base = path.resolve(dir)
+  const pack = readPack(dir)
+  let folder = base
+  if (pack && pack.folder) {
+    const recorded = path.resolve(dir, pack.folder)
+    if ((recorded === base || recorded.startsWith(base + path.sep)) && fs.existsSync(recorded)) folder = recorded
+  } else {
+    const named = path.resolve(dir, posterFolderName(dir))
+    if (named.startsWith(base + path.sep) && fs.existsSync(named)) folder = named
+  }
+  if (packHasContent(folder)) return folder
+  let nested = []
+  try {
+    nested = fs.readdirSync(folder)
+      .filter((name) => name && !name.startsWith("."))
+      .map((name) => path.join(folder, name))
+      .filter((item) => {
+        try { return fs.statSync(item).isDirectory() && packHasContent(item) } catch { return false }
+      })
+  } catch {
+    nested = []
+  }
+  if (nested.length === 1) return nested[0]
+  if (nested.length > 1) {
+    nested.sort((left, right) => packContentScore(right) - packContentScore(left))
+    return nested[0]
+  }
+  return folder
+}
+
+function packContentScore(dir) {
+  let score = fs.existsSync(path.join(dir, "主视频.mp4")) ? 1 : 0
+  for (const name of ["主图", "详情图", "产品图"]) {
+    const sub = path.join(dir, name)
+    try {
+      if (fs.existsSync(sub) && fs.statSync(sub).isDirectory()) score += fs.readdirSync(sub).filter((file) => file && !file.startsWith(".")).length
+    } catch { /* 这一层读不到就跳过 */ }
+  }
+  return score
+}
+
 function posterMainVideoPath(dir) {
-  return path.join(dir, posterFolderName(dir), "主视频.mp4")
+  return path.join(posterPackRoot(dir) || path.join(dir, posterFolderName(dir)), "主视频.mp4")
 }
 
 function dropPosterFilmCopy(dir, file) {
@@ -2507,15 +2599,7 @@ function savePosterPack() {
 function posterPackDir(id) {
   const dir = resolveJob(id || readBoard().projectId)
   if (!dir) return ""
-  const base = path.resolve(dir)
-  const pack = readPack(dir)
-  if (pack && pack.folder) {
-    const folder = path.resolve(dir, pack.folder)
-    if ((folder === base || folder.startsWith(base + path.sep)) && fs.existsSync(folder)) return folder
-  }
-  const named = path.resolve(dir, posterFolderName(dir))
-  if (named.startsWith(base + path.sep) && fs.existsSync(path.join(named, "主视频.mp4"))) return named
-  return dir
+  return posterPackRoot(dir) || dir
 }
 
 async function submitFilm(board, mainIds) {
@@ -2924,6 +3008,7 @@ module.exports = {
   beginPoster,
   savePoster,
   importPosters,
+  importPosterPaste,
   importPosterFiles,
   importLockImages,
   saveLockCrop,

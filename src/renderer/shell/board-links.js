@@ -15,6 +15,10 @@ function createBoardLinks(options) {
   let drag = null
   let destroyed = false
   let wireHotId = ""
+  let picker = null
+  let pickerSource = null
+  let pickerCloseTimer = 0
+  let suppressPortClick = false
 
   function sideOf(card) {
     if (!card) return ""
@@ -66,7 +70,7 @@ function createBoardLinks(options) {
     const host = actions || cut
     if (!host) return
     const link = links.find((item) => item.id === actionLinkId())
-    if (!link || drag) {
+    if (!link || drag || picker) {
       host.hidden = true
       return
     }
@@ -81,7 +85,18 @@ function createBoardLinks(options) {
     host.hidden = false
     host.style.left = `${(from.x + to.x) / 2}px`
     host.style.top = `${(from.y + to.y) / 2}px`
+    paintMerge(link)
     if (typeof mountIcons === "function") mountIcons(host)
+  }
+
+  function paintMerge(link) {
+    if (!merge) return
+    const opened = Boolean(link && link.mergedDir)
+    const label = opened ? "打开文件夹" : "合并到一个文件夹"
+    merge.dataset.mode = opened ? "open" : "merge"
+    merge.setAttribute("aria-label", label)
+    const text = merge.querySelector("span")
+    if (text) text.textContent = label
   }
 
   function paintWires() {
@@ -227,6 +242,177 @@ function createBoardLinks(options) {
     paintCards()
   }
 
+  function motionReduced() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  }
+
+  function cardTitle(card) {
+    const node = card && (card.querySelector(".project-copy strong") || card.querySelector(".task-group-copy strong"))
+    return String(node && node.textContent || "").trim() || "未命名"
+  }
+
+  function cardCoverSrc(card) {
+    const media = card && card.querySelector(".project-open img, .project-open video, .task-group-source, .task-group-still")
+    if (!media) return { src: "", video: false }
+    const src = media.currentSrc || media.getAttribute("src") || media.dataset.src || ""
+    return { src, video: media.tagName === "VIDEO" }
+  }
+
+  function fillCover(host, card, side) {
+    const cover = cardCoverSrc(card)
+    if (cover.src) {
+      const media = document.createElement(cover.video ? "video" : "img")
+      if (cover.video) {
+        media.muted = true
+        media.playsInline = true
+        media.preload = "metadata"
+      } else media.alt = ""
+      media.src = cover.src
+      host.append(media)
+      return
+    }
+    const blank = document.createElement("span")
+    blank.className = "board-link-pick-blank"
+    blank.dataset.icon = side === "poster" ? "image" : "film"
+    host.append(blank)
+  }
+
+  function closePicker() {
+    if (!picker) return
+    const node = picker
+    picker = null
+    pickerSource = null
+    node.classList.remove("is-open")
+    const drop = () => {
+      pickerCloseTimer = 0
+      node.remove()
+    }
+    if (pickerCloseTimer) window.clearTimeout(pickerCloseTimer)
+    if (motionReduced()) drop()
+    else pickerCloseTimer = window.setTimeout(drop, 280)
+    placeActions()
+  }
+
+  function connectPair(source, target) {
+    const fromSide = sideOf(source)
+    const toSide = sideOf(target)
+    if (!fromSide || !toSide || fromSide === toSide) return
+    const film = fromSide === "film" ? keyOf(source) : keyOf(target)
+    const poster = fromSide === "poster" ? keyOf(source) : keyOf(target)
+    if (!film || !poster) return
+    const current = links.find((item) => item.film === film && item.poster === poster)
+    if (current) {
+      closePicker()
+      activeId = current.id
+      paintCards()
+      toast("这两边已经关联上了。")
+      return
+    }
+    window.pianxi.linkTaskPair(film, poster).then((item) => {
+      links = links.filter((link) => link.film !== film && link.poster !== poster)
+      if (item) links.unshift(item)
+      activeId = item && item.id || ""
+      closePicker()
+      paintCards()
+      toast("已经关联上了。")
+    }).catch((error) => {
+      toast(error && error.message ? error.message : "没有关联上。")
+    })
+  }
+
+  function openPicker(source) {
+    if (!source) return
+    if (picker) closePicker()
+    pickerSource = source
+    const side = sideOf(source)
+    const want = side === "film" ? "poster" : "film"
+    const choices = [...board.querySelectorAll(cardSelector)].filter((card) => sideOf(card) === want)
+    const node = document.createElement("div")
+    node.className = "board-link-pick"
+    node.setAttribute("role", "dialog")
+    node.setAttribute("aria-modal", "true")
+    const card = document.createElement("div")
+    card.className = "board-link-pick-card"
+    const head = document.createElement("header")
+    head.className = "board-link-pick-head"
+    const title = document.createElement("strong")
+    title.textContent = want === "poster" ? "选择要关联的商品图片" : "选择要关联的短视频"
+    const close = document.createElement("button")
+    close.type = "button"
+    close.className = "ghost board-link-pick-close"
+    close.textContent = "先不连"
+    head.append(title, close)
+    const sourceRow = document.createElement("div")
+    sourceRow.className = "board-link-pick-source"
+    const sourceCover = document.createElement("span")
+    sourceCover.className = "board-link-pick-cover"
+    fillCover(sourceCover, source, side)
+    const sourceCopy = document.createElement("span")
+    sourceCopy.className = "board-link-pick-copy"
+    const sourceName = document.createElement("strong")
+    sourceName.textContent = cardTitle(source)
+    const sourceHint = document.createElement("small")
+    sourceHint.textContent = side === "film" ? "当前短视频" : "当前商品图片"
+    sourceCopy.append(sourceName, sourceHint)
+    sourceRow.append(sourceCover, sourceCopy)
+    const list = document.createElement("div")
+    list.className = "board-link-pick-list"
+    if (!choices.length) {
+      const empty = document.createElement("div")
+      empty.className = "list-empty"
+      const mark = document.createElement("span")
+      mark.className = "list-empty-mark"
+      mark.dataset.icon = want === "poster" ? "image" : "film"
+      const text = document.createElement("p")
+      text.textContent = want === "poster" ? "还没有商品图片项目。" : "还没有短视频项目。"
+      empty.append(mark, text)
+      list.append(empty)
+    } else {
+      for (const choice of choices) {
+        const button = document.createElement("button")
+        button.type = "button"
+        button.className = "board-link-pick-item"
+        const linked = linkFor(choice)
+        if (linked && ((want === "poster" && linked.film === keyOf(source)) || (want === "film" && linked.poster === keyOf(source)))) {
+          button.classList.add("is-current")
+        }
+        const cover = document.createElement("span")
+        cover.className = "board-link-pick-cover"
+        fillCover(cover, choice, want)
+        const copy = document.createElement("span")
+        copy.className = "board-link-pick-copy"
+        const name = document.createElement("strong")
+        name.textContent = cardTitle(choice)
+        const meta = document.createElement("small")
+        meta.textContent = linked ? "已经关联过" : (want === "poster" ? "商品图片" : "短视频")
+        copy.append(name, meta)
+        button.append(cover, copy)
+        button.addEventListener("click", () => connectPair(source, choice))
+        list.append(button)
+      }
+    }
+    card.append(head, sourceRow, list)
+    node.append(card)
+    document.body.append(node)
+    picker = node
+    if (typeof mountIcons === "function") mountIcons(node)
+    close.addEventListener("click", closePicker)
+    node.addEventListener("click", (event) => {
+      if (event.target === node) closePicker()
+    })
+    requestAnimationFrame(() => {
+      if (picker === node) node.classList.add("is-open")
+    })
+    placeActions()
+  }
+
+  function onPickerKey(event) {
+    if (event.key === "Escape" && picker) {
+      event.preventDefault()
+      closePicker()
+    }
+  }
+
   function boardPoint(event) {
     const box = board.getBoundingClientRect()
     return {
@@ -250,28 +436,10 @@ function createBoardLinks(options) {
     if (current.path) current.path.remove()
     paintWires()
     if (!commit || !current.target) return
-    const fromSide = current.side
-    const toSide = sideOf(current.target)
-    if (!fromSide || !toSide || fromSide === toSide) return
-    const film = fromSide === "film" ? keyOf(current.source) : keyOf(current.target)
-    const poster = fromSide === "poster" ? keyOf(current.source) : keyOf(current.target)
-    if (!film || !poster) return
-    window.pianxi.linkTaskPair(film, poster).then((item) => {
-      links = links.filter((link) => link.film !== film && link.poster !== poster)
-      if (item) links.unshift(item)
-      activeId = item && item.id || ""
-      paintCards()
-      toast("已经关联上了。")
-    }).catch((error) => {
-      toast(error && error.message ? error.message : "没有关联上。")
-    })
+    connectPair(current.source, current.target)
   }
 
-  function startDrag(port, event) {
-    const source = port.closest(cardSelector)
-    if (!source) return
-    event.preventDefault()
-    event.stopPropagation()
+  function beginDrag(source, event) {
     const side = sideOf(source)
     const from = portPoint(source)
     if (!from) return
@@ -285,26 +453,52 @@ function createBoardLinks(options) {
     else if (cut) cut.hidden = true
     path.setAttribute("d", curvePath(from, boardPoint(event)))
     wires.append(path)
+  }
+
+  function updateDrag(event) {
+    if (!drag) return
+    const start = portPoint(drag.source)
+    if (start) drag.path.setAttribute("d", curvePath(start, boardPoint(event)))
+    const hit = document.elementFromPoint(event.clientX, event.clientY)
+    const card = hit && hit.closest(cardSelector)
+    clearDropMarks()
+    drag.source.classList.add("is-linking")
+    drag.target = null
+    if (card && card !== drag.source && sideOf(card) !== drag.side) {
+      card.classList.add("is-drop-target")
+      drag.target = card
+    }
+  }
+
+  function onPointerDown(event) {
+    if (event.button !== 0) return
+    const port = event.target.closest(".board-link-port")
+    if (!port || !board.contains(port)) return
+    const source = port.closest(cardSelector)
+    if (!source) return
+    event.stopPropagation()
+    suppressPortClick = false
+    const startX = event.clientX
+    const startY = event.clientY
+    let moved = false
     const move = (next) => {
-      if (!drag) return
-      const start = portPoint(drag.source)
-      if (start) drag.path.setAttribute("d", curvePath(start, boardPoint(next)))
-      const hit = document.elementFromPoint(next.clientX, next.clientY)
-      const card = hit && hit.closest(cardSelector)
-      clearDropMarks()
-      drag.source.classList.add("is-linking")
-      drag.target = null
-      if (card && card !== drag.source && sideOf(card) !== drag.side) {
-        card.classList.add("is-drop-target")
-        drag.target = card
+      if (!moved && Math.hypot(next.clientX - startX, next.clientY - startY) < 6) return
+      if (!moved) {
+        moved = true
+        next.preventDefault()
+        beginDrag(source, next)
       }
+      updateDrag(next)
     }
     const up = (next) => {
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
       window.removeEventListener("pointercancel", up)
-      move(next)
-      endDrag(true)
+      if (moved) {
+        updateDrag(next)
+        endDrag(true)
+        suppressPortClick = true
+      }
     }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
@@ -329,8 +523,21 @@ function createBoardLinks(options) {
     const id = actionLinkId()
     const link = links.find((item) => item.id === id)
     if (!link) return
+    if (link.mergedDir) {
+      try {
+        await window.pianxi.openTaskPairFolder({ id: link.id })
+      } catch (error) {
+        links = await window.pianxi.listTaskLinks().catch(() => links)
+        placeActions()
+        toast(error && error.message ? error.message : "这个文件夹已经不在了。可以再合并一次。")
+      }
+      return
+    }
     try {
       const result = await window.pianxi.mergeTaskPair({ film: link.film, poster: link.poster })
+      if (result && Array.isArray(result.links)) links = result.links
+      else if (result && result.dir) link.mergedDir = result.dir
+      placeActions()
       const parts = []
       if (result && result.images) parts.push(`${result.images} 张图`)
       if (result && result.videos) parts.push(`${result.videos} 条视频`)
@@ -340,13 +547,20 @@ function createBoardLinks(options) {
     }
   }
 
-  function onPointerDown(event) {
-    const port = event.target.closest(".board-link-port")
-    if (!port || !board.contains(port)) return
-    startDrag(port, event)
-  }
-
   function onClick(event) {
+    if (suppressPortClick) {
+      suppressPortClick = false
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    const port = event.target.closest(".board-link-port")
+    if (port && board.contains(port)) {
+      event.preventDefault()
+      event.stopPropagation()
+      openPicker(port.closest(cardSelector))
+      return
+    }
     if (merge && (event.target === merge || merge.contains(event.target))) {
       event.preventDefault()
       event.stopPropagation()
@@ -390,7 +604,7 @@ function createBoardLinks(options) {
   }
 
   function syncWireHotAfterPaint() {
-    if (destroyed || drag) return
+    if (destroyed || drag || picker) return
     const id = wireUnderPointer()
     if (!id) return
     if (id === wireHotId || wireHotId) holdWireHot()
@@ -442,6 +656,7 @@ function createBoardLinks(options) {
 
   board.addEventListener("pointerdown", onPointerDown)
   board.addEventListener("click", onClick)
+  window.addEventListener("keydown", onPickerKey)
   board.addEventListener("pointermove", noteWirePointer, { passive: true })
   wires.addEventListener("pointerenter", onWireEnter, true)
   wires.addEventListener("pointerleave", onWireLeave, true)
@@ -491,9 +706,14 @@ function createBoardLinks(options) {
     destroy() {
       destroyed = true
       clearWireHoverTimers()
+      if (pickerCloseTimer) window.clearTimeout(pickerCloseTimer)
+      if (picker) picker.remove()
+      picker = null
+      pickerSource = null
       if (layoutWatch) layoutWatch.disconnect()
       board.removeEventListener("pointerdown", onPointerDown)
       board.removeEventListener("click", onClick)
+      window.removeEventListener("keydown", onPickerKey)
       board.removeEventListener("pointermove", noteWirePointer)
       wires.removeEventListener("pointerenter", onWireEnter, true)
       wires.removeEventListener("pointerleave", onWireLeave, true)

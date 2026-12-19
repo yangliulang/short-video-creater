@@ -258,7 +258,7 @@ function groupShell() {
   const group = document.createElement("section")
   group.className = "task-group is-folded"
   group.innerHTML = `
-    <button class="task-link-port" type="button" aria-label="拖到另一边关联">
+    <button class="task-link-port" type="button" aria-label="拖到另一边，或点开选择要关联的项目">
       <span data-icon="plus"></span>
     </button>
     <header class="task-group-head">
@@ -916,7 +916,18 @@ function placeLinkActions() {
   host.hidden = false
   host.style.left = `${x}px`
   host.style.top = `${y}px`
+  paintLinkMerge(link)
   if (typeof mountIcons === "function") mountIcons(host)
+}
+
+function paintLinkMerge(link) {
+  if (!taskLinkMerge) return
+  const opened = Boolean(link && link.mergedDir)
+  const label = opened ? "打开文件夹" : "合并到一个文件夹"
+  taskLinkMerge.dataset.mode = opened ? "open" : "merge"
+  taskLinkMerge.setAttribute("aria-label", label)
+  const text = taskLinkMerge.querySelector("span")
+  if (text) text.textContent = label
 }
 
 function setActiveLink(id) {
@@ -1037,8 +1048,21 @@ async function mergeActiveLink() {
   const id = actionLinkId()
   const link = taskLinks.find((item) => item.id === id)
   if (!link) return
+  if (link.mergedDir) {
+    try {
+      await window.pianxi.openTaskPairFolder({ id: link.id })
+    } catch (error) {
+      taskLinks = await window.pianxi.listTaskLinks().catch(() => taskLinks)
+      placeLinkActions()
+      showToast(error && error.message ? error.message : "这个文件夹已经不在了。可以再合并一次。")
+    }
+    return
+  }
   try {
     const result = await window.pianxi.mergeTaskPair({ film: link.film, poster: link.poster })
+    if (result && Array.isArray(result.links)) taskLinks = result.links
+    else if (result && result.dir) link.mergedDir = result.dir
+    placeLinkActions()
     const parts = []
     if (result && result.images) parts.push(`${result.images} 张图`)
     if (result && result.videos) parts.push(`${result.videos} 条视频`)

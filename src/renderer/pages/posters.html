@@ -36,7 +36,7 @@
       </section>
       <section class="poster-zone poster-zone-photos">
         <header>
-          <h2 data-icon="image"><span>产品图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">有实拍就放这里。没有的话，按名称来生成。</span></button></h2>
+          <h2 data-icon="image"><span>产品图</span><button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false"><span class="page-tip-text">有实拍就放这里。没有的话，按名称来生成。打开这个页面后，也可以直接粘贴剪切板里的图片。</span></button></h2>
         </header>
         <div id="poster-sources" class="poster-sources"></div>
         <button id="poster-upload" class="ghost" data-icon="upload" type="button">上传产品图</button>
@@ -85,17 +85,17 @@
       <div id="poster-details" class="poster-grid poster-grid-detail"></div>
     </section>
 
-    <section id="poster-save" class="poster-save" hidden>
-      <p id="poster-save-copy"></p>
-      <div class="poster-save-actions">
+    </div>
+
+    <section id="poster-save" class="poster-save page-dock" hidden>
+      <p id="poster-save-copy" class="page-dock-copy"></p>
+      <div class="poster-save-actions page-dock-actions">
         <button id="poster-save-open" class="ghost" data-icon="folder" type="button" hidden>打开文件夹</button>
         <button id="poster-shop-open" class="ghost" data-icon="eye" type="button">预览店铺</button>
         <button id="poster-script-go" class="ghost" data-icon="film" type="button">去创作短视频</button>
         <button id="poster-save-go" data-icon="save" type="button">一键保存</button>
-        <button id="poster-publish" data-icon="kind-sell" type="button">发布商品</button>
       </div>
     </section>
-    </div>
 
     <div id="poster-confirm" class="poster-confirm" hidden>
       <form class="poster-confirm-card">

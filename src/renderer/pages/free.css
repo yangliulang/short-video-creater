@@ -967,40 +967,10 @@ button.free-open:hover:not(:disabled):not(.ghost) {
   border: 1px solid rgba(243, 236, 223, 0.35);
 }
 
-body.free-page .free-drag-cap {
-  position: fixed;
-  z-index: 18;
-  top: 0;
-  left: var(--side-w);
-  right: 0;
-  height: calc(var(--page-head-h, 56px) + 41px);
-  background: rgba(255, 255, 255, 0.01);
-  pointer-events: none;
-  -webkit-app-region: drag;
-}
-
-body.free-page .free-drag-holes {
-  position: fixed;
-  z-index: 19;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-
-body.free-page .free-drag-holes span {
-  position: fixed;
-  pointer-events: none;
-  -webkit-app-region: no-drag;
-}
-
 html:has(#free-view:not([hidden])) body.free-page .page-head,
 html:has(#free-view:not([hidden])) body.free-page .page-head::before,
 html:has(#free-view:not([hidden])) body.free-page .page-head-drag,
 html:has(#free-view:not([hidden])) body.free-page .history-drag,
-html:has(#free-view:not([hidden])) body.free-page .free-drag-cap,
 html:has(#free-view:not([hidden])) .title-drag,
 html:has(#free-view:not([hidden])) .side-title-drag {
   -webkit-app-region: no-drag;

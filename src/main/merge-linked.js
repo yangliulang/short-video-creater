@@ -30,8 +30,11 @@ function copyFolderFiles(sourceDir, destDir) {
   if (!sourceDir || !fs.existsSync(sourceDir)) return 0
   fs.mkdirSync(destDir, { recursive: true })
   const files = fs.readdirSync(sourceDir)
+    .filter((name) => name && !name.startsWith("."))
     .map((name) => path.join(sourceDir, name))
-    .filter((file) => fs.statSync(file).isFile())
+    .filter((file) => {
+      try { return fs.statSync(file).isFile() } catch { return false }
+    })
     .sort((left, right) => path.basename(left).localeCompare(path.basename(right), "zh"))
   files.forEach((file, index) => {
     const label = path.basename(file, path.extname(file)).replace(/^\d+-/, "")
@@ -87,13 +90,17 @@ function collectFilmVideos(filmKey) {
   return found
 }
 
-function copyPosterFrames(posterDir, mainDir) {
+function copyPosterFrames(posterDir, mainDir, packDir) {
   try {
     const record = JSON.parse(fs.readFileSync(path.join(posterDir, "result.json"), "utf8"))
     const frames = Array.isArray(record.frames) ? record.frames : []
     let count = 0
     frames.forEach((frame, index) => {
-      const file = frame && frame.path ? path.resolve(String(frame.path)) : ""
+      let file = frame && frame.path ? path.resolve(String(frame.path)) : ""
+      if (file && !fs.existsSync(file) && packDir) {
+        const fallback = path.join(packDir, "主图", path.basename(file))
+        if (fs.existsSync(fallback)) file = fallback
+      }
       if (!file || !fs.existsSync(file)) return
       if (copyFileNamed(file, mainDir, frame.label || `封面${index + 1}`, count)) count += 1
     })
@@ -101,6 +108,16 @@ function copyPosterFrames(posterDir, mainDir) {
   } catch {
     return 0
   }
+}
+
+function linkedMergeDir(film, poster) {
+  const filmKey = String(film || "").trim()
+  const posterId = String(poster || "").trim()
+  if (!filmKey || !posterId) return ""
+  const posterDir = resolveJob(posterId)
+  if (!posterDir) return ""
+  const title = jobTitle(posterDir, jobTitle(resolveJob(filmKey), "关联素材"))
+  return path.join(libraryRoot(), "关联素材", title)
 }
 
 function mergeLinkedPair(film, poster) {
@@ -111,7 +128,7 @@ function mergeLinkedPair(film, poster) {
   if (!posterDir) throw new Error("找不到商品图项目。")
   const pack = posterPackDir(posterId)
   const title = jobTitle(posterDir, jobTitle(resolveJob(filmKey), "关联素材"))
-  const outRoot = path.join(libraryRoot(), "关联素材", title)
+  const outRoot = linkedMergeDir(filmKey, posterId)
   emptyDir(outRoot)
   const mainDir = path.join(outRoot, "主图")
   const detailDir = path.join(outRoot, "详情图")
@@ -139,7 +156,7 @@ function mergeLinkedPair(film, poster) {
   } else {
     try { fs.rmSync(productDir, { recursive: true, force: true }) } catch { /* ignore */ }
   }
-  if (!images) images += copyPosterFrames(posterDir, mainDir)
+  if (!images) images += copyPosterFrames(posterDir, mainDir, pack)
 
   const filmVideos = collectFilmVideos(filmKey)
   filmVideos.forEach((item, index) => {
@@ -160,4 +177,4 @@ function mergeLinkedPair(film, poster) {
   return { dir: outRoot, title, images, videos }
 }
 
-module.exports = { mergeLinkedPair }
+module.exports = { mergeLinkedPair, linkedMergeDir }

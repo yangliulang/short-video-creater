@@ -157,6 +157,81 @@ function mountChrome() {
   markCurrentPage()
   syncPageHead()
   syncTaskBadge()
+  mountWindowDrag()
+}
+
+function mountWindowDrag() {
+  if (document.querySelector(".window-drag-cap")) return
+  const cap = document.createElement("div")
+  cap.className = "window-drag-cap"
+  cap.setAttribute("aria-hidden", "true")
+  const holes = document.createElement("div")
+  holes.className = "window-drag-holes"
+  holes.setAttribute("aria-hidden", "true")
+  document.body.append(cap, holes)
+  let frame = 0
+  const sync = () => {
+    if (document.body.lastElementChild !== holes || cap.nextElementSibling !== holes) {
+      document.body.append(cap, holes)
+    }
+    const side = document.querySelector(".app-side")
+    const left = side ? Math.max(0, Math.round(side.getBoundingClientRect().right)) : 0
+    let bottom = 0
+    for (const node of document.querySelectorAll(".page-head, .script-bar, .history-bar")) {
+      const style = getComputedStyle(node)
+      if (style.display === "none" || style.visibility === "hidden") continue
+      const box = node.getBoundingClientRect()
+      if (box.height < 1 || box.width < 1) continue
+      bottom = Math.max(bottom, box.bottom)
+    }
+    if (bottom < 8) bottom = 40
+    cap.style.left = `${left}px`
+    cap.style.height = `${Math.ceil(bottom)}px`
+    const capBox = cap.getBoundingClientRect()
+    holes.replaceChildren()
+    for (const node of document.querySelectorAll("button, a, input, textarea, select, label, .page-tip, [contenteditable='true']")) {
+      if (node.closest(".window-drag-holes, .window-drag-cap")) continue
+      if (!chromeControl(node)) continue
+      const box = node.getBoundingClientRect()
+      if (box.width < 1 || box.height < 1) continue
+      const top = Math.max(box.top, capBox.top)
+      const holeLeft = Math.max(box.left, capBox.left)
+      const right = Math.min(box.right, capBox.right)
+      const holeBottom = Math.min(box.bottom, capBox.bottom)
+      if (right - holeLeft < 1 || holeBottom - top < 1) continue
+      const hole = document.createElement("span")
+      hole.style.left = `${holeLeft}px`
+      hole.style.top = `${top}px`
+      hole.style.width = `${right - holeLeft}px`
+      hole.style.height = `${holeBottom - top}px`
+      holes.append(hole)
+    }
+  }
+  const chromeControl = (node) => {
+    if (node.closest(".page-head, .script-bar, .history-bar")) return true
+    for (let el = node; el && el !== document.body; el = el.parentElement) {
+      if (getComputedStyle(el).position === "fixed") return true
+    }
+    return false
+  }
+  const schedule = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      sync()
+    })
+  }
+  sync()
+  for (const node of document.querySelectorAll(".page-head, .script-bar, .history-bar, .app-side")) {
+    new ResizeObserver(schedule).observe(node)
+  }
+  window.addEventListener("resize", schedule)
+  window.addEventListener("scroll", schedule, { passive: true })
+  document.addEventListener("scroll", schedule, { passive: true, capture: true })
+  new MutationObserver((records) => {
+    if (records.every((record) => cap.contains(record.target) || holes.contains(record.target))) return
+    schedule()
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] })
 }
 
 function ensureDragPad(host, className) {

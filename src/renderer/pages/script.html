@@ -134,14 +134,16 @@
           <p>还没有口播稿</p>
         </div>
         <button id="add-segment" data-icon="plus" type="button" hidden>添加一段</button>
-        <div id="whole-bar" class="whole-bar" hidden>
-          <button id="open-analysis" class="ghost" data-icon="eye" type="button">查看分析</button>
-          <button id="restore" class="ghost" data-icon="undo" type="button">还原</button>
-          <span id="save-state">正在打开…</span>
-          <button id="save" data-icon="save" type="button">保存</button>
-          <button id="whole-film-open" data-icon="film" type="button">生成整段视频</button>
-        </div>
       </main>
+    </div>
+    <div id="whole-bar" class="whole-bar page-dock" hidden>
+      <p id="save-state" class="page-dock-copy">正在打开…</p>
+      <div class="page-dock-actions">
+        <button id="open-analysis" class="ghost" data-icon="eye" type="button">查看分析</button>
+        <button id="restore" class="ghost" data-icon="undo" type="button">还原</button>
+        <button id="save" data-icon="save" type="button">保存</button>
+        <button id="whole-film-open" data-icon="film" type="button">生成整段视频</button>
+      </div>
     </div>
     <div id="frame-overlay" hidden>
       <button id="frame-prev" class="frame-step" data-icon="back" type="button" aria-label="上一张" hidden></button>

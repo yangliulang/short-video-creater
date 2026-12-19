@@ -22,24 +22,77 @@
     </div>
     <div id="shop-board">
       <form id="shop-form" hidden>
-        <label>
-          <span>店铺管理后台</span>
-          <input id="shop-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://fxg.jinritemai.com/ffa/g/list" value="https://fxg.jinritemai.com/ffa/g/list?btm_ppre=a2427.b76571.c902327.d871297&btm_pre=a2427.b76571.c902327.d871297&btm_show_id=c49a33b5-0f73-4d90-91a9-10c7b8fe1ece" />
-        </label>
-        <div class="shop-folder">
-          <label>
-            <span>产品文件夹</span>
-            <input id="shop-folder" readonly placeholder="选择放着主图、详情和资料的文件夹" />
+        <section class="shop-url-bar">
+          <label class="shop-field">
+            <span>店铺管理后台</span>
+            <input id="shop-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://fxg.jinritemai.com/ffa/g/list" value="https://fxg.jinritemai.com/ffa/g/list?btm_ppre=a2427.b76571.c902327.d871297&btm_pre=a2427.b76571.c902327.d871297&btm_show_id=c49a33b5-0f73-4d90-91a9-10c7b8fe1ece" />
           </label>
-          <button id="shop-pick" class="ghost" type="button">选择文件夹</button>
-        </div>
-        <p id="shop-counts" class="shop-note">还没有选择产品文件夹。</p>
-        <p class="shop-note">文件夹里用「主图」「详情」「资料」三个子文件夹分开。根目录放发布必填.xlsx，商品标题和各项必填都写在这张表里。有主视频时，详细页会把它传上去。点创建商品之后，先选直接发布、存入草稿，或填完留给自己点。进入详细页后，按表里的单个价格和单个现货库存填上。</p>
+        </section>
+        <section class="shop-panel shop-folder-card">
+            <header class="shop-panel-head">
+              <div>
+                <h2>产品文件夹</h2>
+                <p>选放着主图、详情和资料的文件夹。点路径、空状态或按钮都可以重选。</p>
+              </div>
+              <button id="shop-pick" class="ghost" type="button" data-icon="folder">选择文件夹</button>
+            </header>
+            <label class="shop-field shop-path">
+              <span>当前文件夹</span>
+              <input id="shop-folder" readonly placeholder="还没有选择产品文件夹" />
+            </label>
+            <div id="shop-folder-empty" class="list-empty" role="button" tabindex="0">
+              <span class="list-empty-mark" data-icon="folder"></span>
+              <p>还没有选择产品文件夹。</p>
+            </div>
+            <div id="shop-folder-ready" hidden>
+              <div id="shop-counts" class="shop-stats"></div>
+              <dl class="shop-brief">
+                <div>
+                  <dt>商品标题</dt>
+                  <dd id="shop-title">还没有商品标题。</dd>
+                </div>
+                <div>
+                  <dt>发布必填</dt>
+                  <dd id="shop-sheet">文件夹里还没有发布必填.xlsx。</dd>
+                </div>
+                <div>
+                  <dt>主视频</dt>
+                  <dd id="shop-video">没有主视频。</dd>
+                </div>
+              </dl>
+            </div>
+          </section>
+          <aside class="shop-panel shop-side">
+            <header class="shop-panel-head">
+              <div>
+                <h2>创建前核对</h2>
+                <p>主图和发布必填齐了，就可以创建。</p>
+              </div>
+            </header>
+            <ul class="shop-checks">
+              <li id="shop-check-main" data-state="wait">
+                <span class="shop-check-mark" data-icon="check"></span>
+                <span>主图</span>
+                <strong>还没选文件夹</strong>
+              </li>
+              <li id="shop-check-sheet" data-state="wait">
+                <span class="shop-check-mark" data-icon="check"></span>
+                <span>发布必填</span>
+                <strong>还没选文件夹</strong>
+              </li>
+              <li id="shop-check-video" data-state="wait">
+                <span class="shop-check-mark" data-icon="check"></span>
+                <span>主视频</span>
+                <strong>还没选文件夹</strong>
+              </li>
+            </ul>
+            <p class="shop-hint">文件夹里用「主图」「详情」「资料」三个子文件夹分开。根目录放发布必填.xlsx，商品标题、单个价格和单个现货库存都写在这张表里。有主视频时，详细页会把它传上去。</p>
+            <p id="shop-status" class="shop-note" aria-live="polite"></p>
+          </aside>
         <div class="shop-actions">
-          <button id="shop-fill" type="button">创建商品</button>
           <button id="shop-refill" class="ghost" type="button">重新填写</button>
+          <button id="shop-fill" type="button" data-icon="shop">创建商品</button>
         </div>
-        <p id="shop-status" class="shop-note" aria-live="polite"></p>
       </form>
       <div id="shop-pack-gate" hidden>
         <div class="shop-pack-card">
@@ -55,14 +108,23 @@
       </div>
     </div>
     <div id="shop-create" class="name-dialog" hidden>
-      <div class="name-dialog-card" role="dialog" aria-modal="true" aria-labelledby="shop-create-title">
+      <div class="name-dialog-card shop-create-card" role="dialog" aria-modal="true" aria-labelledby="shop-create-title">
         <strong id="shop-create-title">创建商品</strong>
         <p>图片和发布必填会先填进页面。填完之后怎么处理？</p>
         <div class="shop-create-actions">
-          <button type="button" data-mode="publish">直接发布</button>
-          <button class="ghost" type="button" data-mode="draft">存入草稿</button>
-          <button class="ghost" type="button" data-mode="manual">填完我自己点</button>
-          <button class="ghost" type="button" data-mode="">取消</button>
+          <button type="button" data-mode="publish">
+            <strong>直接发布</strong>
+            <small>填完后点发布商品</small>
+          </button>
+          <button class="ghost" type="button" data-mode="draft">
+            <strong>存入草稿</strong>
+            <small>填完后保存到草稿箱</small>
+          </button>
+          <button class="ghost" type="button" data-mode="manual">
+            <strong>填完我自己点</strong>
+            <small>页面留给你确认后再处理</small>
+          </button>
+          <button class="ghost shop-create-cancel" type="button" data-mode="">先留着</button>
         </div>
       </div>
     </div>

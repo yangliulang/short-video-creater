@@ -5,8 +5,7 @@ body.listing {
 }
 
 .listing-note,
-.listing-block,
-.listing-actions {
+.listing-block {
   width: calc(100% - 40px);
   margin-left: auto;
   margin-right: auto;
@@ -24,8 +23,7 @@ body.listing {
 }
 
 .listing-note + .listing-block,
-.listing-block + .listing-block,
-.listing-block + .listing-actions {
+.listing-block + .listing-block {
   margin-top: 12px;
 }
 
@@ -281,10 +279,8 @@ button.listing-omit:hover {
   to { opacity: 0; transform: translateY(8px); }
 }
 
-.listing-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+body.listing .page-scroll {
+  padding-bottom: 24px;
 }
 
 .listing-drop {

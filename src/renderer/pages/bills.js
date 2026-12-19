@@ -260,7 +260,7 @@ function billRow(item) {
     const label = item.name || "这条账单"
     askRemove([item], drop, `删掉这条账单？「${label}」就不再出现在这里。`, "删掉这条")
   })
-  rowHead.append(name, time, drop)
+  rowHead.append(name, time)
   copy.append(rowHead)
   const detail = [item.basis, item.note].filter(Boolean).join(" · ")
   if (detail) {
@@ -271,7 +271,10 @@ function billRow(item) {
   const price = document.createElement("span")
   price.className = item.yuan > 0 ? "bill-money" : "bill-money is-free"
   price.textContent = money(item.yuan)
-  row.append(check, copy, price)
+  const side = document.createElement("div")
+  side.className = "bill-row-side"
+  side.append(price, drop)
+  row.append(check, copy, side)
   if (typeof mountIcons === "function") mountIcons(row)
   return row
 }

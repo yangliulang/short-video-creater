@@ -311,7 +311,7 @@ function renderProject(project, reportError) {
   const port = document.createElement("button")
   port.type = "button"
   port.className = "board-link-port"
-  port.setAttribute("aria-label", "拖到另一边关联")
+  port.setAttribute("aria-label", "拖到另一边，或点开选择要关联的项目")
   const portMark = document.createElement("span")
   portMark.dataset.icon = "plus"
   port.append(portMark)

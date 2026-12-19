@@ -15,7 +15,7 @@ const { createLongJob, loadLong, saveLong, addLongImages, dropLongImage, estimat
 const { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, dropFreeTurn, addFreeImages, generateFree, openFreeImageInScript } = require("./free-video")
 const { subtitleCatalog } = require("./burn-subs")
 const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
-const { listTaskLinks, linkTaskPair, unlinkTaskPair } = require("./task-links")
+const { listTaskLinks, linkTaskPair, unlinkTaskPair, rememberLinkedMerge } = require("./task-links")
 const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
 const { readPromptVersions, rememberPromptVersion, usePromptVersion, keepPromptVersion, forgetPromptVersion } = require("./prompt-versions")
@@ -25,7 +25,7 @@ const { listBills, dropBills, clearBills } = require("./bill")
 const { listWatchAccounts, addWatchAccount, noteWatchAccount, removeWatchAccount } = require("./watch-store")
 const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips")
 const { applyWindowTheme } = require("./window-theme")
-const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
+const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterPaste, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
 const { liveBoard, liveOpen, liveCreate, liveImportShelf, liveSave, liveReorder, liveRemove, liveSetVideo, liveAddBanners, liveDropBanner, estimateLiveBrief, writeLiveBrief, estimateLiveScript, writeLiveScript, estimateLivePitch, writeLivePitch, estimateLiveContinue, writeLiveContinue, estimateLiveReply, writeLiveReply, estimateLiveInteract, writeLiveInteract, estimateLiveQa, writeLiveQa, estimateLivePhrases, writeLivePhrases, estimateLiveBanner, designLiveBanner, estimateLiveShowcase, writeLiveShowcase } = require("./live-stage")
 const { readLiveScript, readLiveMore, speakAside, stopAside, speakReply, savedSpeech, dropPlayedSpeech, stopSpeaking, readVoiceBank, saveVoiceBank, stopVoiceBank, voiceBankDir, listAudioFolder, rememberAudioFolder, audioFolderPath } = require("./live-speech")
@@ -504,8 +504,26 @@ function registerIpc() {
     const film = String(input && input.film || "")
     const poster = String(input && input.poster || "")
     const result = mergeLinkedPair(film, poster)
+    const links = rememberLinkedMerge(film, poster, result.dir)
     await openFilmFolder(result.dir)
-    return result
+    return { ...result, links }
+  })
+  ipcMain.handle("task-links:open", async (_event, input) => {
+    const id = String(input && input.id || "")
+    const link = listTaskLinks().find((item) => item.id === id)
+    if (!link) throw new Error("这个文件夹已经不在了。可以再合并一次。")
+    try {
+      const result = mergeLinkedPair(link.film, link.poster)
+      rememberLinkedMerge(link.film, link.poster, result.dir)
+      await openFilmFolder(result.dir)
+      return true
+    } catch (error) {
+      if (link.mergedDir) {
+        await openFilmFolder(link.mergedDir)
+        return true
+      }
+      throw error
+    }
   })
   ipcMain.handle("log:list", () => listRemoteLogs())
   ipcMain.handle("log:drop", (_event, ids) => dropRemoteLogs(ids))
@@ -535,6 +553,7 @@ function registerIpc() {
     if (picked.canceled || !picked.filePaths.length) return presentBoard()
     return importPosters(picked.filePaths)
   })
+  ipcMain.handle("poster:paste", (_event, items) => importPosterPaste(items))
   ipcMain.handle("poster:drop", (_event, rel) => dropPoster(rel))
   ipcMain.handle("poster:drop-slot", (_event, group, id) => dropPosterSlot(group || "", id || ""))
   ipcMain.handle("poster:pick-lock", async (event, kind) => {

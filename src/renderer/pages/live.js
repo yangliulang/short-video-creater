@@ -1493,10 +1493,9 @@ async function askConfirm(title, text, ok) {
 
 async function confirmClearPicture(action) {
   if (!document.body.classList.contains("is-studio")) return true
-  const kind = typeof window.livePictureOn === "function" ? window.livePictureOn() : ""
-  if (!kind) return true
-  const what = kind === "game" ? "游戏" : "视频"
-  return askConfirm("正在播的画面会断", `${what}还在播。${action}之后，现在的画面会被清掉。`, action)
+  const desk = document.querySelector("#desk")
+  const what = desk && desk.classList.contains("is-game") ? "游戏" : "视频"
+  return askConfirm("这是直播的画面", `现在是${what}模式，这边还是直播画面。${action}之后，现在的画面会离开。`, action)
 }
 
 function menuLeaveLabel(node) {
@@ -6440,7 +6439,16 @@ function paintSideLive() {
 function paintButtonLabel(button, text, icon) {
   if (!button) return
   button.dataset.icon = icon
-  button.textContent = text
+  let label = button.querySelector(".cue-read-label")
+  if (!label) {
+    const mark = button.querySelector(".icon")
+    button.textContent = ""
+    if (mark) button.append(mark)
+    label = document.createElement("span")
+    label.className = "cue-read-label"
+    button.append(label)
+  }
+  label.textContent = text
   if (typeof decorateIcon === "function") decorateIcon(button)
 }
 

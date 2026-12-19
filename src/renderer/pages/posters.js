@@ -26,7 +26,6 @@ const saveButton = document.querySelector("#poster-save-go")
 const openPackButton = document.querySelector("#poster-save-open")
 const shopOpenButton = document.querySelector("#poster-shop-open")
 const scriptGoButton = document.querySelector("#poster-script-go")
-const publishButton = document.querySelector("#poster-publish")
 const shopLayer = document.querySelector("#poster-shop")
 const shopPhone = document.querySelector(".poster-shop-phone")
 const shopScreen = document.querySelector("#poster-shop-screen")
@@ -395,7 +394,14 @@ function flash(figure) {
 function paintSources() {
   sourcesNode.replaceChildren()
   const count = (board.sources || []).length
-  if (!count) empty(sourcesNode, "image", "还没有产品图。上传实拍，或只按名称来生成。")
+  if (!count) {
+    empty(sourcesNode, "image", "还没有产品图。点这里上传，或直接粘贴。")
+    const box = sourcesNode.querySelector(".list-empty")
+    if (box) {
+      box.setAttribute("role", "button")
+      box.tabIndex = 0
+    }
+  }
   for (const item of board.sources || []) {
     const shot = document.createElement("div")
     shot.className = "poster-shot"
@@ -906,9 +912,26 @@ async function pickPosterVersion(id) {
 function paintSave() {
   const ready = hasPictures()
   const wasHidden = saveNode.hidden
-  saveNode.hidden = !ready
+  const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches
   paintGo()
-  if (!ready) return
+  if (!ready) {
+    if (saveNode.hidden || saveNode.classList.contains("is-leaving")) return
+    if (firstPaint || !motion) {
+      saveNode.hidden = true
+      saveNode.classList.remove("is-entering", "is-leaving")
+      return
+    }
+    saveNode.classList.remove("is-entering")
+    saveNode.classList.add("is-leaving")
+    saveNode.addEventListener("animationend", () => {
+      if (!saveNode.classList.contains("is-leaving")) return
+      saveNode.hidden = true
+      saveNode.classList.remove("is-leaving")
+    }, { once: true })
+    return
+  }
+  saveNode.hidden = false
+  saveNode.classList.remove("is-leaving")
   const name = (nameField.value || board.name || "").trim() || "产品图"
   if (board.savedAt) saveCopy.textContent = `已按「${name}」保存到项目文件夹。主图、详情图和视频有变化时，再点一次会按这个名字重新保存。`
   else if (board.projectId) saveCopy.textContent = `项目「${name}」已经建好。点一键保存，主图、详情图和视频会一起放进项目文件夹。`
@@ -917,9 +940,10 @@ function paintSave() {
   saveButton.disabled = busy || saving
   shopOpenButton.disabled = busy
   if (scriptGoButton) scriptGoButton.disabled = busy || !(board.mains || []).length
-  if (publishButton) publishButton.disabled = busy
   if (typeof mountIcons === "function") mountIcons(saveNode)
-  if (!firstPaint && wasHidden) {
+  if (!firstPaint && wasHidden && motion) {
+    saveNode.classList.remove("is-entering")
+    void saveNode.offsetWidth
     saveNode.classList.add("is-entering")
     saveNode.addEventListener("animationend", () => saveNode.classList.remove("is-entering"), { once: true })
   }
@@ -1932,14 +1956,65 @@ nameField.addEventListener("input", () => {
 })
 briefField.addEventListener("input", queueSave)
 
-uploadButton.addEventListener("click", async () => {
+async function pickPosterImages() {
   if (busy) return
   try {
     applyBoard(await window.pianxi.pickPosterImages())
   } catch (error) {
     showToast(error && error.message ? error.message : "图片没有放进来。")
   }
+}
+
+function clipboardImages(data) {
+  const fromFiles = [...(data && data.files || [])].filter((file) => !file.type || String(file.type).startsWith("image/"))
+  if (fromFiles.length) return fromFiles
+  const found = []
+  for (const item of (data && data.items) || []) {
+    if (item.kind !== "file" || !String(item.type || "").startsWith("image/")) continue
+    const file = item.getAsFile()
+    if (file) found.push(file)
+  }
+  return found
+}
+
+async function pastedImage(file) {
+  let disk = ""
+  try { disk = window.pianxi.pathForFile(file) } catch { disk = "" }
+  if (disk) return disk
+  return { type: file.type || "image/png", data: new Uint8Array(await file.arrayBuffer()) }
+}
+
+function posterOverlayOpen() {
+  return [...document.querySelectorAll(".poster-confirm, .poster-view, .poster-shop, .name-dialog, #poster-drop, #poster-rewrite, #poster-lock-crop, #poster-spend, #poster-add-detail, #poster-edit-history")]
+    .some((node) => node && !node.hidden)
+}
+
+async function pastePosterImages(event) {
+  const images = clipboardImages(event.clipboardData)
+  if (!images.length) return
+  if (busy || posterOverlayOpen()) return
+  event.preventDefault()
+  try {
+    const payload = []
+    for (const file of images) payload.push(await pastedImage(file))
+    applyBoard(await window.pianxi.pastePosterImages(payload))
+  } catch (error) {
+    showToast(error && error.message ? error.message : "图片没有放进来。")
+  }
+}
+
+uploadButton.addEventListener("click", () => { pickPosterImages() })
+sourcesNode.addEventListener("click", (event) => {
+  if (!event.target.closest(".list-empty")) return
+  pickPosterImages()
 })
+sourcesNode.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return
+  if (!event.target.closest(".list-empty")) return
+  event.preventDefault()
+  pickPosterImages()
+})
+document.addEventListener("paste", (event) => { pastePosterImages(event) })
 
 dataButton.addEventListener("click", async () => {
   if (busy) return
@@ -2363,14 +2438,6 @@ saveButton.addEventListener("click", async () => {
     saving = false
     if (board) paintSave()
   }
-})
-
-publishButton.addEventListener("click", async () => {
-  if (busy) return
-  try {
-    await window.pianxi.savePoster({ name: nameField.value, brief: briefField.value })
-  } catch { /* 名字没写上也进得去 */ }
-  location.assign(pageHref("listing"))
 })
 
 scriptGoButton?.addEventListener("click", async () => {
@@ -3094,6 +3161,7 @@ function takePictures(next) {
   paintDetails()
   if (board.speech) paintFilm(videoState)
   if (taskChanged) watchVideo()
+  paintSave()
 }
 
 function reveal(group, item) {

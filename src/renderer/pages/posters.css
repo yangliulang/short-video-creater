@@ -191,12 +191,16 @@ body.posters {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
+  justify-content: flex-start;
   gap: 8px;
+  min-width: 0;
   min-height: 0;
 }
 
 .poster-sources:has(.list-empty) {
+  display: flex;
   flex-direction: column;
+  align-items: stretch;
 }
 
 .poster-zone .list-empty {
@@ -205,7 +209,36 @@ body.posters {
   gap: 10px;
 }
 
-.poster-zone-photos > #poster-upload { margin-top: auto; }
+.poster-zone-photos .list-empty {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+  min-height: 148px;
+  padding: 20px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.poster-zone-photos .list-empty:hover {
+  border-color: var(--hover-line);
+  background: var(--hover);
+}
+
+.poster-zone-photos .list-empty:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+.poster-zone-photos > #poster-upload {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.poster-zone-photos:has(.list-empty) > #poster-upload {
+  align-self: center;
+}
 
 .poster-shot {
   position: relative;
@@ -513,37 +546,30 @@ body.posters {
 
 .poster-block:last-of-type { margin-bottom: 8px; }
 
-.poster-save {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
-  width: calc(100% - 40px);
-  margin: 16px auto 28px;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
+body.posters:has(#poster-save:not([hidden])) .page-scroll {
+  padding-bottom: 24px;
 }
 
 .poster-save[hidden] { display: none; }
 
 .poster-save.is-entering {
-  animation: poster-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: poster-save-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   box-shadow: 0 0 0 1px var(--accent-ring);
 }
 
-.poster-save p {
-  margin: 0;
-  color: var(--muted);
+.poster-save.is-leaving {
+  animation: poster-save-out 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  pointer-events: none;
 }
 
-.poster-save-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 8px;
+@keyframes poster-save-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes poster-save-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(8px); }
 }
 
 .poster-save .ghost,
@@ -2404,6 +2430,7 @@ button.poster-rewrite-mode.is-chosen:hover:not(:disabled) {
   .poster-card.is-entering,
   .poster-card.is-fresh,
   .poster-save.is-entering,
+  .poster-save.is-leaving,
   .poster-meter.is-entering,
   .poster-meter.is-leaving,
   .poster-meter-beam,

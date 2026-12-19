@@ -6,9 +6,75 @@ const countsNode = document.querySelector("#shop-counts")
 const statusNode = document.querySelector("#shop-status")
 const fillButton = document.querySelector("#shop-fill")
 const refillButton = document.querySelector("#shop-refill")
+const folderEmpty = document.querySelector("#shop-folder-empty")
+const folderReady = document.querySelector("#shop-folder-ready")
+const titleNode = document.querySelector("#shop-title")
+const sheetNode = document.querySelector("#shop-sheet")
+const videoNode = document.querySelector("#shop-video")
+const pickButton = document.getElementById("shop-pick")
+const checkMain = document.querySelector("#shop-check-main")
+const checkSheet = document.querySelector("#shop-check-sheet")
+const checkVideo = document.querySelector("#shop-check-video")
 let packReady = false
 let packTicket = 0
 let shopView = null
+let shopPainted = false
+let folderLeaveTimer = 0
+
+function paintStat(label, value) {
+  const item = document.createElement("div")
+  item.className = "shop-stat"
+  const name = document.createElement("span")
+  name.textContent = label
+  const count = document.createElement("strong")
+  count.textContent = value
+  item.append(name, count)
+  return item
+}
+
+function paintCheck(node, state, text) {
+  if (!node) return
+  node.dataset.state = state
+  const value = node.querySelector("strong")
+  if (value) value.textContent = text
+}
+
+function paintChecks(state) {
+  const hasFolder = !!(state && state.folder)
+  const missing = !!(state && state.missingFolder)
+  if (!hasFolder || missing) {
+    const wait = missing ? "文件夹不在了" : "还没选文件夹"
+    paintCheck(checkMain, "wait", wait)
+    paintCheck(checkSheet, "wait", wait)
+    paintCheck(checkVideo, "wait", wait)
+    return
+  }
+  paintCheck(checkMain, state.main ? "ok" : "miss", state.main ? `${state.main} 张` : "还没有主图")
+  paintCheck(checkSheet, state.sheet ? "ok" : "miss", state.sheet ? "已经有了" : "还没有这张表")
+  paintCheck(checkVideo, state.video ? "ok" : "wait", state.video ? "会传上去" : "没有主视频")
+}
+
+function showFolderEmpty(message) {
+  if (!folderEmpty) return
+  const text = folderEmpty.querySelector("p")
+  if (text) text.textContent = message
+  folderEmpty.hidden = false
+  if (folderReady) {
+    folderReady.hidden = true
+    folderReady.classList.remove("is-entering", "is-leaving")
+  }
+}
+
+function paintFolderEmpty(message) {
+  if (!folderReady || folderReady.hidden || !shopPainted || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    showFolderEmpty(message)
+    return
+  }
+  window.clearTimeout(folderLeaveTimer)
+  folderReady.classList.remove("is-entering")
+  folderReady.classList.add("is-leaving")
+  folderLeaveTimer = window.setTimeout(() => { showFolderEmpty(message) }, 240)
+}
 
 function stripCreateMode(url) {
   return String(url || "").replace(/#xagent-mode=(publish|draft|manual)\b/g, "").replace(/#$/, "")
@@ -23,15 +89,51 @@ function paintForm(state) {
   if (formNode) formNode.hidden = false
   if (urlInput && state && state.url && document.activeElement !== urlInput) urlInput.value = stripCreateMode(state.url)
   if (folderInput) folderInput.value = state && state.folder ? state.folder : ""
-  if (countsNode) {
-    if (!state || !state.folder) countsNode.textContent = "还没有选择产品文件夹。"
-    else if (state.missingFolder) countsNode.textContent = "这个文件夹已经不在了。重新选一个。"
-    else if (!state.main && !state.detail && !state.extra) countsNode.textContent = "这个文件夹里没有主图、详情或资料。"
-    else countsNode.textContent = `主图 ${state.main} 张，详情 ${state.detail} 张，资料 ${state.extra} 个。${state.video ? "有主视频。" : ""}${state.title ? `标题是「${state.title}」。` : "还没有商品标题。"}${state.sheet ? `发布必填.xlsx 里价格 ${state.price || "空"}，库存 ${state.stock || "空"}。` : "文件夹里还没有发布必填.xlsx。"}`
+  const hasFolder = !!(state && state.folder)
+  const missing = !!(state && state.missingFolder)
+  const hasAssets = !!(state && (state.main || state.detail || state.extra))
+  paintChecks(state)
+  if (!hasFolder) paintFolderEmpty("还没有选择产品文件夹。")
+  else if (missing) paintFolderEmpty("这个文件夹已经不在了。重新选一个。")
+  else if (!hasAssets) paintFolderEmpty("这个文件夹里没有主图、详情或资料。")
+  else {
+    window.clearTimeout(folderLeaveTimer)
+    if (folderEmpty) folderEmpty.hidden = true
+    if (folderReady) {
+      const firstShow = folderReady.hidden
+      folderReady.hidden = false
+      folderReady.classList.remove("is-leaving")
+      if (shopPainted && firstShow && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        folderReady.classList.remove("is-entering")
+        void folderReady.offsetWidth
+        folderReady.classList.add("is-entering")
+      }
+    }
+    if (countsNode) {
+      countsNode.replaceChildren(
+        paintStat("主图", `${state.main} 张`),
+        paintStat("详情", `${state.detail} 张`),
+        paintStat("资料", `${state.extra} 个`)
+      )
+    }
+    if (titleNode) titleNode.textContent = state.title ? state.title : "还没有商品标题。"
+    if (sheetNode) {
+      sheetNode.textContent = state.sheet
+        ? `价格 ${state.price || "空"}，库存 ${state.stock || "空"}`
+        : "文件夹里还没有发布必填.xlsx。"
+    }
+    if (videoNode) videoNode.textContent = state.video ? "有主视频，详细页会传上去。" : "没有主视频。"
+  }
+  if (pickButton) {
+    const icon = pickButton.querySelector(".icon")
+    pickButton.textContent = hasFolder && !missing ? "更换文件夹" : "选择文件夹"
+    if (icon) pickButton.insertBefore(icon, pickButton.firstChild)
+    else if (typeof mountIcons === "function") mountIcons(pickButton)
   }
   const ready = !!(state && state.folder && !state.missingFolder && state.main)
   if (fillButton && fillButton.dataset.busy !== "1") fillButton.disabled = !ready
   if (refillButton && refillButton.dataset.busy !== "1") refillButton.disabled = !ready
+  shopPainted = true
 }
 
 function paintStatus(text, bad) {
@@ -201,7 +303,6 @@ if (urlInput) {
   })
 }
 
-const pickButton = document.getElementById("shop-pick")
 if (pickButton) {
   pickButton.addEventListener("click", async () => {
     if (!window.pianxi || !window.pianxi.pickShopFolder) return
@@ -214,6 +315,15 @@ if (pickButton) {
 }
 if (folderInput && pickButton) {
   folderInput.addEventListener("click", () => { if (!pickButton.disabled) pickButton.click() })
+}
+if (folderEmpty && pickButton) {
+  const pickFromEmpty = () => { if (!pickButton.disabled) pickButton.click() }
+  folderEmpty.addEventListener("click", pickFromEmpty)
+  folderEmpty.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return
+    event.preventDefault()
+    pickFromEmpty()
+  })
 }
 
 function askCreateMode() {
@@ -277,7 +387,12 @@ async function runFill(again) {
     refillButton.dataset.busy = "1"
     refillButton.disabled = true
   }
-  if (button) button.textContent = again ? "正在重新填写" : "正在创建"
+  if (button) {
+    const icon = button.querySelector(".icon")
+    button.textContent = again ? "正在重新填写" : "正在创建"
+    if (icon) button.insertBefore(icon, button.firstChild)
+    else if (!again && typeof mountIcons === "function") mountIcons(button)
+  }
   paintStatus(createStatus(mode), false)
   const clean = stripCreateMode(urlInput ? urlInput.value : "")
   try {
@@ -293,6 +408,7 @@ async function runFill(again) {
   if (fillButton) {
     delete fillButton.dataset.busy
     fillButton.textContent = "创建商品"
+    if (typeof mountIcons === "function") mountIcons(fillButton)
   }
   if (refillButton) {
     delete refillButton.dataset.busy
@@ -305,6 +421,7 @@ async function runFill(again) {
   }
 }
 
+if (formNode) formNode.addEventListener("submit", (event) => { event.preventDefault() })
 if (fillButton) fillButton.addEventListener("click", () => { runFill(false) })
 if (refillButton) refillButton.addEventListener("click", () => { runFill(true) })
 

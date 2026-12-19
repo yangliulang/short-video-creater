@@ -1067,8 +1067,16 @@ body.live-page.is-studio #desk:not(.is-game) .cue-audio-seconds input {
   min-height: 44px;
   margin-top: 0;
   padding: 0 10px;
+  overflow: hidden;
   font-size: 15px;
   line-height: 1;
+  white-space: nowrap;
+}
+
+.cue-read-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -5192,7 +5200,9 @@ body.live-page.is-studio.is-stage-out #live-lens-box #live-lens-auto,
 body.live-page.is-studio.is-stage-out #live-lens-box #live-lens-keep {
   height: 44px;
   min-height: 44px;
+  overflow: hidden;
   font-size: 15px;
+  white-space: nowrap;
 }
 
 body.live-page.is-studio.is-stage-out #cue > #live-clock {

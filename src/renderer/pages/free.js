@@ -2282,45 +2282,6 @@ document.addEventListener("drop", (event) => {
   if (node && node.closest("#free-view, #ask-dialog, #free-ref-menu")) return
   acceptDropped(event.dataTransfer)
 })
-function mountWindowDrag() {
-  const cap = document.createElement("div")
-  cap.className = "free-drag-cap"
-  cap.setAttribute("aria-hidden", "true")
-  const holes = document.createElement("div")
-  holes.className = "free-drag-holes"
-  holes.setAttribute("aria-hidden", "true")
-  document.body.append(cap, holes)
-  let frame = 0
-  const sync = () => {
-    if (document.body.lastElementChild !== holes) document.body.append(cap, holes)
-    holes.replaceChildren()
-    for (const button of document.querySelectorAll(".page-head button, .history-bar button")) {
-      const box = button.getBoundingClientRect()
-      if (!box.width || !box.height) continue
-      const hole = document.createElement("span")
-      hole.style.left = `${box.left}px`
-      hole.style.top = `${box.top}px`
-      hole.style.width = `${box.width}px`
-      hole.style.height = `${box.height}px`
-      holes.append(hole)
-    }
-  }
-  const schedule = () => {
-    if (frame) return
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      sync()
-    })
-  }
-  sync()
-  for (const node of [document.querySelector(".page-head"), document.querySelector(".history-bar")]) {
-    if (node) new ResizeObserver(schedule).observe(node)
-  }
-  window.addEventListener("resize", schedule)
-  new MutationObserver(schedule).observe(document.body, { childList: true })
-}
-
-mountWindowDrag()
 window.pianxi.loadFree().then((loaded) => {
   showChat(loaded)
   pageReady = true

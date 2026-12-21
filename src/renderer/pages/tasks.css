@@ -1024,6 +1024,15 @@ button.film-task-clip:hover:not(:disabled) video {
   gap: 12px;
 }
 
+.sub-review-foot {
+  align-items: flex-end;
+}
+
+#sub-review-note {
+  flex: 1;
+  min-width: 0;
+}
+
 .sub-review-head h2 {
   margin: 0;
   justify-content: flex-start;
@@ -1522,7 +1531,21 @@ button.sub-color.is-chosen:hover:not(:disabled):not(.ghost) {
 
 .sub-review-actions {
   display: flex;
+  flex: none;
+  flex-wrap: nowrap;
   gap: 8px;
+}
+
+.sub-review-actions button {
+  flex: none;
+  white-space: nowrap;
+}
+
+#sub-review-credit-toggle.is-chosen,
+#sub-review-credit-toggle.is-chosen:hover:not(:disabled) {
+  background: var(--chosen);
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 @media (max-width: 860px) {

@@ -1786,6 +1786,7 @@ const subReviewStrip = document.querySelector("#sub-review-strip")
 const subReviewBurn = document.querySelector("#sub-review-burn")
 const subReviewClose = document.querySelector("#sub-review-close")
 const subReviewStay = document.querySelector("#sub-review-stay")
+const subReviewCreditToggle = document.querySelector("#sub-review-credit-toggle")
 const subReviewFoot = document.querySelector(".sub-review-foot")
 const seenReview = new Set()
 const burnMeters = new Map()
@@ -1795,6 +1796,7 @@ let batchReviewIds = []
 let reviewBusy = false
 let reviewCatalog = null
 let reviewLook = "spoken"
+let reviewCredit = false
 const subReviewTitle = document.querySelector("#sub-review-title")
 const reviewInk = new Map()
 const reviewColors = [
@@ -1916,7 +1918,7 @@ function darkInk(css) {
   const red = parseInt(hex.slice(1, 3), 16)
   const green = parseInt(hex.slice(3, 5), 16)
   const blue = parseInt(hex.slice(5, 7), 16)
-  return red * 0.299 + green * 0.587 + blue * 0.114 < 90
+  return red * 0.299 + green * 0.587 + blue * 0.114 < 120
 }
 
 function shadowDepth(value) {
@@ -2126,8 +2128,9 @@ function paintReviewSample(replay) {
   subReviewSample.style.fontSize = look.size === "l" ? "20px" : look.size === "s" ? "15px" : "17px"
   const edge = darkInk(tune.css) ? "#ffffff" : "#000000"
   const marks = []
+  const edged = tune.stroke !== "none" || darkInk(tune.css)
   if (tune.stroke === "thick") marks.push(`1px 1px 0 ${edge}, -1px -1px 0 ${edge}, 1px -1px 0 ${edge}, -1px 1px 0 ${edge}, 0 2px 0 ${edge}`)
-  else if (tune.stroke !== "none") marks.push(`1px 0 0 ${edge}, -1px 0 0 ${edge}, 0 1px 0 ${edge}, 0 -1px 0 ${edge}`)
+  else if (edged) marks.push(`1px 0 0 ${edge}, -1px 0 0 ${edge}, 0 1px 0 ${edge}, 0 -1px 0 ${edge}`)
   if (tune.shadow) {
     const far = tune.depth
     const soft = Math.max(far + 2, Math.round(far * 1.75))
@@ -2150,10 +2153,12 @@ async function openReview(task, batchTasks) {
     try { reviewCatalog = await window.pianxi.subtitlePresets() } catch { reviewCatalog = null }
     mountReviewFonts(reviewCatalog && reviewCatalog.looks)
   }
+  reviewCredit = false
   if (subReviewCredit) {
     const credit = String(reviewCatalog && reviewCatalog.credit || "").trim()
     if (credit) subReviewCredit.textContent = credit
   }
+  paintReviewCredit()
   subReviewFields.replaceChildren()
   const lines = taskLines(task)
   const batchMode = batchReviewIds.length > 1
@@ -2186,8 +2191,8 @@ async function openReview(task, batchTasks) {
   }
   if (subReviewNote) {
     subReviewNote.textContent = batchMode
-      ? "可选一套统一预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。确认后，这几条会一起合成。"
-      : "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
+      ? "可选一套统一预设，再点一次已选的可以取消。不选就不印口播字幕。确认后，这几条会一起合成。"
+      : "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
   }
   paintReviewChoices()
   syncReviewBurn()
@@ -2209,11 +2214,20 @@ function closeReview() {
   subReviewVideo.load()
   reviewId = ""
   batchReviewIds = []
+  reviewCredit = false
+  paintReviewCredit()
   subReviewStrip.hidden = false
   subReviewBurn.textContent = "确认合成"
   if (subReviewNote) {
-    subReviewNote.textContent = "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕，只留底部提示。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
+    subReviewNote.textContent = "可选一套预设，再点一次已选的可以取消。不选就不印口播字幕。鼠标停在预设上，可以改颜色、描边和阴影。确认后才合成。"
   }
+}
+
+function paintReviewCredit() {
+  if (subReviewCredit) subReviewCredit.hidden = !reviewCredit
+  if (!subReviewCreditToggle) return
+  subReviewCreditToggle.classList.toggle("is-chosen", reviewCredit)
+  subReviewCreditToggle.setAttribute("aria-pressed", reviewCredit ? "true" : "false")
 }
 
 function stripReviewPunctuation() {
@@ -2237,6 +2251,7 @@ async function burnOneSubtitles(id, lines, look, tune) {
       stroke: tune.stroke,
       shadow: tune.shadow,
       depth: tune.depth,
+      credit: reviewCredit,
     })
     paintBurnMeter(id, 1)
     return true
@@ -2285,7 +2300,7 @@ async function burnReview() {
   if (done === queue.length) {
     showToast(queue.length > 1
       ? (withSubs ? `这 ${done} 条字幕都已经印上。` : `这 ${done} 条都已经合成好了。`)
-      : (withSubs ? "字幕已经印上。" : "已经合成好了，只留了底部提示。"))
+      : (withSubs ? "字幕已经印上。" : "已经合成好了。"))
   } else {
     showToast(`已合成 ${done} 条，还有 ${queue.length - done} 条没有成。`)
   }
@@ -2300,6 +2315,12 @@ subReviewStrip.addEventListener("click", () => {
   stripReviewPunctuation()
   paintReviewSample()
 })
+if (subReviewCreditToggle) {
+  subReviewCreditToggle.addEventListener("click", () => {
+    reviewCredit = !reviewCredit
+    paintReviewCredit()
+  })
+}
 subReviewFields.addEventListener("input", paintReviewSample)
 subReviewBurn.addEventListener("click", burnReview)
 function syncReviewBurn() {
@@ -2309,12 +2330,27 @@ function syncReviewBurn() {
   subReviewBurn.disabled = batchMode ? !batchReviewIds.length : (withSubs && empty)
 }
 
+function markChosenLook() {
+  for (const item of subReviewLooks.querySelectorAll(".sub-look")) {
+    item.classList.toggle("is-chosen", item.dataset.id === reviewLook)
+  }
+}
+
 function chooseLook(id, replay = true) {
   const looks = reviewCatalog && reviewCatalog.looks || []
   if (!looks.some((item) => item.id === id)) return
   reviewLook = reviewLook === id ? "" : id
-  for (const item of subReviewLooks.querySelectorAll(".sub-look")) item.classList.toggle("is-chosen", item.dataset.id === reviewLook)
+  markChosenLook()
   paintReviewSample(replay)
+  syncReviewBurn()
+}
+
+function keepLook(id) {
+  const looks = reviewCatalog && reviewCatalog.looks || []
+  if (!looks.some((item) => item.id === id)) return
+  reviewLook = id
+  markChosenLook()
+  paintReviewSample(false)
   syncReviewBurn()
 }
 
@@ -2338,7 +2374,7 @@ subReviewLooks.addEventListener("input", (event) => {
     if (!look) return
     saveTune(id, look, { shadow: true, depth: depth.value })
     paintLookTune(card, look)
-    chooseLook(id, false)
+    keepLook(id)
     return
   }
   const picker = event.target.closest(".sub-pick")
@@ -2350,7 +2386,7 @@ subReviewLooks.addEventListener("input", (event) => {
   const known = inkColors().find((item) => normalizeHex(item.css) === css)
   saveTune(id, look, { color: known ? known.id : css })
   paintLookTune(card, look)
-  chooseLook(id, false)
+  keepLook(id)
 })
 subReviewLooks.addEventListener("click", (event) => {
   const card = event.target.closest(".sub-look")
@@ -2363,15 +2399,23 @@ subReviewLooks.addEventListener("click", (event) => {
   if (look && swatch) {
     saveTune(id, look, { color: swatch.dataset.color })
     paintLookTune(card, look)
-  } else if (look && edge) {
+    keepLook(id)
+    return
+  }
+  if (look && edge) {
     saveTune(id, look, { stroke: edge.dataset.edge === "off" ? "none" : edgeWeight(look) })
     paintLookTune(card, look)
-  } else if (look && shade) {
+    keepLook(id)
+    return
+  }
+  if (look && shade) {
     saveTune(id, look, { shadow: shade.dataset.shadow === "on" })
     paintLookTune(card, look)
+    keepLook(id)
+    return
   }
-  if (event.target.closest("[data-depth]")) {
-    chooseLook(id, false)
+  if (event.target.closest("[data-depth], .sub-pick, .sub-look-menu")) {
+    keepLook(id)
     return
   }
   chooseLook(id)

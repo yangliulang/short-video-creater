@@ -14,7 +14,7 @@ const { generateFilm, estimateFilm, refreshFilmTasks, confirmSubtitles } = requi
 const { createLongJob, loadLong, saveLong, addLongImages, dropLongImage, estimateLongStory, writeLongStory, estimateLongJudge, judgeLong, generateLongPiece } = require("./long-flow")
 const { loadFree, saveFree, createFreeChat, openFreeChat, renameFreeChat, dropFreeChat, dropFreeTurn, addFreeImages, generateFree, openFreeImageInScript } = require("./free-video")
 const { subtitleCatalog } = require("./burn-subs")
-const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, readTasks, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
+const { dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, readTasks, pruneDeadSubmits, continueFilm, readContinuePack, editFilm, readEditPack } = require("./film-tasks")
 const { listTaskLinks, linkTaskPair, unlinkTaskPair, rememberLinkedMerge } = require("./task-links")
 const { mergeLinkedPair } = require("./merge-linked")
 const { estimatePrompt, optimizePrompt, estimateIdea, writeIdea } = require("./ark-prompt")
@@ -22,8 +22,6 @@ const { readPromptVersions, rememberPromptVersion, usePromptVersion, keepPromptV
 const { presentCast, saveRole, deleteRole, removePreview, addPreviews } = require("./cast-store")
 const { listRemoteLogs, dropRemoteLogs, clearRemoteLogs } = require("./remote-log")
 const { listBills, dropBills, clearBills } = require("./bill")
-const { listWatchAccounts, addWatchAccount, noteWatchAccount, removeWatchAccount } = require("./watch-store")
-const { listTodayClips, collectClip, clipForAnalysis } = require("./watch-clips")
 const { applyWindowTheme } = require("./window-theme")
 const { presentBoard, openPosterProject, beginPoster, savePoster, importPosters, importPosterPaste, importPosterFiles, importLockImages, saveLockCrop, dropLockImage, dropPoster, dropPosterSlot, dropPosterFile, generatePoster, rewritePosterSlot, restorePosterEdit, dropPosterEdit, addPosterDetail, savePosterPack, createPosterScript, resumePosterScript, selectPosterVersion, posterPackDir, posterVideo } = require("./poster-board")
 const { presentListing, saveListing, publishListing } = require("./doudian-listing")
@@ -156,7 +154,7 @@ function registerIpc() {
     const parent = BrowserWindow.fromWebContents(event.sender)
     const current = presentSettings()
     const picked = await dialog.showOpenDialog(parent, {
-      title: "选择保存地址",
+      title: "选择素材保存地址",
       defaultPath: current.libraryRoot || current.defaultLibraryPath,
       properties: ["openDirectory", "createDirectory"],
     })
@@ -476,7 +474,7 @@ function registerIpc() {
   ipcMain.handle("film-subs:burn", (event, id, input) => confirmSubtitles(String(id || ""), input || {}, (status) => {
     if (!event.sender.isDestroyed()) event.sender.send("film-subs:progress", status)
   }))
-  ipcMain.handle("film-tasks:peek", () => readTasks().map((task) => ({
+  ipcMain.handle("film-tasks:peek", () => pruneDeadSubmits().map((task) => ({
     id: task.id,
     status: task.status,
   })))
@@ -535,10 +533,6 @@ function registerIpc() {
     return true
   })
   ipcMain.handle("log:clear", () => clearRemoteLogs())
-  ipcMain.handle("watch:list", () => listWatchAccounts())
-  ipcMain.handle("watch:add", (_event, text) => addWatchAccount(text))
-  ipcMain.handle("watch:note", (_event, id, patch) => noteWatchAccount(String(id || ""), patch || {}))
-  ipcMain.handle("watch:remove", (_event, id) => removeWatchAccount(String(id || "")))
   ipcMain.handle("poster:get", () => presentBoard())
   ipcMain.handle("poster:open", (_event, id) => openPosterProject(id))
   ipcMain.handle("poster:begin", () => beginPoster())
@@ -604,20 +598,6 @@ function registerIpc() {
   ipcMain.handle("listing:get", () => presentListing())
   ipcMain.handle("listing:save", (_event, patch) => saveListing(patch || {}))
   ipcMain.handle("listing:publish", (_event, patch) => publishListing(patch || {}))
-  ipcMain.handle("watch:clips", () => listTodayClips())
-  ipcMain.handle("watch:clip", (_event, id) => clipForAnalysis(id))
-  ipcMain.handle("watch:collect", async (event, input) => {
-    try {
-      const clip = await collectClip(input || {}, (status) => {
-        if (!event.sender.isDestroyed()) event.sender.send("watch:clip-progress", status || {})
-      })
-      if (!event.sender.isDestroyed()) event.sender.send("watch:clip-added", clip)
-      return clip
-    } catch (error) {
-      if (!event.sender.isDestroyed()) event.sender.send("watch:clip-progress", { detail: error.message || "这条没有下载下来。" })
-      throw error
-    }
-  })
   function writePastedImages(dir, items) {
     const types = { "image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp" }
     const refs = path.join(dir, "refs")
@@ -707,7 +687,7 @@ function registerIpc() {
     if (!dir) throw new Error("找不到这次分析")
     const parent = BrowserWindow.fromWebContents(event.sender)
     const picked = await dialog.showOpenDialog(parent, {
-      title: "选择产品素材",
+      title: "选择图片",
       properties: ["openFile", "multiSelections"],
       filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp"] }],
     })

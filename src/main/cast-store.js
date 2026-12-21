@@ -166,8 +166,8 @@ function copyLookFile(roleId, source) {
   return { shotId, file }
 }
 
-function applyLooks(roleId, inputLooks, previousLooks) {
-  if (!Array.isArray(inputLooks)) return previousLooks
+function planLooks(inputLooks, previousLooks) {
+  if (!Array.isArray(inputLooks)) return null
   const previousById = new Map(previousLooks.map((look) => [look.id, look]))
   const planned = []
   for (const raw of inputLooks.slice(0, MAX_PREVIEWS)) {
@@ -188,6 +188,12 @@ function applyLooks(roleId, inputLooks, previousLooks) {
     if (seen.has(key)) throw new Error("同一条出镜素材不要贴两次。")
     seen.add(key)
   }
+  return planned
+}
+
+function applyLooks(roleId, inputLooks, previousLooks) {
+  const planned = planLooks(inputLooks, previousLooks)
+  if (!planned) return previousLooks
   const next = []
   const kept = new Set()
   for (const look of planned) {
@@ -212,26 +218,31 @@ function saveRole(input) {
   const id = String(input && input.id || "").trim() || uid("role")
   const current = data.roles.find((role) => role.id === id)
   if (!current && data.roles.length >= MAX_ROLES) throw new Error("最多固定 30 个角色。")
+  const name = String(input && input.name || "").trim()
+  if (!name) throw new Error("先写上这个角色的名称。")
   const rawVoice = String(input && input.voiceAssetId || "").trim()
   if (rawVoice && !validAssetId(rawVoice)) throw new Error("声音素材 ID 要以 asset- 开头。从方舟复制过来再贴。")
-  const looks = applyLooks(id, input && input.looks, current ? current.looks : [])
-  const next = cleanRole({
-    id,
-    name: input && input.name,
-    voiceAssetId: input && input.voiceAssetId,
-    looks,
-  })
-  if (!next.name) throw new Error("先写上这个角色的名称。")
-  if (next.voiceAssetId && next.looks.some((look) => look.assetId.toLowerCase() === next.voiceAssetId.toLowerCase())) {
+  const previousLooks = current ? current.looks : []
+  const planned = planLooks(input && input.looks, previousLooks) || previousLooks.map((look) => ({
+    id: look.id,
+    assetId: look.assetId,
+  }))
+  const faceIds = planned.map((look) => String(look.assetId || "").trim()).filter(Boolean)
+  const voiceAssetId = validAssetId(rawVoice) ? rawVoice : ""
+  if (voiceAssetId && faceIds.some((assetId) => assetId.toLowerCase() === voiceAssetId.toLowerCase())) {
     throw new Error("声音要贴声音那条素材 ID，不要和出镜照片用同一条。")
   }
-  const usedFaces = new Set(next.looks.map((look) => look.assetId.toLowerCase()))
+  const usedFaces = new Set(faceIds.map((assetId) => assetId.toLowerCase()))
   if (data.roles.some((role) => role.id !== id && role.looks.some((look) => usedFaces.has(String(look.assetId || "").toLowerCase())))) {
     throw new Error("这个素材 ID 已经有一个角色了。")
   }
-  if (next.voiceAssetId && data.roles.some((role) => role.id !== id && String(role.voiceAssetId || "").toLowerCase() === next.voiceAssetId.toLowerCase())) {
-    throw new Error("这个声音素材 ID 已经有一个角色了。")
-  }
+  const looks = applyLooks(id, input && input.looks, previousLooks)
+  const next = cleanRole({
+    id,
+    name,
+    voiceAssetId,
+    looks,
+  })
   const roles = current
     ? data.roles.map((role) => role.id === id ? next : role)
     : [next, ...data.roles]

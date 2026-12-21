@@ -10,7 +10,6 @@ function atHome() {
 
 const NAV_ROOTS = ["home", "tasks", "archive", "logs", "bills", "settings", "help", "about", "shop", "live"]
 const CHILD_ROOTS = {
-  watch: ["home"],
   posters: ["home"],
   script: ["home", "archive"],
   long: ["home", "archive"],
@@ -72,7 +71,6 @@ function placeLabel() {
   if (path.endsWith(pageHref("tasks"))) return "任务"
   if (path.endsWith(pageHref("logs"))) return "日志"
   if (path.endsWith(pageHref("bills"))) return "账单"
-  if (path.endsWith(pageHref("watch"))) return "实时监控"
   if (path.endsWith(pageHref("posters"))) return "产品图"
   if (path.endsWith(pageHref("listing"))) return "发布商品"
   if (path.endsWith(pageHref("archive"))) return "项目"
@@ -244,7 +242,7 @@ function ensureDragPad(host, className) {
 
 function syncPageHead() {
   const head = document.querySelector(".page-head")
-  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters, .watch, .listing, .long-page, .free-page, .analysis")
+  const stacked = document.body.matches(".tasks, .archive, .logs, .bills, .settings, .help, .about, .posters, .listing, .long-page, .free-page, .analysis")
   if (!head || !stacked) return
   document.documentElement.style.setProperty("--page-head-h", "56px")
   if (document.body.classList.contains("free-page")) {

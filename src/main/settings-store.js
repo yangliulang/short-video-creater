@@ -139,7 +139,7 @@ function writeSettings(next) {
       fs.mkdirSync(resolved, { recursive: true })
       if (!fs.statSync(resolved).isDirectory()) throw new Error("bad")
     } catch {
-      throw new Error("这个保存地址没法用，换一个文件夹。")
+      throw new Error("这个素材保存地址没法用，换一个文件夹。")
     }
   }
   const saved = { arkKey, libraryPath, speechKey, speechCloneKey, speechSpeaker, arkLanguageModel, arkImageModel, arkVideoModel, arkChatThinking, arkCatalog }

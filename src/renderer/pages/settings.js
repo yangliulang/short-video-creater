@@ -47,7 +47,6 @@ function showPanel(name) {
   if (name === "library") {
     libraryDraft = settings.libraryRoot || settings.defaultLibraryPath || ""
     libraryInput.value = libraryDraft
-    document.querySelector("#library-saved").textContent = ""
   }
   if (name === "cast") paintCast()
   if (name === "account") {
@@ -322,7 +321,7 @@ function roleCard(role, enter) {
   face.append(lookList, addLook)
 
   const sound = roleSection("mic", "声音", "这个人就这一段")
-  sound.append(roleField("声音素材 ID", voice, "贴上之后就固定用它。生成时 @ 这个角色，声音一起带上。"))
+  sound.append(roleField("声音素材 ID", voice, "贴上之后就固定用它。几个角色可以共用同一段声音。生成时 @ 这个角色，声音一起带上。"))
 
   const status = document.createElement("span")
   status.className = "role-saved"
@@ -420,6 +419,11 @@ function draftError(role) {
   if (role.voiceAssetId && !validAssetId(role.voiceAssetId)) return "声音素材 ID 要以 asset- 开头。从方舟复制过来再贴。"
   if (role.voiceAssetId && keys.includes(role.voiceAssetId.toLowerCase())) {
     return "声音要贴声音那条素材 ID，不要和出镜照片用同一条。"
+  }
+  const others = roles.filter((item) => item && item !== role && item.id && item.id !== role.id)
+  if (others.some((item) => (item.looks || []).some((look) => keys.includes(String(look.assetId || "").trim().toLowerCase()))
+    || keys.includes(String(item.assetId || "").trim().toLowerCase()))) {
+    return "这个素材 ID 已经有一个角色了。"
   }
   return ""
 }
@@ -960,10 +964,11 @@ function foundationName(item) {
   return String(item && item.id || "").replace(/-\d{6}$/, "")
 }
 
-function arkOpenUrl(item) {
-  const name = foundationName(item)
-  if (!name) return "https://console.volcengine.com/ark/region:cn-beijing/openManagement?advancedActiveKey=model"
-  return `https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=${encodeURIComponent(name)}`
+function arkOpenUrl(kind) {
+  if (kind === "language") {
+    return "https://console.volcengine.com/ark/region:cn-beijing/openManagement?COMPUTER_VISION=%7B%7D&LLM=%7B%7D&advancedActiveKey=model&tab=LLM"
+  }
+  return "https://console.volcengine.com/ark/region:cn-beijing/openManagement?COMPUTER_VISION=%7B%7D&advancedActiveKey=model&tab=ComputerVision"
 }
 
 function paintArkState(node, opened) {
@@ -1023,7 +1028,7 @@ function paintArkModels(catalog) {
       option.dataset.opened = item.opened === true ? "1" : item.opened === false ? "0" : ""
       if (item.opened === false) {
         option.classList.add("is-closed")
-        option.dataset.open = arkOpenUrl(item)
+        option.dataset.open = arkOpenUrl(kind)
       } else if (item.opened !== true) {
         option.disabled = true
       }
@@ -1209,7 +1214,6 @@ document.querySelector("#pick-library").addEventListener("click", async () => {
     if (!picked) return
     libraryDraft = picked
     libraryInput.value = picked
-    document.querySelector("#library-saved").textContent = ""
   } catch (error) {
     showToast(spokenError(error))
   }
@@ -1218,7 +1222,6 @@ document.querySelector("#pick-library").addEventListener("click", async () => {
 document.querySelector("#reset-library").addEventListener("click", () => {
   libraryDraft = settings.defaultLibraryPath || ""
   libraryInput.value = libraryDraft
-  document.querySelector("#library-saved").textContent = ""
 })
 
 document.querySelector("#save-library").addEventListener("click", async () => {
@@ -1229,12 +1232,9 @@ document.querySelector("#save-library").addEventListener("click", async () => {
     settings = await window.pianxi.saveSettings({ libraryPath })
     libraryDraft = settings.libraryRoot || settings.defaultLibraryPath || ""
     libraryInput.value = libraryDraft
-    document.querySelector("#library-saved").textContent = libraryPath
-      ? "已保存在本机。之后新生成的会放到这里。"
-      : "已恢复默认位置。"
     paintSummary()
+    showToast(libraryPath ? "已保存在本机。之后新生成的会放到这里。" : "已恢复默认位置。")
   } catch (error) {
-    document.querySelector("#library-saved").textContent = ""
     showToast(spokenError(error))
   }
 })

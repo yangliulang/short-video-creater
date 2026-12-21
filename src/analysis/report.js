@@ -128,14 +128,38 @@ function writeReport(record) {
   } else {
     analysis.push("没有识别到口播。", "")
   }
+  analysis.push("## 动作", "")
+  const filmAction = String(record.action || "").trim()
+  const lineActions = (record.lines || []).map((line) => String(line.action || "").trim()).filter(Boolean)
+  if (filmAction) analysis.push(filmAction, "")
+  else if (lineActions.length) analysis.push(lineActions.join(" "), "")
+  else if (record.actionError) analysis.push(record.actionError, "")
+  else analysis.push("这次分析还没有把抽帧连成动作。重新分析后会写进来。", "")
+  analysis.push("## 情绪", "")
+  const moods = (record.lines || []).filter((line) => String(line.emotion || line.tone || "").trim())
+  if (moods.length) {
+    for (const line of moods) {
+      const bits = [line.emotion, line.tone].map((item) => String(item || "").trim()).filter(Boolean)
+      analysis.push(`- ${clock(line.start)}–${clock(line.end)} ${bits.join("，")}`)
+    }
+    analysis.push("")
+  } else if (!(record.lines || []).some((line) => String(line.emotion || "").trim()) && !record.hearError) {
+    analysis.push("这次分析还没有单独写出情绪。重新分析后会写进来。", "")
+  } else {
+    analysis.push("没有单独写出情绪。", "")
+  }
   analysis.push("## 画面变化", "")
   if (!boundaries.length) analysis.push("没有明显的画面变化。", "")
   else {
     analysis.push(boundaries.map((cut) => clock(cut.at)).join("、"), "")
   }
   const review = record.review || {}
-  const strengths = Array.isArray(review.strengths) ? review.strengths.filter(Boolean) : []
-  const weaknesses = Array.isArray(review.weaknesses) ? review.weaknesses.filter(Boolean) : []
+  const keepReview = (item) => {
+    const text = String(item || "").trim()
+    return text && !/背景音乐|配乐/.test(text)
+  }
+  const strengths = Array.isArray(review.strengths) ? review.strengths.filter(keepReview) : []
+  const weaknesses = Array.isArray(review.weaknesses) ? review.weaknesses.filter(keepReview) : []
   if (strengths.length || weaknesses.length) {
     analysis.push("## 优缺点", "")
     if (strengths.length) {
@@ -182,6 +206,10 @@ function writeReport(record) {
     const storyLine = (record.lines || []).find((line) => Math.abs(Number(line.start) - range.from) < 0.08)
     const story = storyLine && String(storyLine.story || "").trim()
     if (story) timeline.push(story, "")
+    const action = storyLine && String(storyLine.action || "").trim()
+    const emotion = storyLine && String(storyLine.emotion || "").trim()
+    if (action && !(story && story.includes(action))) timeline.push(`动作：${action}`, "")
+    if (emotion && !(story && story.includes(emotion))) timeline.push(`情绪：${emotion}`, "")
   }
 
   const analysisPath = path.join(jobDir, "ANALYSIS.md")

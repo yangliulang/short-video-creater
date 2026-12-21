@@ -35,10 +35,6 @@ document.querySelector("#analyze-existing").addEventListener("click", () => {
   location.assign(pageHref("script", { mode: "piece" }))
 })
 
-document.querySelector("#open-watch").addEventListener("click", () => {
-  location.assign(pageHref("watch"))
-})
-
 document.querySelector("#open-capture").addEventListener("click", () => {
   location.assign(pageHref("capture"))
 })

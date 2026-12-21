@@ -9,7 +9,7 @@ const { generateFilm } = require("./ark-video")
 const { generateStill, castPixels, dataUrlFromFile } = require("./ark-images")
 const { imageCharge } = require("./bill")
 const { readSettings } = require("./settings-store")
-const { arkModel } = require("./ark-models")
+const { arkModel, openedArkModel } = require("./ark-models")
 const { trackRemote } = require("./remote-log")
 
 const LENGTHS = [5, 10, 15, 20, 25, 30]
@@ -22,7 +22,7 @@ const CHAT_OUTPUT_YUAN = 15
 const TIERS = ["1K", "1.5K", "2K"]
 const COUNTS = [1, 2, 3, 4]
 const IMAGE_REFS = 10
-const VIDEO_REFS = 30
+const VIDEO_REFS = 10
 
 function storePath() {
   return path.join(app.getPath("userData"), "free-video.json")
@@ -494,7 +494,7 @@ function dropFreeTurn(id) {
   for (const chat of book.chats) {
     const turn = chat.turns.find((item) => item.id === target)
     if (!turn) continue
-    if (turn.status === "running" && activeTurns.has(turn.id)) throw new Error("这一条还在回复，回复完再删。")
+    if (turn.status === "running" && activeTurns.has(turn.id)) throw new Error("这一条还在进行，完成后再删。")
     chat.turns = chat.turns.filter((item) => item.id !== target)
     chat.updatedAt = new Date().toISOString()
     writeBook(book)
@@ -582,6 +582,7 @@ async function generateFreeImage(dir, turn, images, ratio, tier, count) {
         kind: "自由创作",
         detail: count > 1 ? `第 ${index + 1} 张已保存` : "图已保存",
         emptyError: "先写下想生成什么。",
+        model: turn.model || "",
       })
       results.push(dest)
       patchTurn(turn.id, { result: results[0], results: results.slice() })
@@ -683,7 +684,7 @@ async function generateFreeChat(dir, chat, turn, images) {
   if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来聊。")
   const thinkingOn = chatThinkingOn()
   const files = dir ? images.map((rel) => fileInside(dir, rel)).filter(Boolean) : []
-  const model = arkModel("language", "doubao-seed-2-1-turbo-260628")
+  const model = turn.model || arkModel("language", "doubao-seed-2-1-turbo-260628")
   const history = chat.turns.filter((item) => item.kind === "chat" && item.reply && item.id !== turn.id).slice(-16)
   const current = files.length
     ? files.map((file) => ({ type: "image_url", image_url: { url: dataUrlFromFile(file) } })).concat([{ type: "text", text: turn.text }])
@@ -809,6 +810,8 @@ async function generateFree(input) {
   const resolution = RESOLUTIONS.includes(input && input.resolution) ? input.resolution : (RESOLUTIONS.includes(state.resolution) ? state.resolution : "720p")
   const tier = TIERS.includes(input && input.tier) ? input.tier : state.tier
   const count = COUNTS.includes(Number(input && input.count)) ? Number(input.count) : state.count
+  const catalogKind = kind === "chat" ? "language" : kind
+  const model = openedArkModel(catalogKind, input && input.model)
   const images = (Array.isArray(input && input.images) ? input.images : []).slice(0, kind === "video" ? VIDEO_REFS : IMAGE_REFS).map((rel) => String(rel || "").trim()).filter((rel) => dir && fileInside(dir, rel))
   const turn = {
     id: `free-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -826,6 +829,7 @@ async function generateFree(input) {
     seconds: kind === "video" ? seconds : 0,
     ratio: kind === "chat" ? "" : ratio,
     resolution: kind === "video" ? resolution : "",
+    model,
     createdAt: new Date().toISOString(),
     status: "running",
   }
@@ -855,6 +859,7 @@ async function generateFree(input) {
       name: "纯生成视频",
       version: text.replace(/\s+/g, " ").slice(0, 24),
       wait: false,
+      model,
     })
     patchTurn(turn.id, { taskId: created.id, status: "" })
     return present(readBook())

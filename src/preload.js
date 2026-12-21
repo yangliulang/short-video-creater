@@ -194,10 +194,6 @@ contextBridge.exposeInMainWorld("pianxi", {
   clearBills: () => ipcRenderer.invoke("bill:clear"),
   openBillRecharge: () => ipcRenderer.invoke("bill:recharge"),
   clearRemoteLogs: () => ipcRenderer.invoke("log:clear"),
-  listWatchAccounts: () => ipcRenderer.invoke("watch:list"),
-  addWatchAccount: (text) => ipcRenderer.invoke("watch:add", text),
-  noteWatchAccount: (id, patch) => ipcRenderer.invoke("watch:note", id, patch || {}),
-  removeWatchAccount: (id) => ipcRenderer.invoke("watch:remove", id),
   loadPoster: () => ipcRenderer.invoke("poster:get"),
   openPoster: (id) => ipcRenderer.invoke("poster:open", id || ""),
   beginPoster: () => ipcRenderer.invoke("poster:begin"),
@@ -229,19 +225,6 @@ contextBridge.exposeInMainWorld("pianxi", {
     const wrapped = (_event, status) => listener(status)
     ipcRenderer.on("poster:progress", wrapped)
     return () => ipcRenderer.removeListener("poster:progress", wrapped)
-  },
-  listWatchClips: () => ipcRenderer.invoke("watch:clips"),
-  watchClip: (id) => ipcRenderer.invoke("watch:clip", id),
-  collectWatchClip: (input) => ipcRenderer.invoke("watch:collect", input || {}),
-  onWatchClipProgress: (listener) => {
-    const wrapped = (_event, status) => listener(status)
-    ipcRenderer.on("watch:clip-progress", wrapped)
-    return () => ipcRenderer.removeListener("watch:clip-progress", wrapped)
-  },
-  onWatchClipAdded: (listener) => {
-    const wrapped = (_event, clip) => listener(clip)
-    ipcRenderer.on("watch:clip-added", wrapped)
-    return () => ipcRenderer.removeListener("watch:clip-added", wrapped)
   },
   onFilmProgress: (listener) => {
     const wrapped = (_event, status) => listener(status)

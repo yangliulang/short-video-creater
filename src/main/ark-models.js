@@ -145,6 +145,17 @@ function arkModel(kind, fallback) {
   return modelId(fallback) || spec.defaults[0]
 }
 
+function openedArkModel(kind, wanted) {
+  const id = modelId(wanted)
+  const spec = KINDS[kind]
+  if (!id || !spec) return ""
+  const settings = readSettings()
+  const list = settings.arkCatalog && Array.isArray(settings.arkCatalog[kind]) ? settings.arkCatalog[kind] : []
+  if (list.some((item) => item && item.id === id && item.opened === true)) return id
+  if (modelId(settings[spec.field]) === id) return id
+  return ""
+}
+
 async function listArkModels() {
   const current = readSettings()
   const key = String(current.arkKey || "").trim()
@@ -201,4 +212,4 @@ async function listArkModels() {
   return { ...catalog, picked, openPage: OPEN_PAGE }
 }
 
-module.exports = { arkModel, listArkModels, modelId }
+module.exports = { arkModel, openedArkModel, listArkModels, modelId }

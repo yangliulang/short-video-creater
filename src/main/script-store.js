@@ -1,7 +1,7 @@
 const fs = require("fs")
 const path = require("path")
 const { spokenLines, withFrames } = require("../analysis/report")
-const { applyStories } = require("../analysis/story")
+const { applyStories, unpackStory } = require("../analysis/story")
 const { jobsRoot, resolveJob, presentImage } = require("./files")
 const { projectTitle } = require("./job-store")
 
@@ -192,7 +192,7 @@ function loadScript(id) {
       end: line ? line.end : (item.end == null ? null : Number(item.end) || 0),
       heard: line ? (line.text || "") : "",
       script: typeof item.script === "string" ? item.script : (line ? line.text || "" : ""),
-      story: typeof item.story === "string" ? item.story : (line ? line.story || "" : ""),
+      story: unpackStory(typeof item.story === "string" ? item.story : (line ? line.story || "" : "")).story,
       visual: typeof item.visual === "string" ? item.visual : "",
       original: line && line.framePath ? presentImage(dir, path.relative(dir, line.framePath)) : null,
       images,
@@ -318,7 +318,7 @@ function packScript(dir, incoming) {
       start: Number(item && item.start) || 0,
       end: item && item.end == null ? null : Number(item.end) || 0,
       script: cleanText(item && item.script, 2000),
-      story: cleanText(item && item.story, 800),
+      story: cleanText(unpackStory(item && item.story).story, 2000),
       visual: cleanText(item && item.visual, 2000),
       images: (Array.isArray(item && item.images) ? item.images : []).slice(0, 8).map((rel) => {
         const image = presentImage(dir, rel)

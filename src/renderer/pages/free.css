@@ -621,33 +621,6 @@ input.free-chat-name {
   line-height: 1.6;
 }
 
-button.free-reedit {
-  position: absolute;
-  top: 8px;
-  right: 100%;
-  margin-right: 8px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--text);
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.free-turn:hover button.free-reedit,
-button.free-reedit:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-button.free-reedit:hover:not(:disabled) {
-  border-color: var(--violet);
-  color: var(--text);
-  background: var(--panel);
-}
-
 .free-say p {
   margin: 0;
   color: var(--text);
@@ -777,6 +750,12 @@ button.free-open:hover:not(:disabled):not(.ghost) {
   color: var(--muted);
   font-size: 12px;
   line-height: 1;
+}
+
+.free-chat-tools.is-say {
+  align-self: flex-end;
+  justify-content: flex-end;
+  margin-top: 0;
 }
 
 .free-chat-tools time {
@@ -1181,11 +1160,19 @@ button.free-upload:hover:not(:disabled):not(.ghost) .icon {
   box-shadow: 0 16px 36px rgba(8, 10, 18, 0.28);
 }
 
+#free-kind-pop {
+  min-width: 188px;
+  overflow: visible;
+}
+
 .free-menu.is-open .free-menu-pop {
   animation: free-menu-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.free-menu-pop > button {
+.free-kind-row { position: relative; }
+
+.free-kind-pick,
+.free-kind-models > button {
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -1201,29 +1188,103 @@ button.free-upload:hover:not(:disabled):not(.ghost) .icon {
   text-align: left;
 }
 
-.free-menu-pop > button .icon {
+.free-kind-pick span:first-of-type,
+.free-kind-models > button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.free-kind-pick .icon,
+.free-kind-models > button .icon {
   width: 16px;
   height: 16px;
   color: currentColor;
 }
 
-.free-menu-pop > button.is-on,
-.free-menu-pop > button.is-on .icon { color: var(--violet); }
+.free-kind-more {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  color: var(--muted);
+}
 
-.free-menu-pop > button:hover:not(:disabled):not(.ghost) {
+.free-kind-more .icon {
+  width: 12px;
+  height: 12px;
+  color: currentColor;
+  transform: rotate(-90deg);
+}
+
+.free-kind-pick.is-on,
+.free-kind-pick.is-on .icon,
+.free-kind-models > button.is-on,
+.free-kind-models > button.is-on .icon { color: var(--violet); }
+
+.free-kind-row:hover .free-kind-pick,
+.free-kind-row.is-open .free-kind-pick,
+.free-kind-pick:hover:not(:disabled):not(.ghost),
+.free-kind-models > button:hover:not(:disabled):not(.ghost) {
   background: var(--hover);
   color: var(--text);
 }
 
-.free-menu-pop > button:hover:not(:disabled):not(.ghost) .icon {
+.free-kind-row:hover .free-kind-pick .icon,
+.free-kind-row.is-open .free-kind-pick .icon,
+.free-kind-pick:hover:not(:disabled):not(.ghost) .icon,
+.free-kind-models > button:hover:not(:disabled):not(.ghost) .icon {
   background: transparent;
   color: var(--text);
 }
 
-.free-menu-pop > button.is-on:hover:not(:disabled):not(.ghost),
-.free-menu-pop > button.is-on:hover:not(:disabled):not(.ghost) .icon {
+.free-kind-pick.is-on:hover:not(:disabled):not(.ghost),
+.free-kind-pick.is-on:hover:not(:disabled):not(.ghost) .icon,
+.free-kind-row:hover .free-kind-pick.is-on,
+.free-kind-row:hover .free-kind-pick.is-on .icon,
+.free-kind-row.is-open .free-kind-pick.is-on,
+.free-kind-row.is-open .free-kind-pick.is-on .icon,
+.free-kind-models > button.is-on:hover:not(:disabled):not(.ghost),
+.free-kind-models > button.is-on:hover:not(:disabled):not(.ghost) .icon {
   color: var(--violet);
 }
+
+.free-kind-models {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 0;
+  z-index: 26;
+  min-width: 280px;
+  max-width: 380px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 16px 36px rgba(8, 10, 18, 0.28);
+}
+
+.free-kind-models.is-left {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+.free-kind-models.is-open {
+  animation: free-kind-models-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.free-kind-models.is-left.is-open {
+  animation-name: free-kind-models-in-left;
+}
+
+.free-kind-models .list-empty {
+  min-height: 132px;
+  padding: 16px 10px;
+  gap: 10px;
+}
+
+.free-kind-models .list-empty p { font-size: 13px; }
 
 .free-spec-pop {
   display: grid;
@@ -1509,6 +1570,16 @@ button.free-shot-remove:hover:not(:disabled):not(.ghost) .icon {
   to { opacity: 1; transform: none; }
 }
 
+@keyframes free-kind-models-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes free-kind-models-in-left {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: none; }
+}
+
 @keyframes free-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
@@ -1573,11 +1644,11 @@ button.free-shot-remove:hover:not(:disabled):not(.ghost) .icon {
   #free-main.is-arriving,
   #free-chats.is-ready,
   #free-chat-list,
-  button.free-reedit,
   .free-shot,
   .free-shot.is-entering,
   .free-shot.is-leaving,
   .free-menu.is-open .free-menu-pop,
+  .free-kind-models.is-open,
   #free-ref-menu.is-open,
   .free-chevron .icon,
   .free-skeleton,

@@ -5,7 +5,8 @@ const os = require("os")
 const path = require("path")
 const { downloadFromPage } = require("./browser-download")
 const { writeReport, spokenLines, withFrames } = require("./report")
-const { writeStories, estimateStoryCost, writeReview, groupShots, bindStories } = require("./story")
+const { writeStories, estimateStoryCost, writeReview, groupShots, bindStories, writeActions, applyActions } = require("./story")
+const { hearFilm, applyHeard, estimateHearCost, hearModel } = require("./hear")
 const { seedAnalysisScript } = require("../main/script-store")
 const { cleanCastPictures, mosaicCharacterFaces } = require("../main/ark-images")
 const { imageCharge } = require("../main/bill")
@@ -407,9 +408,14 @@ function existingJob(jobsRoot, jobId) {
 
 function clearFreshAnalysis(jobDir) {
   fs.rmSync(path.join(jobDir, "frames"), { recursive: true, force: true })
-  for (const name of ["transcript.json", "ANALYSIS.md", "TIMELINE.md"]) {
+  for (const name of ["transcript.json", "ANALYSIS.md", "TIMELINE.md", "hear.wav"]) {
     fs.rmSync(path.join(jobDir, name), { force: true })
   }
+  try {
+    for (const name of fs.readdirSync(jobDir)) {
+      if (/^hear-\d+\.wav$/.test(name)) fs.rmSync(path.join(jobDir, name), { force: true })
+    }
+  } catch { /* 这一次还没有听过的声音文件 */ }
 }
 
 async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKey, onStatus, confirmSpend }) {
@@ -498,6 +504,8 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKe
   let analysisCast = { characters: [], scenes: [], products: [] }
   let storyError = ""
   let review = { strengths: [], weaknesses: [] }
+  let heard = { music: "", segments: [], model: "", error: "" }
+  let acted = { action: "", beats: [], error: "" }
   say({ id: "transcript", label: "转写口播", ratio: null })
   const transcriptPath = path.join(jobDir, "transcript.json")
   const transcribe = () => run([
@@ -556,9 +564,10 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKe
         detail: "设置里还没有方舟 API Key，这一步不调用模型。",
       })
     } else {
-      const estimate = estimateStoryCost(modelLines)
+      const hearEstimate = estimateHearCost(probe.duration, !!hearModel() && !!probe.hasAudio)
+      const estimate = estimateStoryCost(modelLines, { hear: hearEstimate, frames: frames.frames || [] })
       if (!lines.length) {
-        estimate.detail = `口播没有转写出来。继续的话，会调用模型，按 ${modelLines.length} 张画面写故事和优缺点。口播的字补不出来。预计约 ${estimate.money}。`
+        estimate.detail = `口播没有转写出来。继续的话，会调用模型，按 ${modelLines.length} 张画面写故事和优缺点。口播的字补不出来。${hearEstimate.detail}预计约 ${estimate.money}。`
       }
       const pictureYuan = imageCharge(true).yuan
       const pictureMoney = pictureYuan < 0.01 ? "不到 0.01 元" : `${pictureYuan.toFixed(2)} 元`
@@ -574,7 +583,39 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKe
           detail: "已跳过。这一步没有调用模型，故事和优缺点先空着。",
         })
       } else {
-        const reading = await writeStories(modelLines, arkKey, say)
+        heard = await hearFilm({
+          source,
+          jobDir,
+          lines: modelLines,
+          arkKey,
+          duration: probe.duration,
+          hasAudio: !!probe.hasAudio,
+          onStatus: say,
+        })
+        const heardLines = applyHeard(modelLines, heard)
+        if (heard.error) {
+          say({
+            id: "story",
+            label: "写故事和优缺点",
+            model: true,
+            ratio: 0.2,
+            keep: true,
+            detail: heard.error,
+          })
+        }
+        acted = await writeActions(frames.frames || [], arkKey, say)
+        const actedLines = applyActions(heardLines, acted, frames.frames || [], probe.duration)
+        if (acted.error) {
+          say({
+            id: "story",
+            label: "写故事和优缺点",
+            model: true,
+            ratio: 0.24,
+            keep: true,
+            detail: acted.error,
+          })
+        }
+        const reading = await writeStories(actedLines, arkKey, say)
         lines = reading.lines
         analysisCast = reading.cast || analysisCast
         storyError = reading.error || ""
@@ -628,6 +669,10 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKe
     transcript,
     transcriptError,
     review,
+    music: heard.music || "",
+    hearError: heard.error || "",
+    action: acted.action || "",
+    actionError: acted.error || "",
   })
   const record = {
     ...previous,
@@ -640,7 +685,19 @@ async function analyze({ engineRoot, jobsRoot, url, filePath, name, jobId, arkKe
     boundaries: boundaries.candidates || [],
     frames: frames.frames || [],
     lines,
-    stories: lines.map((line) => ({ start: line.start, end: line.end, story: line.story || "" })).filter((line) => line.story),
+    stories: lines.map((line) => ({
+      start: line.start,
+      end: line.end,
+      story: line.story || "",
+      emotion: line.emotion || "",
+      music: line.music || "",
+      tone: line.tone || "",
+      action: line.action || "",
+    })).filter((line) => line.story || line.emotion || line.music || line.action),
+    music: heard.music || "",
+    hearError: heard.error || "",
+    action: acted.action || "",
+    actionError: acted.error || "",
     cast: analysisCast,
     transcriptError,
     storyError,

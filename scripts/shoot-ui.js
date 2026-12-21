@@ -216,17 +216,6 @@ async function main() {
     await go("archive.html")
     await shoot("项目")
 
-    await go("watch.html")
-    await shoot("实时监控")
-    if (await click(".watch-open")) {
-      await sleep(1600)
-      await shoot("实时监控-账号主页")
-    }
-    if (await click("#open-library")) {
-      await sleep(300)
-      await shoot("实时监控-监控视频")
-    }
-
     await go("index.html")
     await shoot("分析-新建")
     if (jobs.analysis) {

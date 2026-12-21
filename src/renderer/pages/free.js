@@ -58,6 +58,10 @@ let videoQuote = { key: "", text: "" }
 let state = null
 let shots = []
 let pageReady = false
+let arkCatalog = null
+let arkSaved = { language: "", image: "", video: "" }
+const tempModels = { image: "", video: "", chat: "" }
+let kindModelsTimer = 0
 let holding = null
 let pollTimer = 0
 let painted = false
@@ -225,7 +229,135 @@ function chatCostText() {
   return formatYuan((input * CHAT_INPUT_YUAN + CHAT_OUTPUT_TOKENS * CHAT_OUTPUT_YUAN) / 1000000)
 }
 
+function catalogKind(kind) {
+  return kind === "chat" ? "language" : kind
+}
+
+function openedModels(kind) {
+  const key = catalogKind(kind)
+  const list = arkCatalog && Array.isArray(arkCatalog[key]) ? arkCatalog[key] : []
+  return list.filter((item) => item && item.opened === true && item.id)
+}
+
+function modelLabel(item) {
+  const id = String(item && item.id || "").trim()
+  const retiring = item && item.status === "Retiring" ? "（即将下线）" : ""
+  return `${id}${retiring}`
+}
+
+function chosenModel(kind) {
+  const opened = openedModels(kind)
+  const temp = tempModels[kind] || ""
+  if (temp && opened.some((item) => item.id === temp)) return temp
+  const saved = arkSaved[catalogKind(kind)] || ""
+  if (saved && opened.some((item) => item.id === saved)) return saved
+  if (opened[0]) return opened[0].id
+  return saved
+}
+
+function hideKindModels() {
+  window.clearTimeout(kindModelsTimer)
+  kindModelsTimer = 0
+  for (const row of kindPop.querySelectorAll(".free-kind-row")) {
+    row.classList.remove("is-open")
+    const fly = row.querySelector(".free-kind-models")
+    if (!fly) continue
+    fly.hidden = true
+    fly.classList.remove("is-open", "is-left")
+    fly.style.top = ""
+  }
+}
+
+function placeKindModels(fly) {
+  fly.classList.remove("is-left")
+  fly.style.top = "0px"
+  const box = fly.getBoundingClientRect()
+  if (box.right > window.innerWidth - 12) fly.classList.add("is-left")
+  const overflow = fly.getBoundingClientRect().bottom - (window.innerHeight - 12)
+  if (overflow > 0) fly.style.top = `${-overflow}px`
+}
+
+function showKindModels(row) {
+  if (!row) return
+  window.clearTimeout(kindModelsTimer)
+  kindModelsTimer = 0
+  for (const other of kindPop.querySelectorAll(".free-kind-row")) {
+    if (other === row) continue
+    other.classList.remove("is-open")
+    const fly = other.querySelector(".free-kind-models")
+    if (!fly) continue
+    fly.hidden = true
+    fly.classList.remove("is-open", "is-left")
+    fly.style.top = ""
+  }
+  const fly = row.querySelector(".free-kind-models")
+  if (!fly) return
+  row.classList.add("is-open")
+  fly.hidden = false
+  fly.classList.remove("is-open")
+  if (!motionReduced()) {
+    void fly.offsetWidth
+    fly.classList.add("is-open")
+  }
+  placeKindModels(fly)
+}
+
+function paintKindModels() {
+  for (const row of kindPop.querySelectorAll(".free-kind-row")) {
+    const kind = row.dataset.kind
+    const fly = row.querySelector(".free-kind-models")
+    if (!fly) continue
+    const opened = openedModels(kind)
+    const current = chosenModel(kind)
+    const signature = `${current}|${opened.map((item) => item.id).join(",")}`
+    if (fly.dataset.signature === signature && fly.childElementCount) {
+      for (const button of fly.querySelectorAll("button[data-model]")) {
+        button.classList.toggle("is-on", button.dataset.model === current)
+      }
+      continue
+    }
+    fly.dataset.signature = signature
+    fly.replaceChildren()
+    if (!opened.length) {
+      const empty = document.createElement("div")
+      empty.className = "list-empty"
+      empty.innerHTML = `<span class="list-empty-mark" data-icon="spark"></span><p>还没有已开通的模型。</p>`
+      fly.append(empty)
+      if (typeof mountIcons === "function") mountIcons(fly)
+      continue
+    }
+    for (const item of opened) {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.dataset.kind = kind
+      button.dataset.model = item.id
+      button.title = item.id
+      const label = document.createElement("span")
+      label.textContent = modelLabel(item)
+      button.append(label)
+      if (item.id === current) button.classList.add("is-on")
+      fly.append(button)
+    }
+  }
+}
+
+async function loadArkCatalog() {
+  try {
+    const settings = await window.pianxi.getSettings()
+    arkCatalog = settings && settings.arkCatalog || null
+    arkSaved = {
+      language: String(settings && settings.arkLanguageModel || ""),
+      image: String(settings && settings.arkImageModel || ""),
+      video: String(settings && settings.arkVideoModel || ""),
+    }
+  } catch {
+    arkCatalog = null
+  }
+  paintKindModels()
+}
+
 function closeMenus() {
+  hideKindModels()
   for (const menu of [kindMenu, specMenu]) {
     menu.classList.remove("is-open")
     menu.querySelector(".free-menu-pop").hidden = true
@@ -240,6 +372,7 @@ function toggleMenu(menu) {
   menu.classList.add("is-open")
   menu.querySelector(".free-menu-pop").hidden = false
   menu.querySelector(":scope > button").setAttribute("aria-expanded", "true")
+  if (menu === kindMenu) loadArkCatalog()
 }
 
 function paintSpec(parts) {
@@ -284,9 +417,10 @@ function syncComposer() {
     if (old) old.remove()
     if (typeof mountIcons === "function") mountIcons(node)
   }
-  for (const button of kindPop.querySelectorAll("button")) {
+  for (const button of kindPop.querySelectorAll(".free-kind-pick")) {
     button.classList.toggle("is-on", button.dataset.kind === state.kind)
   }
+  paintKindModels()
   shotSide.hidden = chatMode
   specMenu.hidden = chatMode
   if (chatMode) {
@@ -343,11 +477,11 @@ function running(turn) {
 }
 
 function refCap() {
-  return state && state.kind === "video" ? 30 : 10
+  return 10
 }
 
 function capNotice() {
-  if (state && state.kind === "video") return "一次最多 30 张参考图。多出来的没有放进来。"
+  if (state && state.kind === "video") return "一次最多 10 张参考图。多出来的没有放进来。"
   if (state && state.kind === "chat") return "一次最多 10 张图。多出来的没有放进来。"
   return "一次最多 10 张参考图。多出来的没有放进来。"
 }
@@ -585,7 +719,7 @@ async function restoreTurn(turn) {
   const chatMode = turn.kind === "chat"
   textField.value = turn.text || ""
   fitFreeText()
-  const cap = imageMode || chatMode ? 10 : 30
+  const cap = 10
   const kept = []
   const seen = new Set()
   for (const image of [...(Array.isArray(turn.images) ? turn.images : []), turn.firstFrame, turn.lastFrame]) {
@@ -786,45 +920,76 @@ function chatTool(icon, label, onClick) {
   return button
 }
 
+async function copyChatText(text, done) {
+  const value = String(text || "")
+  if (!value) return
+  try {
+    await navigator.clipboard.writeText(value)
+  } catch {
+    const box = document.createElement("textarea")
+    box.value = value
+    box.setAttribute("readonly", "")
+    box.style.position = "fixed"
+    box.style.left = "-9999px"
+    document.body.append(box)
+    box.select()
+    const copied = document.execCommand("copy")
+    box.remove()
+    if (!copied) {
+      showToast("没有复制上。")
+      return
+    }
+  }
+  showToast(done)
+}
+
+async function copyChatImage(url) {
+  const src = String(url || "")
+  if (!src) return
+  try {
+    const blob = await fetch(src).then((response) => response.blob())
+    const type = blob.type && blob.type.startsWith("image/") ? blob.type : "image/png"
+    await navigator.clipboard.write([new ClipboardItem({ [type]: blob })])
+    showToast("已经复制这张图。")
+  } catch {
+    showToast("没有复制上。")
+  }
+}
+
+function chatTime(iso) {
+  const when = chatWhen(iso)
+  if (!when) return null
+  const time = document.createElement("time")
+  time.dateTime = iso || ""
+  time.textContent = when
+  return time
+}
+
+function resultImageUrl(turn) {
+  const pictures = Array.isArray(turn.results) && turn.results.length
+    ? turn.results
+    : (Array.isArray(turn.imageUrls) && turn.imageUrls.length ? turn.imageUrls.map((url) => ({ url })) : (turn.imageUrl ? [{ url: turn.imageUrl }] : []))
+  const first = pictures.find((item) => item && item.url)
+  return first ? first.url : ""
+}
+
 function syncChatTools(back, turn) {
   const old = back.querySelector(".free-chat-tools")
-  if (turn.kind !== "chat" || running(turn)) {
+  if (running(turn)) {
     if (old) old.remove()
     return
   }
   if (old) return
   const bar = document.createElement("div")
   bar.className = "free-chat-tools"
-  const when = chatWhen(turn.createdAt)
-  if (when) {
-    const time = document.createElement("time")
-    time.dateTime = turn.createdAt || ""
-    time.textContent = when
-    bar.append(time)
-  }
-  if (turn.reply) {
-    bar.append(chatTool("copy", "复制回复", async () => {
-      const text = String(turn.reply || "")
-      if (!text) return
-      try {
-        await navigator.clipboard.writeText(text)
-      } catch {
-        const box = document.createElement("textarea")
-        box.value = text
-        box.setAttribute("readonly", "")
-        box.style.position = "fixed"
-        box.style.left = "-9999px"
-        document.body.append(box)
-        box.select()
-        const copied = document.execCommand("copy")
-        box.remove()
-        if (!copied) {
-          showToast("没有复制上。")
-          return
-        }
-      }
-      showToast("已经复制这条回复。")
-    }))
+  const time = chatTime(turn.createdAt)
+  if (time) bar.append(time)
+  if (turn.kind === "chat" && turn.reply) {
+    bar.append(chatTool("copy", "复制回复", () => copyChatText(turn.reply, "已经复制这条回复。")))
+  } else if (turn.kind === "image" && resultImageUrl(turn)) {
+    bar.append(chatTool("copy", "复制这张图", () => copyChatImage(resultImageUrl(turn))))
+  } else if (turn.kind !== "chat" && turn.text) {
+    bar.append(chatTool("copy", "复制这条", () => copyChatText(turn.text, "已经复制这条。")))
   }
   bar.append(chatTool("pencil", "再次编辑", () => restoreTurn(turn)))
   bar.append(chatTool("trash", "删掉这一条", (button) => removeChatTurn(turn, button)))
@@ -832,9 +997,28 @@ function syncChatTools(back, turn) {
   back.append(bar)
 }
 
+function syncSayTools(node, turn) {
+  const old = node.querySelector(":scope > .free-chat-tools.is-say")
+  if (old) return
+  const bar = document.createElement("div")
+  bar.className = "free-chat-tools is-say"
+  const time = chatTime(turn.createdAt)
+  if (time) bar.append(time)
+  if (turn.text) {
+    bar.append(chatTool("copy", "复制这条", () => copyChatText(turn.text, "已经复制这条。")))
+  }
+  bar.append(chatTool("pencil", "再次编辑", () => restoreTurn(turn)))
+  bar.append(chatTool("trash", "删掉这一条", (button) => removeChatTurn(turn, button)))
+  if (typeof mountIcons === "function") mountIcons(bar)
+  const say = node.querySelector(".free-say")
+  if (say) say.after(bar)
+  else node.append(bar)
+}
+
 async function removeChatTurn(turn, button) {
   askOk.classList.add("danger")
-  const ok = await ask("删掉这一条", "这一句和它的回复会从对话里拿掉。", "删掉这一条", "先留着")
+  const gone = turn.kind === "chat" ? "这一句和它的回复会从对话里拿掉。" : "这一条会从对话里拿掉。"
+  const ok = await ask("删掉这一条", gone, "删掉这一条", "先留着")
   askOk.classList.remove("danger")
   if (!ok) return
   const node = button && button.closest(".free-turn")
@@ -888,17 +1072,6 @@ function fillTurn(node, turn, arrive) {
   const words = document.createElement("p")
   words.textContent = turn.text
   say.append(words)
-  if (turn.kind !== "chat") {
-    const edit = document.createElement("button")
-    edit.type = "button"
-    edit.className = "free-reedit ghost"
-    edit.textContent = "再次编辑"
-    edit.addEventListener("click", (event) => {
-      event.stopPropagation()
-      restoreTurn(turn)
-    })
-    say.append(edit)
-  }
   const back = document.createElement("div")
   back.className = "free-back"
   const shape = shapeText(turn)
@@ -963,7 +1136,10 @@ function fillTurn(node, turn, arrive) {
     note.textContent = turn.label || (turn.kind === "image" ? "图没有留下来。" : "还没有视频。")
     back.append(note)
   }
-  node.append(say, back)
+  if (turn.kind !== "chat") syncChatTools(back, turn)
+  node.append(say)
+  syncSayTools(node, turn)
+  node.append(back)
 }
 
 function closeRefMenu() {
@@ -1975,6 +2151,7 @@ async function send(event) {
     resolution: state.resolution || "720p",
     tier: state.tier,
     count: state.count,
+    model: chosenModel(chatMode ? "chat" : imageMode ? "image" : "video"),
   }
   const shape = RATIO_LABELS[draft.ratio] || draft.ratio
   const pictures = draft.images.length
@@ -2151,11 +2328,27 @@ specButton.addEventListener("click", (event) => {
   event.stopPropagation()
   toggleMenu(specMenu)
 })
-kindPop.querySelectorAll("button").forEach((button) => {
-  button.addEventListener("click", () => {
+kindPop.querySelectorAll(".free-kind-row").forEach((row) => {
+  row.addEventListener("mouseenter", () => showKindModels(row))
+  row.addEventListener("focusin", () => showKindModels(row))
+})
+kindPop.addEventListener("mouseleave", () => {
+  window.clearTimeout(kindModelsTimer)
+  kindModelsTimer = window.setTimeout(hideKindModels, 120)
+})
+kindPop.addEventListener("click", (event) => {
+  const modelButton = event.target.closest("button[data-model]")
+  if (modelButton && kindPop.contains(modelButton)) {
+    const kind = modelButton.dataset.kind
+    tempModels[kind] = modelButton.dataset.model
     closeMenus()
-    chooseKind(button.dataset.kind)
-  })
+    chooseKind(kind)
+    return
+  }
+  const pick = event.target.closest(".free-kind-pick")
+  if (!pick || !kindPop.contains(pick)) return
+  closeMenus()
+  chooseKind(pick.dataset.kind)
 })
 document.addEventListener("click", (event) => {
   if (event.target.closest(".free-menu")) return
@@ -2288,6 +2481,7 @@ window.pianxi.loadFree().then((loaded) => {
   chatsAside.classList.add("is-ready")
   log.scrollTop = log.scrollHeight
   if (loaded.turns.some(running)) refresh()
+  loadArkCatalog()
 }).catch((error) => {
   toastError(error, "这条对话没有打开。")
 })

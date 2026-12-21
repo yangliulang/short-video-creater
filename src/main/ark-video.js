@@ -2,9 +2,9 @@ const fs = require("fs")
 const path = require("path")
 const { execFileSync } = require("child_process")
 const { readSettings } = require("./settings-store")
-const { arkModel } = require("./ark-models")
+const { arkModel, modelId } = require("./ark-models")
 const { resolveJob, presentImage, fileInside, frameUrl, keepLibraryFile } = require("./files")
-const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, publishFinishedFilm, probeFilm, copyFilmRefs } = require("./film-tasks")
+const { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, pruneDeadSubmits, dropFilmTask, publishFinishedFilm, probeFilm, copyFilmRefs } = require("./film-tasks")
 const { burnSubtitles, speechLines, makePlayable, resolveLook } = require("./burn-subs")
 const { allowSource } = require("./protocol")
 const { dataUrlFromFile } = require("./ark-images")
@@ -100,12 +100,12 @@ function filmRefs(input) {
       .map((rel) => ({ type: "job", path: String(rel || "") }))
   const voices = list.filter((ref) => ref && ref.type === "voice").slice(0, 10)
   const images = list.filter((ref) => !ref || ref.type !== "voice")
-  const capped = images.length <= 30
+  const capped = images.length <= 10
     ? images
     : (() => {
       const assets = images.filter((ref) => ref && ref.type === "asset")
       const rest = images.filter((ref) => !ref || ref.type !== "asset")
-      return [...rest.slice(0, Math.max(0, 30 - assets.length)), ...assets]
+      return [...assets, ...rest].slice(0, 10)
     })()
   return [...capped, ...voices]
 }
@@ -460,6 +460,7 @@ async function confirmSubtitles(id, input, onStatus) {
       shadow: look ? Boolean(look.shadow) : false,
       depth: look ? look.depth : 4,
       size: look ? look.size.id : "",
+      credit: input && (input.credit === true || input.credit === "on"),
       onProgress: report,
     })
     if (poster) require("./poster-board").dropPosterFilmCopy(dir, task.video)
@@ -486,6 +487,7 @@ async function confirmSubtitles(id, input, onStatus) {
 }
 
 async function refreshFilmTasks() {
+  pruneDeadSubmits()
   adoptFinishedFilms()
   const key = readSettings().arkKey.trim()
   if (key) {
@@ -534,6 +536,7 @@ async function generateFilm(id, input, onStatus) {
   const refs = filmRefs(input)
   const givenSeed = String(input && input.seedPath || "").trim()
   const seedPath = givenSeed || String((refs.find((ref) => ref && ref.type === "job" && ref.path && !String(ref.path).includes("refs/tail-")) || {}).path || "")
+  const filmModel = modelId(input && input.model) || arkModel("video")
   const localId = beginFilmTask({
     jobId: id,
     name: String(input && input.name || "").trim() || meta.name,
@@ -555,7 +558,7 @@ async function generateFilm(id, input, onStatus) {
     const sentImages = imageRefs.map((ref, index) => sentFilmImage(dir, ref, index))
     return await trackRemote({
       name: "生成视频",
-      model: arkModel("video"),
+      model: filmModel,
       url: TASK_URL,
       note: `${seconds} 秒 · ${resolution} · ${ratio} · ${images.length} 张参考图${audios.length ? ` · ${audios.length} 段声音` : ""}`,
       sent: {
@@ -578,7 +581,7 @@ async function generateFilm(id, input, onStatus) {
       content.push({ type: "audio_url", audio_url: { url }, role: "reference_audio" })
     })
     const request = {
-      model: arkModel("video"),
+      model: filmModel,
       content,
       resolution,
       ratio,
@@ -639,7 +642,9 @@ async function generateFilm(id, input, onStatus) {
     })
   } catch (error) {
     const current = filmTask(localId)
-    if (current && !current.video && current.status !== "succeeded" && current.status !== "failed" && current.status !== "review") {
+    if (current && !current.video && !current.plain && !current.remoteId) {
+      dropFilmTask(localId)
+    } else if (current && !current.video && current.status !== "succeeded" && current.status !== "failed" && current.status !== "review") {
       updateFilmTask(localId, { status: "failed", phase: "model", label: error && error.message ? error.message : "没有生成" })
     }
     throw error

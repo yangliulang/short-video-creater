@@ -659,7 +659,7 @@ function darkInk(css) {
   const red = parseInt(hex.slice(1, 3), 16)
   const green = parseInt(hex.slice(3, 5), 16)
   const blue = parseInt(hex.slice(5, 7), 16)
-  return red * 0.299 + green * 0.587 + blue * 0.114 < 90
+  return red * 0.299 + green * 0.587 + blue * 0.114 < 120
 }
 
 const LOOKS = [
@@ -786,18 +786,27 @@ function creditFont() {
   return candidates.find((item) => fs.existsSync(item.file)) || { face: "Helvetica", file: "" }
 }
 
-function writeAss(events, width, height, look, duration) {
+function writeAss(events, width, height, look, duration, creditOn) {
   const size = look.pixels
   // 靠下一点，但仍留在底部水印上方
   const margin = Math.max(size + 28, Math.round(height * 0.09))
   const outline = darkInk(look.color.css) ? "&H00FFFFFF" : "&H00000000"
   const sample = look.size && look.size.id === "l" ? 20 : look.size && look.size.id === "s" ? 15 : 17
   const drop = look.shadow ? Math.max(1, Math.round(shadowDepth(look.depth) * size / sample)) : 0
+  const strokeWidth = look.stroke.outline === 0 && darkInk(look.color.css) ? 2 : look.stroke.outline
   const bold = look.font.bold ? -1 : 0
   const credit = creditFont()
   const creditSize = Math.max(13, Math.round(height * 0.016))
   const creditMargin = Math.max(14, Math.round(height * 0.022))
   const creditEnd = Math.max(0.2, Number(duration) || 0)
+  const styles = [
+    `Style: Default,${look.font.face},${size},${look.color.ass},&H00FFFFFF,${outline},&H5A000000,${bold},0,0,0,100,100,0,0,1,${strokeWidth},${drop},2,40,40,${margin},1`,
+  ]
+  const dialogues = events.map((cue) => `Dialogue: 1,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${cue.draw || assText(cue.text)}`)
+  if (creditOn) {
+    styles.push(`Style: Credit,${credit.face},${creditSize},&H00FFFFFF,&H00FFFFFF,&H64000000,&H64000000,0,0,0,0,100,100,0,0,1,1,0,2,24,24,${creditMargin},1`)
+    dialogues.unshift(`Dialogue: 0,${assTime(0)},${assTime(creditEnd)},Credit,,0,0,0,,${assText(CREDIT_LINE)}`)
+  }
   const body = [
     "[Script Info]",
     "ScriptType: v4.00+",
@@ -807,13 +816,11 @@ function writeAss(events, width, height, look, duration) {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Default,${look.font.face},${size},${look.color.ass},&H00FFFFFF,${outline},&H5A000000,${bold},0,0,0,100,100,0,0,1,${look.stroke.outline},${drop},2,40,40,${margin},1`,
-    `Style: Credit,${credit.face},${creditSize},&H00FFFFFF,&H00FFFFFF,&H64000000,&H64000000,0,0,0,0,100,100,0,0,1,1,0,2,24,24,${creditMargin},1`,
+    ...styles,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-    `Dialogue: 0,${assTime(0)},${assTime(creditEnd)},Credit,,0,0,0,,${assText(CREDIT_LINE)}`,
-    ...events.map((cue) => `Dialogue: 1,${assTime(cue.start)},${assTime(cue.end)},Default,,0,0,0,,${cue.draw || assText(cue.text)}`),
+    ...dialogues,
     "",
   ].join("\n")
   const file = path.join(os.tmpdir(), `pianxi-subs-${Date.now().toString(36)}.ass`)
@@ -821,11 +828,11 @@ function writeAss(events, width, height, look, duration) {
   return file
 }
 
-function stageFonts(look) {
+function stageFonts(look, creditOn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pianxi-fonts-"))
   const files = [...(look.font.files || [])]
   const credit = creditFont()
-  if (credit.file) files.push(credit.file)
+  if (creditOn && credit.file) files.push(credit.file)
   for (const file of files) {
     if (!file || !fs.existsSync(file)) continue
     const dest = path.join(dir, path.basename(file))
@@ -848,9 +855,10 @@ function makePlayable(file) {
   return file
 }
 
-async function burnSubtitles({ source, dest, prompt, lines, look: lookId, preset, font, color, stroke, shadow, depth, size, onProgress }) {
+async function burnSubtitles({ source, dest, prompt, lines, look: lookId, preset, font, color, stroke, shadow, depth, size, credit, onProgress }) {
   if (!fs.existsSync(FFMPEG)) throw new Error("字幕没有印上。这台电脑还没装好能印字的 FFmpeg。")
   const withSubs = Boolean(String(lookId || "").trim())
+  const creditOn = credit === true || credit === "on"
   const spoken = (Array.isArray(lines) ? lines : []).map((line) => String(line || "").trim()).filter(Boolean)
   const script = spoken.length ? spoken : speechLines(prompt)
   if (withSubs && !script.length) throw new Error("字幕没有印上。还没有要印的字。")
@@ -894,11 +902,39 @@ async function burnSubtitles({ source, dest, prompt, lines, look: lookId, preset
     }
     if (!events.length) throw new Error("字幕没有印上。没有排出口播的每一行。")
   } else {
-    tell(0.2, "正在准备底部提示")
+    tell(0.2, creditOn ? "正在准备底部提示" : "正在准备原片")
   }
-  const ass = writeAss(events, outWidth, outHeight, look, shape.duration)
-  const fonts = stageFonts(look)
   fs.mkdirSync(path.dirname(dest), { recursive: true })
+  if (!withSubs && !creditOn) {
+    tell(0.74, upscale ? "正在拉到 720" : "正在保存原片")
+    if (!upscale) {
+      if (path.resolve(source) !== path.resolve(dest)) fs.copyFileSync(source, dest)
+    } else {
+      const scaled = await runFfmpeg([
+        "-y",
+        "-i", source,
+        "-vf", "scale=720:-2",
+        "-c:v", "libx264",
+        "-pix_fmt", "yuv420p",
+        "-preset", "veryfast",
+        "-crf", "18",
+        "-c:a", "copy",
+        "-movflags", "+faststart",
+        dest,
+      ], (time) => {
+        const walked = shape.duration ? time / shape.duration : 0
+        tell(Math.min(0.97, 0.74 + walked * 0.23), "正在拉到 720")
+      })
+      if (!scaled || scaled.status !== 0 || !fs.existsSync(dest) || !fs.statSync(dest).size) {
+        throw new Error("没有合成好。可以再试一次。")
+      }
+    }
+    if (!fs.existsSync(dest) || !fs.statSync(dest).size) throw new Error("没有合成好。可以再试一次。")
+    tell(1, "已经合成好了")
+    return dest
+  }
+  const ass = writeAss(events, outWidth, outHeight, look, shape.duration, creditOn)
+  const fonts = stageFonts(look, creditOn)
   tell(0.74, withSubs ? (upscale ? "正在拉到 720 并印字" : "正在把字印上去") : (upscale ? "正在拉到 720 并印提示" : "正在印底部提示"))
   const vf = upscale
     ? `scale=720:-2,subtitles=${ass}:fontsdir=${fonts}`

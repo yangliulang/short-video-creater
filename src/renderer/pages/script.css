@@ -637,6 +637,73 @@ body.script .whole-bar[hidden] { display: none; }
   line-height: 1.6;
 }
 
+.whole-film-roles {
+  display: grid;
+  gap: 8px;
+}
+
+.whole-film-roles > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.whole-film-role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.whole-film-role-list:has(.list-empty) {
+  display: grid;
+}
+
+.whole-film-role-list .list-empty {
+  min-height: 120px;
+  padding: 16px 8px;
+}
+
+.whole-film-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.whole-film-role:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.whole-film-role.is-none {
+  padding-left: 12px;
+}
+
+.whole-film-role img,
+.whole-film-role .whole-film-role-face {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--bg);
+  flex: none;
+}
+
+.whole-film-role.is-chosen {
+  background: var(--accent);
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
 .whole-film-card textarea {
   min-height: 280px;
   max-height: calc(100vh - 240px);
@@ -729,9 +796,12 @@ body.script .whole-bar[hidden] { display: none; }
   padding: 0;
 }
 
-.film-kind:has(.film-kind-pick.is-chosen) .page-tip {
+.film-kind:has(.film-kind-pick.is-chosen) .page-tip,
+.film-kind:has(.film-kind-pick.is-chosen) .page-tip:hover:not(:disabled),
+.film-kind:has(.film-kind-pick.is-chosen) .page-tip:hover:not(:disabled) .icon {
   color: var(--ink);
   border-color: var(--ink-line);
+  background: transparent;
 }
 
 .film-kind .page-tip .icon {
@@ -838,6 +908,8 @@ body.script .idea-wish-history {
   display: grid;
   gap: 6px;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 body.script .idea-wish-history[hidden] { display: none; }
@@ -850,10 +922,16 @@ body.script .idea-wish-history-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 body.script .idea-wish-history-item {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
   max-width: 100%;
+  min-width: 0;
   min-height: 28px;
   padding: 4px 10px;
   border: 1px solid var(--line);
@@ -864,10 +942,17 @@ body.script .idea-wish-history-item {
   font-size: 12px;
   line-height: 1.35;
   text-align: left;
-  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+body.script .idea-wish-history-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
+  white-space: nowrap;
 }
 
 body.script .idea-wish-history-item:hover {
@@ -1254,7 +1339,9 @@ body.script #products {
   gap: 12px;
 }
 
-body.script #product-section.over {
+body.script #product-section.over,
+body.script #character-section.over,
+body.script #scene-section.over {
   border-color: var(--accent);
 }
 
@@ -1320,6 +1407,19 @@ body.script .cast-list > .list-empty,
 body.script .restore-card > .list-empty {
   min-height: 160px;
   padding: 20px 8px;
+}
+
+body.script .cast-empty-drop {
+  box-sizing: border-box;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 88%, var(--line));
+}
+
+body.script .cast-empty-drop.is-drop {
+  border-color: var(--accent);
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
 }
 
 .mention-group {

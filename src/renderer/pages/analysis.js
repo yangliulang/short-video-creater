@@ -75,6 +75,23 @@ function showResult(record) {
     item.textContent = "没有识别到口播。"
     lines.append(item)
   } else {
+    const filmAction = String(record.action || "").trim()
+    const actionError = String(record.actionError || "").trim()
+    if (filmAction || actionError) {
+      const item = document.createElement("li")
+      item.className = "spoken-line"
+      const pair = document.createElement("div")
+      pair.className = "spoken-pair"
+      const name = document.createElement("span")
+      name.className = "spoken-label"
+      name.textContent = "动作"
+      const body = document.createElement("p")
+      body.className = "line-story"
+      body.textContent = filmAction || actionError
+      pair.append(name, body)
+      item.append(pair)
+      lines.append(item)
+    }
     for (const line of record.lines) {
       const item = document.createElement("li")
       item.className = "spoken-line"
@@ -92,6 +109,8 @@ function showResult(record) {
       }
       addPair("文案", line.text || "这一句没有识别到字。", "spoken-copy")
       addPair("故事", line.story || "这一段还没有故事。", "line-story")
+      if (line.action && line.action !== String(record.action || "").trim()) addPair("动作", line.action, "line-story")
+      if (line.emotion || line.tone) addPair("情绪", [line.emotion, line.tone].filter(Boolean).join("，"), "line-story")
       lines.append(item)
     }
   }
@@ -594,20 +613,6 @@ frameOverlay.addEventListener("click", (event) => {
 
 const requestedJob = new URLSearchParams(location.search).get("job")
 if (requestedJob) document.querySelector("#page-title").textContent = "查看分析"
-const requestedClip = new URLSearchParams(location.search).get("clip")
-if (!requestedJob && requestedClip) {
-  window.pianxi.watchClip(requestedClip).then((clip) => {
-    if (!clip || !clip.file) {
-      showError("找不到这条已下载的视频。")
-      return
-    }
-    const name = document.querySelector("#project-name")
-    name.value = (clip.title || clip.accountName || "监控视频").slice(0, 80)
-    run({ filePath: clip.file })
-  }).catch((error) => {
-    showError(error.message || "这条视频没有打开。")
-  })
-}
 if (requestedJob) {
   window.pianxi.getJob(requestedJob).then((record) => {
     if (!record) {

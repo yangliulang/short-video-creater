@@ -470,10 +470,21 @@ function pieceText(plan) {
 }
 
 function imageNotes(plan, tailPath) {
-  const images = [
+  const pool = [
     ...plan.products.map((item) => ({ ...item, kind: "产品" })),
     ...plan.scenes.map((item) => ({ ...item, kind: "场景" })),
   ]
+  const room = tailPath ? 9 : 10
+  const images = pool.length <= room ? pool.slice() : (() => {
+    const next = pool.slice()
+    for (let index = next.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(Math.random() * (index + 1))
+      const hold = next[index]
+      next[index] = next[swap]
+      next[swap] = hold
+    }
+    return next.slice(0, room)
+  })()
   if (tailPath) images.push({ name: "上一镜", path: tailPath, kind: "上一镜" })
   const notes = images.map((item, index) => {
     const mark = `@图像${index + 1}`

@@ -27,7 +27,7 @@
         <span id="cast-state">还没有角色</span>
       </button>
       <button class="settings-row" data-panel="library" type="button">
-        <strong data-icon="save">保存地址</strong>
+        <strong data-icon="save">素材保存地址</strong>
         <span id="library-state">默认位置</span>
       </button>
       <button class="settings-row" data-panel="account" type="button">
@@ -157,7 +157,7 @@
       <button class="ghost settings-back" data-icon="back" type="button">返回</button>
       <label>
         <span class="field-title">
-          保存地址
+          素材保存地址
           <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
             <span class="page-tip-text">选好之后，新生成的成片、自由创作的图和短片、直播里生成的横幅、展示图和宣传视频，以及直播录下的声音，都会放到这个文件夹。里面会分「生成的视频」「自由创作」「直播」「关联素材」和「直播录音」。改完只影响之后新生成的，原来的还在旧地方。</span>
           </button>
@@ -169,7 +169,6 @@
         <button id="reset-library" class="ghost" type="button">恢复默认</button>
         <button id="save-library" data-icon="save" type="button">保存</button>
       </div>
-      <span id="library-saved" class="settings-saved"></span>
     </section>
 
     <section id="settings-account" class="settings-panel" hidden>
@@ -204,7 +203,16 @@
     </section>
 
     <section id="settings-cast" class="settings-panel" hidden>
-      <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+      <div class="settings-cast-head">
+        <button class="ghost settings-back" data-icon="back" type="button">返回</button>
+        <span class="field-title">
+          人物角色
+          <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
+            <span class="page-tip-text">方舟里授权好的人，把出镜和声音的素材 ID 贴到这里。出镜一组是一条素材 ID 和它对应的那张照片。几个角色可以共用同一段声音。生成视频时选这个角色，或在提示词里 @ 这个名称，出镜和声音会一起带上。预览图只用来认人，不会发给视频模型。</span>
+          </button>
+        </span>
+        <button class="ghost settings-cast-lib" data-open="https://console.volcengine.com/ark/region:cn-beijing/experience/gen_video" type="button">打开角色库</button>
+      </div>
       <div id="cast-list"></div>
       <div id="cast-empty" class="list-empty">
         <span class="list-empty-mark" data-icon="user"></span>

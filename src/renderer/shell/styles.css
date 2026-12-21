@@ -212,7 +212,6 @@ body.help,
 body.analysis,
 body.about,
 body.posters,
-body.watch,
 body.capture-page,
 body.listing,
 body.long-page,
@@ -232,7 +231,6 @@ body.help .page-head,
 body.analysis .page-head,
 body.about .page-head,
 body.posters .page-head,
-body.watch .page-head,
 body.capture-page .page-head,
 body.listing .page-head,
 body.long-page .page-head,
@@ -262,7 +260,6 @@ body.help .page-head::before,
 body.analysis .page-head::before,
 body.about .page-head::before,
 body.posters .page-head::before,
-body.watch .page-head::before,
 body.capture-page .page-head::before,
 body.listing .page-head::before,
 body.long-page .page-head::before,
@@ -286,7 +283,6 @@ body.help .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.analysis .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.about .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.posters .page-head :is(button, a, input, textarea, select, label, .page-tip),
-body.watch .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.capture-page .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.listing .page-head :is(button, a, input, textarea, select, label, .page-tip),
 body.long-page .page-head :is(button, a, input, textarea, select, label, .page-tip),
@@ -307,7 +303,6 @@ body.help .page-head :is(button, a, input, textarea, select, label, .page-tip) *
 body.analysis .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
 body.about .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
 body.posters .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
-body.watch .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
 body.capture-page .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
 body.listing .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
 body.long-page .page-head :is(button, a, input, textarea, select, label, .page-tip) *,
@@ -326,7 +321,6 @@ body.help .app-chrome,
 body.analysis .app-chrome,
 body.about .app-chrome,
 body.posters .app-chrome,
-body.watch .app-chrome,
 body.capture-page .app-chrome,
 body.listing .app-chrome,
 body.long-page .app-chrome,
@@ -341,7 +335,6 @@ body.help,
 body.analysis,
 body.about,
 body.posters,
-body.watch,
 body.capture-page,
 body.listing,
 body.long-page,
@@ -359,7 +352,6 @@ body.help .page-head,
 body.analysis .page-head,
 body.about .page-head,
 body.posters .page-head,
-body.watch .page-head,
 body.capture-page .page-head,
 body.listing .page-head,
 body.long-page .page-head,
@@ -370,7 +362,6 @@ body.help .app-chrome,
 body.analysis .app-chrome,
 body.about .app-chrome,
 body.posters .app-chrome,
-body.watch .app-chrome,
 body.capture-page .app-chrome,
 body.listing .app-chrome,
 body.long-page .app-chrome,
@@ -2791,18 +2782,88 @@ body.home .home-hero h1 {
 
 body.home .home-hero h1 em {
   display: inline-block;
-  margin: 0 0.02em 0 0.04em;
-  padding-right: 0.2em;
+  margin: 0 0.08em 0 0.1em;
+  padding-right: 0.28em;
+  overflow: visible;
   font-style: italic;
   font-size: 1.34em;
   font-weight: 760;
   line-height: 1;
   letter-spacing: 0;
   vertical-align: -0.04em;
-  background: linear-gradient(100deg, #7ec8ff 0%, #8d7bff 46%, #d16bff 100%);
+}
+
+body.home .home-hero h1 .hero-ai .hero-ch {
+  background-image: linear-gradient(100deg, #7ec8ff 0%, #8d7bff 28%, #ffffff 50%, #d16bff 72%, #7ec8ff 100%);
+  background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: hero-ch-lift 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite, hero-text-sheen 6.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.08s), calc(var(--i) * 0.08s);
+}
+
+.hero-line {
+  display: grid;
+  gap: 0.02em;
+}
+
+.hero-line-row {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: visible;
+  padding: 0.22em 0.18em 0.1em 0;
+  white-space: nowrap;
+}
+
+.hero-ch {
+  display: inline-block;
+  color: #f4f3fa;
+  background-image: linear-gradient(105deg, #f4f3fa 0%, #f4f3fa 36%, #fff6de 46%, #ffffff 50%, #fff6de 54%, #f4f3fa 64%, #f4f3fa 100%);
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
+  background-position: 100% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: hero-ch-lift 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite, hero-text-sheen 6.4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.08s), calc(var(--i) * 0.08s);
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .hero-ch { color: transparent; }
+}
+
+.hero-ai .hero-ch {
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  padding-right: 0.18em;
+  margin-right: -0.04em;
+  overflow: visible;
+}
+
+@keyframes hero-ch-lift {
+  0%, 16%, 100% { transform: translateY(0); }
+  7% { transform: translateY(-0.16em); }
+  12% { transform: translateY(0.02em); }
+}
+
+@keyframes hero-text-sheen {
+  0%, 16% { background-position: 100% 50%; }
+  38% { background-position: 0% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-ch,
+  .hero-ai .hero-ch,
+  .gate-story h1 .hero-ai .hero-ch,
+  body.home .home-hero h1 .hero-ai .hero-ch {
+    animation: none;
+    background-position: 100% 50%;
+  }
 }
 
 body.home .home-hero p {
@@ -2854,14 +2915,6 @@ body.home .home-new::before {
   background: url("kit/card-edit.png") center / 100% 100% no-repeat;
 }
 
-body.home .home-watch {
-  background: #15242c;
-}
-
-body.home .home-watch::before {
-  background-image: url("kit/card-watch.png");
-}
-
 body.home .home-new-glow {
   position: absolute;
   z-index: 0;
@@ -2904,21 +2957,6 @@ body.home .home-new-glow span:nth-child(3) {
   animation-delay: -1.3s;
 }
 
-body.home .home-watch .home-new-glow span:nth-child(1) {
-  background: radial-gradient(circle, rgba(56, 130, 246, 0.42), rgba(56, 130, 246, 0.1) 48%, transparent 72%);
-  animation-delay: -1.6s;
-}
-
-body.home .home-watch .home-new-glow span:nth-child(2) {
-  background: radial-gradient(circle, rgba(136, 92, 246, 0.28), transparent 70%);
-  animation-delay: -3.1s;
-}
-
-body.home .home-watch .home-new-glow span:nth-child(3) {
-  background: radial-gradient(circle, rgba(56, 130, 246, 0.24), transparent 72%);
-  animation-delay: -0.6s;
-}
-
 body.home .home-posters {
   background: #2a2218;
 }
@@ -2953,12 +2991,6 @@ html[data-theme="day"] body.home .home-new {
   background:
     linear-gradient(155deg, rgba(124, 107, 255, 0.16), transparent 46%),
     linear-gradient(165deg, #f7f5ff 0%, #ffffff 64%, #f4f7fb 100%);
-}
-
-html[data-theme="day"] body.home .home-watch {
-  background:
-    linear-gradient(155deg, rgba(46, 196, 182, 0.16), transparent 46%),
-    linear-gradient(165deg, #f3fbfa 0%, #ffffff 64%, #f4f7fb 100%);
 }
 
 html[data-theme="day"] body.home .home-posters {
@@ -3021,11 +3053,6 @@ body.home .home-new-actions button {
   background: transparent;
   color: var(--violet);
   border: 1px solid color-mix(in srgb, var(--violet) 70%, var(--line));
-}
-
-body.home .home-watch .home-new-actions button {
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 70%, var(--line));
 }
 
 body.home .home-posters .home-new-actions button {
@@ -3095,16 +3122,6 @@ body.home .history-head .ghost:hover {
 body.home .home-new-actions .ghost:hover .icon,
 body.home .history-head .ghost:hover .icon {
   color: var(--violet);
-}
-
-body.home .home-watch .home-new-actions button:hover {
-  background-color: var(--teal-soft);
-  border-color: var(--teal);
-  color: var(--teal);
-}
-
-body.home .home-watch .home-new-actions button:hover .icon {
-  color: var(--teal);
 }
 
 body.home .home-posters .home-new-actions button:hover {
@@ -4095,7 +4112,6 @@ body.records .project-delete,
 body.analysis .page-head,
   body.about .page-head,
   body.posters .page-head,
-  body.watch .page-head,
 body.capture-page .page-head,
   body.listing .page-head,
   body.long-page .page-head,

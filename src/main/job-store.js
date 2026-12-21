@@ -1,7 +1,7 @@
 const fs = require("fs")
 const path = require("path")
 const { writeReport, spokenLines, withFrames } = require("../analysis/report")
-const { applyStories } = require("../analysis/story")
+const { applyStories, unpackStory } = require("../analysis/story")
 const { jobsRoot, resolveJob } = require("./files")
 const { allowSource } = require("./protocol")
 const { readTasks } = require("./film-tasks")
@@ -18,9 +18,17 @@ function presentRecord(record) {
       start: line.start,
       end: line.end,
       text: line.text,
-      story: String(line.story || "").trim(),
+      story: unpackStory(String(line.story || "").trim()).story,
+      emotion: String(line.emotion || "").trim(),
+      music: "",
+      tone: String(line.tone || "").trim(),
+      action: String(line.action || "").trim(),
       frame: line.framePath ? `pianxi://frame/?path=${encodeURIComponent(line.framePath)}` : "",
     })),
+    music: "",
+    hearError: String(record.hearError || "").trim(),
+    action: String(record.action || "").trim(),
+    actionError: String(record.actionError || "").trim(),
     transcriptError: record.transcriptError || "",
     frames: (record.frames || []).map((frame) => ({
       at: frame.at,
@@ -32,8 +40,8 @@ function presentRecord(record) {
     timelineMarkdown: record.timelineMarkdown || "",
     name: String(record.name || "").trim(),
     review: {
-      strengths: Array.isArray(record.review && record.review.strengths) ? record.review.strengths : [],
-      weaknesses: Array.isArray(record.review && record.review.weaknesses) ? record.review.weaknesses : [],
+      strengths: (Array.isArray(record.review && record.review.strengths) ? record.review.strengths : []).filter((item) => !/背景音乐|配乐/.test(String(item || ""))),
+      weaknesses: (Array.isArray(record.review && record.review.weaknesses) ? record.review.weaknesses : []).filter((item) => !/背景音乐|配乐/.test(String(item || ""))),
     },
   }
 }
@@ -66,8 +74,18 @@ function recordFromDir(dir) {
     spokenLines(record.transcript, record.boundaries, record.probe && record.probe.duration),
     record.frames,
   ), record.stories)
-  const documents = writeReport({ ...record, lines: lines.length ? lines : record.lines })
-  return presentRecord({ ...record, ...documents, lines: lines.length ? lines : record.lines })
+  const merged = (lines.length ? lines : record.lines || []).map((line) => {
+    const saved = (record.lines || []).find((item) => Math.abs(Number(item.start) - Number(line.start)) < 0.08) || {}
+    return {
+      ...line,
+      emotion: line.emotion || saved.emotion || "",
+      music: "",
+      tone: line.tone || saved.tone || "",
+      action: line.action || saved.action || "",
+    }
+  })
+  const documents = writeReport({ ...record, lines: merged })
+  return presentRecord({ ...record, ...documents, lines: merged })
 }
 
 function latestRecord() {

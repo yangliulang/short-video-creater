@@ -166,6 +166,29 @@ function filmTask(id) {
   return readTasks().find((task) => task.id === id) || null
 }
 
+function deadSubmit(task) {
+  if (!task || task.video || task.plain) return false
+  if (task.remoteId) return false
+  return ["failed", "expired", "cancelled"].includes(task.status)
+}
+
+function pruneDeadSubmits() {
+  const store = readStore()
+  const dismissed = store.dismissed.slice()
+  const kept = []
+  let changed = false
+  for (const task of store.tasks) {
+    if (!deadSubmit(task)) {
+      kept.push(task)
+      continue
+    }
+    changed = true
+    dismissTask(task, dismissed)
+  }
+  if (changed) writeStore(kept, dismissed)
+  return readTasks()
+}
+
 function currentPrompt(dir) {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(dir, "prompt-versions.json"), "utf8"))
@@ -384,6 +407,7 @@ function pruneAdoptedClones(tasks, dismissed) {
 }
 
 function adoptFinishedFilms() {
+  pruneDeadSubmits()
   const store = readStore()
   let tasks = store.tasks.slice()
   const dismissed = store.dismissed.slice()
@@ -1082,4 +1106,4 @@ async function mergePickedOriginals(ids) {
   }
 }
 
-module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, publishFinishedFilm, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, probeFilm, continueFilm, readContinuePack, editFilm, readEditPack }
+module.exports = { readTasks, beginFilmTask, updateFilmTask, filmTask, adoptFinishedFilms, pruneDeadSubmits, dropFilmTask, dropFilmTasks, dismissPosterTask, hiddenPosterTasks, publishFinishedFilm, openGroupFilms, mergeGroupOriginals, mergePickedOriginals, probeFilm, continueFilm, readContinuePack, editFilm, readEditPack }

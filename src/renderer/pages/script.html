@@ -31,12 +31,12 @@
           </div>
           <div class="fold-body">
             <div class="fold-inner">
-              <p class="note">整段片子共用。上传参考图可以一次选多张，也可以直接拖进来。或者让 AI 按名称和样子来画。</p>
+              <p class="note">整段片子共用。上传参考图可以一次选多张，也可以直接拖进来。拖进多张会放进同一组，下面能看到每一张。或者让 AI 按名称和样子来画。</p>
               <div id="products"></div>
             </div>
           </div>
         </section>
-        <section>
+        <section id="character-section">
           <div class="section-head">
             <img class="section-art" src="../shell/kit/panel-person.png" alt="" />
             <button class="fold-toggle" type="button" aria-expanded="true">
@@ -47,12 +47,12 @@
           </div>
           <div class="fold-body">
             <div class="fold-inner">
-              <p class="note">整段片子共用。每一段口播都会带上这里的人。</p>
+              <p class="note">整段片子共用。每一段口播都会带上这里的人。图片可以直接拖进来，一次多张会放进同一组。</p>
               <div id="characters"></div>
             </div>
           </div>
         </section>
-        <section>
+        <section id="scene-section">
           <div class="section-head">
             <img class="section-art" src="../shell/kit/panel-place.png" alt="" />
             <button class="fold-toggle" type="button" aria-expanded="true">
@@ -63,7 +63,7 @@
           </div>
           <div class="fold-body">
             <div class="fold-inner">
-              <p class="note">整段片子共用的地方。某一段要换地方，写在那一段的画面里。</p>
+              <p class="note">整段片子共用的地方。某一段要换地方，写在那一段的画面里。图片可以直接拖进来，一次多张会放进同一组。</p>
               <div id="scenes"></div>
             </div>
           </div>
@@ -161,8 +161,12 @@
           <div class="whole-film-head">
             <strong>整段口播</strong>
             <button class="page-tip" data-icon="help" type="button" aria-label="说明" aria-expanded="false">
-              <span class="page-tip-text">按每一段台词和画面故事拼好了。整段时长在 30 秒以内。花括号里的字会由人说出来。画面上先不写字幕，视频回来之后再按口播时间印上去。可以改字。输入 @，选择设置里的固定角色。选中的角色会按方舟里已授权的素材 ID 出镜，预览图不会发给视频模型。角色如果贴了声音素材 ID，这份声音会跟着一起带上，模型用这条声线来说花括号里的台词。角色名下面还可以固定图像一、音频一，只带这一张或这一段；不指定时，直接 @ 角色名仍然把肖像和声音一起带上。也可以引用左边的人物、场景和素材。</span>
+              <span class="page-tip-text">按每一段台词和画面故事拼好了。整段时长在 30 秒以内。花括号里的字会由人说出来。画面上先不写字幕，视频回来之后再按口播时间印上去。可以改字。出镜角色不选时，提示词保持现在的样子。选中一个固定角色后，开头会写上这个人出镜，后面凡是 @ 到的人物都会换成这个角色。选中的角色会按方舟里已授权的素材 ID 出镜，预览图不会发给视频模型。角色如果贴了声音素材 ID，这份声音会跟着一起带上，模型用这条声线来说花括号里的台词。角色名下面还可以固定图像一、音频一，只带这一张或这一段；不指定时，直接 @ 角色名仍然把肖像和声音一起带上。也可以引用左边的人物、场景和素材。</span>
             </button>
+          </div>
+          <div id="whole-film-roles" class="whole-film-roles">
+            <p>出镜角色</p>
+            <div id="whole-film-role-list" class="whole-film-role-list"></div>
           </div>
           <textarea id="whole-prompt" rows="14" spellcheck="false"></textarea>
           <div id="whole-film-versions" class="whole-film-versions" hidden></div>

@@ -53,9 +53,18 @@
           <div id="free-kind-menu" class="free-menu">
             <button id="free-kind" data-icon="image" type="button" aria-expanded="false" aria-haspopup="true"><span id="free-kind-label">图片生成</span><span class="free-chevron" data-icon="chevron"></span></button>
             <div id="free-kind-pop" class="free-menu-pop" hidden>
-              <button type="button" data-kind="image" data-icon="image">图片生成</button>
-              <button type="button" data-kind="video" data-icon="film">视频生成</button>
-              <button type="button" data-kind="chat" data-icon="chat">纯聊天</button>
+              <div class="free-kind-row" data-kind="image">
+                <button class="free-kind-pick" type="button" data-kind="image" data-icon="image" aria-haspopup="true"><span>图片生成</span><span class="free-kind-more" data-icon="chevron" data-icon-end="1" aria-hidden="true"></span></button>
+                <div class="free-kind-models" hidden></div>
+              </div>
+              <div class="free-kind-row" data-kind="video">
+                <button class="free-kind-pick" type="button" data-kind="video" data-icon="film" aria-haspopup="true"><span>视频生成</span><span class="free-kind-more" data-icon="chevron" data-icon-end="1" aria-hidden="true"></span></button>
+                <div class="free-kind-models" hidden></div>
+              </div>
+              <div class="free-kind-row" data-kind="chat">
+                <button class="free-kind-pick" type="button" data-kind="chat" data-icon="chat" aria-haspopup="true"><span>纯聊天</span><span class="free-kind-more" data-icon="chevron" data-icon-end="1" aria-hidden="true"></span></button>
+                <div class="free-kind-models" hidden></div>
+              </div>
             </div>
           </div>
           <div id="free-spec-menu" class="free-menu">

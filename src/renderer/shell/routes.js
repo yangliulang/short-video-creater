@@ -9,7 +9,6 @@ function pageHref(name, query) {
     tasks: "tasks.html",
     logs: "logs.html",
     bills: "bills.html",
-    watch: "watch.html",
     posters: "posters.html",
     listing: "listing.html",
     analysis: "index.html",

@@ -2,7 +2,7 @@ const { spawn } = require("child_process")
 const fs = require("fs")
 const path = require("path")
 const { readSettings } = require("./settings-store")
-const { arkModel } = require("./ark-models")
+const { arkModel, modelId } = require("./ark-models")
 const { resolveJob, presentImage, fileInside, frameUrl } = require("./files")
 const { allowSource } = require("./protocol")
 const { trackRemote } = require("./remote-log")
@@ -251,14 +251,15 @@ function stillReferenceFiles({ referenceFile, referenceFiles }) {
   return list.slice(0, 10)
 }
 
-async function generateStill({ prompt, referenceFile, referenceFiles, dest, size, name, kind, detail, emptyError }) {
+async function generateStill({ prompt, referenceFile, referenceFiles, dest, size, name, kind, detail, emptyError, model }) {
   const key = readSettings().arkKey.trim()
   if (!key) throw new Error("还没有方舟 API Key。到设置里填上，再来生成。")
   const text = String(prompt || "").trim()
   if (!text) throw new Error(emptyError || "先写上这个角色的样子。")
   const refs = stillReferenceFiles({ referenceFile, referenceFiles })
+  const chosen = modelId(model) || arkModel("image")
   const request = {
-    model: arkModel("image"),
+    model: chosen,
     prompt: text,
     size: size || "1440x1440",
     output_format: "png",
@@ -270,7 +271,7 @@ async function generateStill({ prompt, referenceFile, referenceFiles, dest, size
   refs.forEach((file) => allowSource(file))
   return trackRemote({
     name: name || "生成角色照片",
-    model: arkModel("image"),
+    model: chosen,
     url: SEEDREAM_URL,
     note: refs.length > 1 ? `按 ${refs.length} 张参考图来画` : (refs.length ? "按已有的照片来画" : "没有参考图"),
     sent: {
